@@ -5,6 +5,7 @@ import path from 'node:path';
 import { load } from '../scripts/catalog/catalog.ts';
 import { shellArg } from '../scripts/entries/entry.ts';
 import { folderValue } from '../scripts/apply/serena-config.ts';
+import { CURSOR_COMMANDS } from '../scripts/cursor/constants.ts';
 import type { World } from './types.ts';
 
 // every ${VAR} a catalog route reads its key from
@@ -17,9 +18,12 @@ const SHIMMED = ['claude', 'npm', 'uvx', 'docker'];
 // The PATH a world puts after its `bin`. On Windows a spawn looks for `<name>.exe` or `.com` on PATH and never for the
 // `.cmd` shims in `bin`, so a real claude.exe (the native installer's) would answer instead of the fake: the folders
 // holding a real one are left out, the spawn fails, and claude-cli.ts takes its cmd.exe route to the shim.
+// A folder holding a real Cursor command is left out too: cursorFound would see Cursor on this machine, and a world has
+// none unless its test sets one up (2026-12-01: a cursor-agent install in ~/.local/bin turned on update's Cursor offer).
 function basePath(platform = process.platform, envPath = process.env.PATH || '')
 {
-    const parts = envPath.split(path.delimiter);
+    const exts = platform === 'win32' ? ['', '.exe', '.cmd'] : [''];
+    const parts = envPath.split(path.delimiter).filter((d) => !CURSOR_COMMANDS.some((n) => exts.some((x) => fs.existsSync(path.join(d, `${n}${x}`)))));
     if (platform !== 'win32') return parts.join(path.delimiter);
     return parts.filter((d) => !SHIMMED.some((n) => ['.exe', '.com'].some((x) => fs.existsSync(path.join(d, `${n}${x}`))))).join(path.delimiter);
 }
