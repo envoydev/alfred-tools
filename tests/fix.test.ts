@@ -780,9 +780,11 @@ test('apply: lsp-binary installs through the machine, reads back from the plugin
     {
         plugWorld(w, [[TS_LSP, 'user']]);
         lspPlugin(path.join(w.dir, 'cache'), TS_LSP, { lspServers: tsServers });
-        const bin = '/usr/local/bin/typescript-language-server';
-        const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
-        const files = new Set(['/usr/local/lib/node_modules/typescript/lib/tsserver.js']);
+        // this platform's own paths: the detector joins with this platform's separator (backslashes on the Windows runner)
+        const prefix = path.resolve('/usr/local');
+        const bin = path.join(prefix, 'bin', 'typescript-language-server');
+        const cli = path.join(prefix, 'lib', 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs');
+        const files = new Set([path.join(prefix, 'lib', 'node_modules', 'typescript', 'lib', 'tsserver.js')]);
         const on: Record<string, string> = {};
         const ran: string[] = [];
         const machine = lspMachine(on, [], { [bin]: cli }, { exists: (file) => files.has(file), run: (cmd, args) => { ran.push(`${cmd} ${args.join(' ')}`); on['typescript-language-server'] = bin; return { status: 0, stdout: '', stderr: '' }; } });
