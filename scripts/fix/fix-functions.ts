@@ -12,7 +12,7 @@ export * from './retired-server.ts';
 export * from './macos-config.ts';
 export * from './start-timeout.ts';
 import { appiumSdkEnvDetect, appiumSdkEnvFix, playwrightWebmcpDetect, playwrightWebmcpFix, serenaContextDetect, serenaContextFix, serenaTelemetryDetect, serenaTelemetryFix, serenaWindowsHomeDetect, serenaWindowsHomeFix, tokenSyncDetect, tokenSyncFix, uvxPythonDetect, uvxPythonFix, windowsArmPythonDetect, windowsArmPythonFix, windowsMcpOneDetect, windowsNpxCmdDetect, windowsNpxCmdFix } from './registration.ts';
-import { dataFolderIgnoreDetect, dataFolderIgnoreFix, npxCacheEntryDetect, npxCacheEntryFix, retiredPluginDetect, retiredPluginFix } from './machine.ts';
+import { dataFolderIgnoreDetect, dataFolderIgnoreFix, lspBinaryDetect, lspBinaryFix, npxCacheEntryDetect, npxCacheEntryFix, retiredPluginDetect, retiredPluginFix } from './machine.ts';
 import { helperMissingDetect, helperMissingFix, helperStaleDetect, helperStaleFix, keyToHelperDetect, keyToHelperFix, rootIgnoreDetect, rootIgnoreFix } from './keys.ts';
 import { helperForeignDetect, helperForeignFix } from './helper-foreign.ts';
 import { helperChildFolderDetect, mcpOrderDetect, mcpOrderFix, projectRelativePathDetect, projectRelativePathFix } from './paths.ts';
@@ -48,6 +48,7 @@ export const DETECTORS: ReadonlyMap<string, Detector> = new Map<string, Detector
     ['helperForeignFileDetect', helperForeignFileDetect],
     ['listImportDetect', listImportDetect],
     ['retiredPluginDetect', retiredPluginDetect],
+    ['lspBinaryDetect', lspBinaryDetect],
     ['retiredServerDetect', retiredServerDetect],
     ['readGuardDetect', readGuardDetect],
     ['startTimeoutDetect', startTimeoutDetect],
@@ -87,6 +88,7 @@ export const REGISTRATION_FIXES: ReadonlyMap<string, RegistrationFix> = new Map<
 export const MACHINE_FIXES: ReadonlyMap<string, MachineFix> = new Map<string, MachineFix>([
     ['rootMoveFix', rootMoveFix],
     ['retiredPluginFix', retiredPluginFix],
+    ['lspBinaryFix', lspBinaryFix],
     ['dataFolderIgnoreFix', dataFolderIgnoreFix],
     ['npxCacheEntryFix', npxCacheEntryFix],
     ['helperMissingFix', helperMissingFix],

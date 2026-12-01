@@ -208,6 +208,7 @@ export interface FixRow
     upgrade?: string; // stored - do not rename
     steps?: string; // stored - do not rename
     ids?: string[]; // stored - do not rename
+    installs?: Record<string, string>; // stored - do not rename
     advice?: boolean; // stored - do not rename
 }
 

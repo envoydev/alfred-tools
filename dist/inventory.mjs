@@ -1491,7 +1491,8 @@ function pluginRows(listJson, project, env, catalog) {
       enabledHere,
       errors: listRow.errors || [],
       rowId: row ? row.id : null,
-      alfredRetired: catalog.reserved.has(name)
+      alfredRetired: catalog.reserved.has(name),
+      installPath: listRow.installPath ?? null
     });
   }
   return rows;

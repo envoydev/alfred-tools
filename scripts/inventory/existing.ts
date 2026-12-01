@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as account from '../core/account.ts';
 import * as roots from '../roots/roots.ts';
-import { ALL_SCOPES, MCP_JSON, RECOMMENDED_SUFFIX } from '../core/constants.ts';
+import { ALL_SCOPES, LSP_JSON, MCP_JSON, RECOMMENDED_SUFFIX } from '../core/constants.ts';
 import { parseJson } from '../core/json-file.ts';
 import { isRecord, isServerEntry } from '../core/guards.ts';
 import { fingerprintKey } from '../catalog/catalog.ts';
@@ -16,7 +16,7 @@ import { INHERITED_OWN_SCOPE } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Live, OwnEntry } from '../mcps-list/types.ts';
-import type { DeclaredServer, ExistingItem, Inventory, InvRegistration, PluginServer } from './types.ts';
+import type { DeclaredServer, ExistingItem, Inventory, InvRegistration, LspServer, PluginServer } from './types.ts';
 
 // the rows with a hosted route: the only ones a connector can be
 export const HOSTED_ROWS = ['context7', 'github', 'gitlab', 'atlassian', 'sentry'];
@@ -61,6 +61,31 @@ export function pluginServers(installPath: unknown): DeclaredServer[]
     const seen = new Set<string>();
     return out.filter((server) => !seen.has(server.server) && seen.add(server.server));
 }
+
+// The LSP servers a plugin declares, read from its install folder: the manifest's `lspServers` - inline, or a `./` path (or
+// several) to a JSON file inside the plugin, each file `{ <server>: { command } }` - and, with no such field, the default
+// `.lsp.json`. A file that cannot be read gives nothing. Each server name once, the first wins.
+export function pluginLspServers(installPath: unknown): LspServer[]
+{
+    if (!installPath || typeof installPath !== 'string') return [];
+    const manifest = readJsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'));
+    const declared = isRecord(manifest) ? manifest['lspServers'] : undefined;
+    const out: LspServer[] = [];
+    if (declared === undefined) out.push(...lspServersIn(readJsonFile(path.join(installPath, LSP_JSON))));
+    else if (isRecord(declared)) out.push(...lspServersIn(declared));
+    else
+        for (const serverPath of typeof declared === 'string' ? [declared] : Array.isArray(declared) ? declared.filter((item) => typeof item === 'string') : [])
+        {
+            const relativePath = path.relative(installPath, path.resolve(installPath, serverPath));
+            if (!serverPath.startsWith('./') || !relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath)) continue;
+            out.push(...lspServersIn(readJsonFile(path.join(installPath, relativePath))));
+        }
+    const seen = new Set<string>();
+    return out.filter((server) => !seen.has(server.server) && seen.add(server.server));
+}
+const lspServersIn = (doc: unknown): LspServer[] => (isRecord(doc)
+    ? Object.entries(doc).flatMap(([server, entry]) => (isRecord(entry) && typeof entry['command'] === 'string' && entry['command'] !== '' ? [{ server, command: entry['command'] }] : []))
+    : []);
 
 // The key of the catalog fingerprint a launch matches, in matchEntry's order. -> string | null
 export function fingerprintOf(entry: ServerEntry | null | undefined, catalog: Catalog): string | null

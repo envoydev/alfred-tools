@@ -19,3 +19,9 @@ export const READ_GUARD_RESIDUAL = {
     sandboxed: ' - a recursive grep or a script that opens the file still reads it unless Claude Code\'s sandbox is on (/sandbox)',
     win32: ' - a recursive grep or a script that opens the file still reads it: native Windows has no sandbox (WSL2 has)',
 } as const;
+
+// lsp-binary: the install that gives typescript-language-server a TypeScript with a tsserver.js, and the command it is for.
+// TypeScript 7 ships no lib/tsserver.js, and the server reads one from the TypeScript installed beside it.
+export const TYPESCRIPT_SERVER = { command: 'typescript-language-server', install: 'npm install -g typescript@6', tsserver: ['lib', 'tsserver.js'], module: 'typescript-language-server' } as const;
+// csharp-ls lands in <home>/.dotnet/tools, off PATH until the user adds that folder; the tool needs dotnet.
+export const CSHARP_SERVER = { command: 'csharp-ls', folder: ['.dotnet', 'tools'], runtime: 'dotnet' } as const;

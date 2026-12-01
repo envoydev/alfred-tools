@@ -129,7 +129,7 @@ function pluginRows(listJson: PluginListRow[], project: string, env: Env, catalo
         const row = catalog.tools.find((tool) => tool.kind === 'plugin' && tool.plugin === name && tool.marketplace?.name === marketplace);
         rows.push({
             id: listRow.id, plugin: name, marketplace, scope: listRow.scope, version: listRow.version, enabled, enabledFrom, enabledHere,
-            errors: listRow.errors || [], rowId: row ? row.id : null, alfredRetired: catalog.reserved.has(name),
+            errors: listRow.errors || [], rowId: row ? row.id : null, alfredRetired: catalog.reserved.has(name), installPath: listRow.installPath ?? null,
         });
     }
     return rows;

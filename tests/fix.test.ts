@@ -561,6 +561,249 @@ test('fix reports a declined id with no apply step', () =>
     finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
+// ---- lsp-binary ---------------------------------------------------------------------------------------------------------
+
+const TS_LSP = 'typescript-lsp@claude-plugins-official';
+const CS_LSP = 'csharp-lsp@claude-plugins-official';
+const TS_INSTALL = 'npm install -g typescript-language-server typescript@6';
+const CS_INSTALL = 'dotnet tool install --global csharp-ls';
+const TS6_INSTALL = 'npm install -g typescript@6';
+
+// A plugin's install folder in the test's own temp folder: its manifest, and any other file by relative path.
+function lspPlugin(dir: string, name: string, manifest: Record<string, unknown> | null, files: Record<string, unknown> = {}): string
+{
+    const installPath = path.join(dir, name);
+    if (manifest) writeJson(path.join(installPath, '.claude-plugin', 'plugin.json'), { name, ...manifest });
+    for (const [file, doc] of Object.entries(files)) put(path.join(installPath, file), typeof doc === 'string' ? doc : JSON.stringify(doc));
+    return installPath;
+}
+const tsServers = { typescript: { command: 'typescript-language-server', args: ['--stdio'], extensionToLanguage: { '.ts': 'typescript' } } };
+const csServers = { 'csharp-ls': { command: 'csharp-ls', extensionToLanguage: { '.cs': 'csharp' } } };
+const lspRow = (id: string, installPath: string | null, scope = 'user', over: Partial<PluginRow> = {}) => plug(id, scope, { enabledHere: true, installPath, ...over });
+// A machine whose PATH holds `on` (command -> file) and whose disk holds `files`; `real` maps a file to its realpath.
+const lspMachine = (on: Record<string, string>, files: string[] = [], real: Record<string, string> = {}, over: Partial<MachineProbe> = {}) => noMachine({
+    which: (name) => on[name] ?? null,
+    exists: (file) => files.includes(file),
+    realpath: (file) => real[file] ?? file,
+    ...over,
+});
+const lspFound = (ctx: FixCtx) => F.lspBinaryDetect(ctx);
+const withTemp = (body: (dir: string) => void) =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-lsp-'));
+    try { body(dir); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('lsp-binary: a missing typescript-language-server is found with the recorded npm install', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    const ctx = ctxFor({ plugins: [lspRow(TS_LSP, installPath, 'project')] });
+    const [f, ...rest] = lspFound(ctx) as [Finding];
+    assert.deepStrictEqual(rest, []);
+    assert.deepStrictEqual(f, {
+        id: 'lsp-binary', name: TS_LSP, scope: 'project',
+        found: `${TS_LSP}'s typescript LSP server cannot start: typescript-language-server is not on PATH`,
+        proposal: { what: 'typescript-language-server', command: TS_INSTALL },
+    });
+    // through detectAll the row's kind and symptom are added, and the finding is offered
+    const all = detect(ctx).found.filter((x) => x.id === 'lsp-binary');
+    assert.deepStrictEqual(all.map((x) => [x.kind, Boolean(x.blocked)]), [['machine', false]]);
+    assert.ok(questions(detect(ctx)).pick.flat().flatMap((q) => q.options.map((o) => o.label)).includes('lsp-binary'));
+}));
+
+test('lsp-binary: typescript-language-server on PATH with a tsserver.js beside it gives no finding', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    const plugins = [lspRow(TS_LSP, installPath)];
+    const bin = '/usr/local/bin/typescript-language-server';
+    const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+    const found = (files: string[]) => lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, files, { [bin]: cli }) }));
+    assert.deepStrictEqual(found(['/usr/local/lib/node_modules/typescript/lib/tsserver.js']), [], 'the TypeScript beside it');
+    assert.deepStrictEqual(found(['/usr/local/lib/node_modules/typescript-language-server/node_modules/typescript/lib/tsserver.js']), [], 'the one inside it');
+}));
+
+test('lsp-binary: typescript-language-server whose TypeScript has no tsserver.js is found with the typescript@6 install', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    const plugins = [lspRow(TS_LSP, installPath)];
+    const bin = '/usr/local/bin/typescript-language-server';
+    const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+    const [f, ...rest] = lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, ['/usr/local/lib/node_modules/typescript/package.json'], { [bin]: cli }) })) as [Finding];
+    assert.deepStrictEqual(rest, []);
+    assert.deepStrictEqual([f.id, f.name, f.scope, f.proposal, f.blocked], ['lsp-binary', TS_LSP, 'user', { what: 'typescript-language-server', command: TS6_INSTALL }, undefined]);
+    assert.match(f.found, /typescript-language-server has no tsserver\.js beside it \(TypeScript 7 ships none\)/);
+    // a path with no node_modules/typescript-language-server segment and no shim beside it is an install this cannot follow
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, [], { [bin]: '/opt/tsls/cli.mjs' }) })), []);
+}));
+
+test('lsp-binary: on Windows the npm .cmd shim finds the node_modules beside it', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    const plugins = [lspRow(TS_LSP, installPath)];
+    const npm = 'C:\\Users\\dev\\AppData\\Roaming\\npm';
+    const shim = `${npm}\\typescript-language-server.cmd`;
+    const found = (files: string[]) => lspFound(ctxFor({ platform: 'win32', plugins, machine: lspMachine({ 'typescript-language-server': shim }, files) }));
+    assert.deepStrictEqual(found([`${npm}\\node_modules\\typescript-language-server`]).map((f) => f.proposal), [{ what: 'typescript-language-server', command: TS6_INSTALL }]);
+    assert.deepStrictEqual(found([`${npm}\\node_modules\\typescript-language-server`, `${npm}\\node_modules\\typescript\\lib\\tsserver.js`]), []);
+    assert.deepStrictEqual(found([]), [], 'no node_modules beside the shim: unknown, no finding');
+    // a realpath with Windows separators is read the same way
+    const real = `${npm}\\node_modules\\typescript-language-server\\lib\\cli.mjs`;
+    const viaReal = (files: string[]) => lspFound(ctxFor({ platform: 'win32', plugins, machine: lspMachine({ 'typescript-language-server': shim }, files, { [shim]: real }) }));
+    assert.strictEqual(viaReal([]).length, 1);
+    assert.deepStrictEqual(viaReal([`${npm}\\node_modules\\typescript\\lib\\tsserver.js`]), []);
+}));
+
+test('lsp-binary: csharp-ls missing is installed with dotnet, blocked without dotnet, and blocked when it sits in ~/.dotnet/tools off PATH', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'cs', { lspServers: csServers });
+    const plugins = [lspRow(CS_LSP, installPath)];
+    const [f] = lspFound(ctxFor({ plugins, machine: lspMachine({ dotnet: '/usr/local/share/dotnet/dotnet' }) })) as [Finding];
+    assert.deepStrictEqual([f.id, f.name, f.proposal, f.blocked], ['lsp-binary', CS_LSP, { what: 'csharp-ls', command: CS_INSTALL }, undefined]);
+    assert.strictEqual(f.found, `${CS_LSP}'s csharp-ls LSP server cannot start: csharp-ls is not on PATH`);
+
+    const [none] = lspFound(ctxFor({ plugins })) as [Finding];
+    assert.strictEqual(none.blocked, `needs the .NET SDK (dotnet) first, then ${CS_INSTALL}`);
+    assert.strictEqual(none.proposal?.command, undefined);
+
+    const tool = '/home/dev/.dotnet/tools/csharp-ls';
+    const [off] = lspFound(ctxFor({ plugins, machine: lspMachine({ dotnet: '/usr/bin/dotnet' }, [tool]) })) as [Finding];
+    assert.strictEqual(off.blocked, 'csharp-ls is installed but not on PATH - add /home/dev/.dotnet/tools to PATH');
+    assert.strictEqual(off.proposal?.command, undefined);
+
+    const winTool = 'C:\\Users\\dev\\.dotnet\\tools\\csharp-ls.exe';
+    const [win] = lspFound(ctxFor({ platform: 'win32', plugins, machine: lspMachine({}, [winTool]) })) as [Finding];
+    assert.strictEqual(win.blocked, 'csharp-ls is installed but not on PATH - add C:\\Users\\dev\\.dotnet\\tools to PATH');
+    // on PATH: nothing
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins, machine: lspMachine({ 'csharp-ls': '/home/dev/.dotnet/tools/csharp-ls' }) })), []);
+    // a blocked finding is shown and never offered
+    const shown = detect(ctxFor({ plugins }));
+    assert.match(renderFixes(shown), /lsp-binary +csharp-lsp@claude-plugins-official .*NOT APPLICABLE: needs the \.NET SDK/);
+    assert.ok(!questions(shown).pick.flat().flatMap((q) => q.options.map((o) => o.label)).includes('lsp-binary'));
+}));
+
+test('lsp-binary: a command with no recorded install is blocked with advice, an absolute command is checked on disk', () => withTemp((dir) =>
+{
+    const other = lspPlugin(dir, 'other', { lspServers: { go: { command: 'gopls' } } });
+    const [f] = lspFound(ctxFor({ plugins: [lspRow('golang-lsp@someone', other)] })) as [Finding];
+    assert.deepStrictEqual([f.name, f.proposal, f.blocked], ['golang-lsp@someone', { what: 'gopls' }, 'install gopls and put it on PATH, or uninstall golang-lsp@someone']);
+    assert.strictEqual(f.found, "golang-lsp@someone's go LSP server cannot start: gopls is not on PATH");
+    const abs = lspPlugin(dir, 'abs', { lspServers: { go: { command: '/opt/tools/gopls' } } });
+    const plugins = [lspRow('abs-lsp@someone', abs)];
+    assert.strictEqual(lspFound(ctxFor({ plugins })).length, 1, 'the file is not there');
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins, machine: lspMachine({}, ['/opt/tools/gopls']) })), [], 'the file is there');
+}));
+
+test('lsp-binary: a plugin that is not enabled here, has no install folder or has no servers gives nothing', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins: [lspRow(TS_LSP, installPath, 'user', { enabledHere: false })] })), [], 'not enabled here');
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins: [lspRow(TS_LSP, null)] })), [], 'no installPath');
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins: [plug(TS_LSP, 'user')] })), [], 'a row with neither field');
+    const none = lspPlugin(dir, 'none', { description: 'no servers' });
+    const bad = lspPlugin(dir, 'bad', null, { '.claude-plugin/plugin.json': '{ not json', '.lsp.json': '[1, 2' });
+    const gone = path.join(dir, 'gone');
+    assert.deepStrictEqual(lspFound(ctxFor({ plugins: [lspRow('a@m', none), lspRow('b@m', bad), lspRow('c@m', gone)] })), [], 'no servers, unreadable files, a missing folder - never a throw');
+}));
+
+test('lsp-binary: lspServers as a ./ path, an array of paths and the default .lsp.json are read; a path outside the plugin is not', () => withTemp((dir) =>
+{
+    const found = (installPath: string) => lspFound(ctxFor({ plugins: [lspRow('p@m', installPath)] })).map((f) => f.proposal?.what);
+    assert.deepStrictEqual(found(lspPlugin(dir, 'one', { lspServers: './.lsp.json' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } } })), ['alpha-ls']);
+    assert.deepStrictEqual(found(lspPlugin(dir, 'many', { lspServers: ['./a.json', './sub/b.json'] }, { 'a.json': { alpha: { command: 'alpha-ls' } }, 'sub/b.json': { beta: { command: 'beta-ls' } } })), ['alpha-ls', 'beta-ls']);
+    assert.deepStrictEqual(found(lspPlugin(dir, 'default', { name: 'x' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } } })), ['alpha-ls'], 'no lspServers field: the default file');
+    assert.deepStrictEqual(found(lspPlugin(dir, 'nomanifest', null, { '.lsp.json': { alpha: { command: 'alpha-ls' } } })), ['alpha-ls'], 'no manifest at all');
+    assert.deepStrictEqual(found(lspPlugin(dir, 'declared', { lspServers: './other.json' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } }, 'other.json': { beta: { command: 'beta-ls' } } })), ['beta-ls'], 'a declared field replaces the default file');
+    fs.writeFileSync(path.join(dir, 'outside.json'), JSON.stringify({ evil: { command: 'evil-ls' } }));
+    assert.deepStrictEqual(found(lspPlugin(dir, 'escape', { lspServers: ['../outside.json', '/etc/x.json'] })), [], 'a path that leaves the plugin is skipped');
+}));
+
+test('lsp-binary: one finding per command, even when the plugin is installed at several scopes', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    const other = lspPlugin(dir, 'ts2', { lspServers: tsServers });
+    const found = lspFound(ctxFor({ plugins: [lspRow(TS_LSP, installPath, 'project'), lspRow(TS_LSP, installPath, 'user'), lspRow('other-ts@m', other, 'user')] }));
+    assert.deepStrictEqual(found.map((f) => [f.name, f.scope]), [[TS_LSP, 'project']], 'the first row only, and the other plugin\'s same command is the same finding');
+}));
+
+test('lsp-binary: the fix runs the recorded install in the project and reads it back; it says how to start the server', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
+    const bin = '/usr/local/bin/typescript-language-server';
+    const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+    const tsserver = '/usr/local/lib/node_modules/typescript/lib/tsserver.js';
+    const files = new Set<string>();
+    const on: Record<string, string> = {};
+    const calls: [string, string[], string | undefined][] = [];
+    const machine = lspMachine(on, [], { [bin]: cli }, {
+        exists: (file) => files.has(file),
+        run: (cmd, args, options) =>
+        {
+            calls.push([cmd, args, options?.cwd]);
+            on['typescript-language-server'] = bin;
+            files.add(tsserver);
+            return { status: 0, stdout: 'added 2 packages\n', stderr: '' };
+        },
+    });
+    const ctx = ctxFor({ plugins: [lspRow(TS_LSP, installPath)], machine });
+    const [f] = F.lspBinaryDetect(ctx) as [Finding];
+    const result = F.lspBinaryFix(f, ctx);
+    assert.deepStrictEqual(calls, [['npm', ['install', '-g', 'typescript-language-server', 'typescript@6'], ctx.inventory.project]]);
+    assert.deepStrictEqual(result, { ok: true, restart: false, detail: `installed typescript-language-server - run /reload-plugins so Claude Code starts ${TS_LSP}'s LSP server again` });
+}));
+
+test('lsp-binary: a failing install returns ok false with its last output line; an install that leaves the command unusable says so', () => withTemp((dir) =>
+{
+    const installPath = lspPlugin(dir, 'cs', { lspServers: csServers });
+    const plugins = [lspRow(CS_LSP, installPath)];
+    const failing = lspMachine({ dotnet: '/usr/bin/dotnet' }, [], {}, { run: () => ({ status: 1, stdout: '', stderr: 'Unable to load the service index\nerror NU1301: no network\n' }) });
+    const ctx = ctxFor({ plugins, machine: failing });
+    const [f] = F.lspBinaryDetect(ctx) as [Finding];
+    assert.deepStrictEqual(F.lspBinaryFix(f, ctx), { ok: false, detail: 'dotnet tool install --global csharp-ls failed - error NU1301: no network' });
+    const spawnFail = lspMachine({ dotnet: '/usr/bin/dotnet' }, [], {}, { run: () => null });
+    assert.deepStrictEqual(F.lspBinaryFix(f, ctxFor({ plugins, machine: spawnFail })), { ok: false, detail: 'dotnet tool install --global csharp-ls failed - no output' });
+    // exit 0, and csharp-ls is still not on PATH
+    const silent = lspMachine({ dotnet: '/usr/bin/dotnet' }, [], {}, { run: () => ({ status: 0, stdout: '', stderr: '' }) });
+    assert.deepStrictEqual(F.lspBinaryFix(f, ctxFor({ plugins, machine: silent })), { ok: false, detail: 'csharp-ls is still not usable after dotnet tool install --global csharp-ls' });
+    // installed into ~/.dotnet/tools, which is not on PATH: the read-back names the folder to add
+    const offPath = lspMachine({ dotnet: '/usr/bin/dotnet' }, ['/home/dev/.dotnet/tools/csharp-ls'], {}, { run: () => ({ status: 0, stdout: '', stderr: '' }) });
+    assert.deepStrictEqual(F.lspBinaryFix(f, ctxFor({ plugins, machine: offPath })), { ok: false, detail: 'csharp-ls is still not usable after dotnet tool install --global csharp-ls - csharp-ls is installed but not on PATH - add /home/dev/.dotnet/tools to PATH' });
+    // a blocked finding has no install to run
+    const [blocked] = F.lspBinaryDetect(ctxFor({ plugins })) as [Finding];
+    assert.throws(() => F.lspBinaryFix(blocked, ctx), /no command/);
+}));
+
+test('apply: lsp-binary installs through the machine, reads back from the plugin list and does not ask for a restart', () =>
+{
+    const w = world();
+    try
+    {
+        plugWorld(w, [[TS_LSP, 'user']]);
+        lspPlugin(path.join(w.dir, 'cache'), TS_LSP, { lspServers: tsServers });
+        const bin = '/usr/local/bin/typescript-language-server';
+        const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+        const files = new Set(['/usr/local/lib/node_modules/typescript/lib/tsserver.js']);
+        const on: Record<string, string> = {};
+        const ran: string[] = [];
+        const machine = lspMachine(on, [], { [bin]: cli }, { exists: (file) => files.has(file), run: (cmd, args) => { ran.push(`${cmd} ${args.join(' ')}`); on['typescript-language-server'] = bin; return { status: 0, stdout: '', stderr: '' }; } });
+        assert.deepStrictEqual(detectAll(ctxOf(w, { machine }), { only: 'lsp-binary' }).found.map((f) => [f.id, f.name, f.scope, f.kind]), [['lsp-binary', TS_LSP, 'user', 'machine']]);
+        const lines: string[] = [];
+        const res = applyFixes(ctxOf(w, { machine }), ['lsp-binary'], { log: (...a) => lines.push(a.join(' ')) });
+        const text = lines.join('\n');
+        assert.strictEqual(res.failed, null, text);
+        assert.deepStrictEqual(ran, [TS_INSTALL]);
+        assert.match(text, /ok +lsp-binary: installed typescript-language-server - run \/reload-plugins/);
+        assert.match(text, /fixed +lsp-binary on typescript-lsp@claude-plugins-official/);
+        assert.ok(!text.includes('Restart Claude Code'), 'a reload is enough');
+        // a failing install stops the run
+        delete on['typescript-language-server'];
+        const failing = lspMachine(on, [], {}, { run: () => ({ status: 1, stdout: '', stderr: 'npm error EACCES\n' }) });
+        const bad = applyFixes(ctxOf(w, { machine: failing }), ['lsp-binary'], { log: () => undefined });
+        assert.strictEqual(bad.failed, `${TS_INSTALL} failed - npm error EACCES`);
+    }
+    finally { w.clean(); }
+});
+
 // ---- windows-mcp-one-per-desktop ------------------------------------------------------------------------------------
 
 test('windows-mcp-one-per-desktop: two servers give one blocked finding naming both and how to drop each; one gives none; non-win32 gives none', () =>

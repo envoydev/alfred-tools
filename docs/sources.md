@@ -1730,3 +1730,32 @@ locally). Pinned `esbuild` 0.28.2 (`npm view esbuild@0.28.2`, modified 2026-08-0
   `npm warn install-scripts esbuild@0.28.2 (postinstall: node install.js)` and goes on. esbuild still builds without
   that script - its binary comes from `@esbuild/<platform>-<arch>` (measured 2026-11-24 in a fresh scratch install,
   macOS arm64).
+
+## LSP plugins - the server binary (checked 2026-12-01, Claude Code 2.1.333)
+
+The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fix.test.ts`).
+
+- Claude Code's `/plugin` view showed `typescript-lsp ... couldn't load · 1 error` while the plugin itself loaded: the
+  plugin's `lspServers` entry names a `command` the user must install, and with it off PATH the server fails at launch
+  (seen 2026-12-01 on Claude Code 2.1.333).
+- `claude plugin list --json` rows carry `installPath` (for example
+  `~/.claude/plugins/cache/claude-plugins-official/typescript-lsp/1.0.0`), checked 2026-12-01. The inventory keeps it as
+  `PluginRow.installPath`.
+- `typescript-lsp`'s `<installPath>/.claude-plugin/plugin.json` holds `"lspServers": { "typescript": { "command":
+  "typescript-language-server", "args": ["--stdio"], "extensionToLanguage": {...} } }`; `csharp-lsp`'s holds
+  `"lspServers": { "csharp-ls": { "command": "csharp-ls", ... } }` (read 2026-12-01).
+- `lspServers` in a manifest is an inline map, or a `./` path or an array of them to JSON files; with no field the default
+  file is `<installPath>/.lsp.json`. Each file holds `{ <server name>: { command, ... } }`. Source:
+  `.claude/skills/plugin-packaging/references/manifest-and-marketplace.md` (read 2026-12-01).
+- TypeScript 7.0.2 (npm `latest`, https://www.npmjs.com/package/typescript) ships no `lib/tsserver.js`: `npm pack
+  typescript@7.0.2 --dry-run`, 2026-12-01.
+  `typescript-language-server` 6.1.0 (https://www.npmjs.com/package/typescript-language-server, `npm view`,
+  2026-12-01) needs one, read from the TypeScript installed beside it in the global `node_modules`.
+  So the install is `npm install -g typescript-language-server typescript@6`; where the server is already on PATH,
+  `npm install -g typescript@6` alone repairs it. alfred-code makes the same check (`../alfred-code/scripts/init-plan.js`,
+  read 2026-12-01).
+- `csharp-ls` installs with `dotnet tool install --global csharp-ls`, lands in `~/.dotnet/tools` (`csharp-ls.exe` on
+  Windows), and needs `dotnet` on PATH; that folder is not on PATH until the user adds it (`../alfred-code/scripts/init-plan.js`
+  lines 77-82, read 2026-12-01).
+- A plugin's LSP server starts again after `/reload-plugins`; no Claude Code restart is needed (the fix says so after an
+  install; not measured here).

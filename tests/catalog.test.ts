@@ -174,6 +174,12 @@ test('retired-plugin names the three plugins the catalog dropped and this plugin
     assert.deepStrictEqual([r.kind, r.upgrade, r.tool], ['machine', '0.5.0', []]);
 });
 
+test('lsp-binary is a machine row with the recorded installs and no upgrade step', () => {
+    const r = cat.fixes.find((f) => f.id === 'lsp-binary')!;
+    assert.deepStrictEqual([r.kind, r.tool, r.os, r.detect, r.fix, r.upgrade], ['machine', [], ['darwin', 'linux', 'win32'], 'lspBinaryDetect', 'lspBinaryFix', undefined]);
+    assert.deepStrictEqual(r.installs, { 'typescript-language-server': 'npm install -g typescript-language-server typescript@6', 'csharp-ls': 'dotnet tool install --global csharp-ls' });
+});
+
 test('no catalog default name is in the reserved set, and the shipped set is the alfred-code one', (t) => {
     assert.ok(cat.reserved.size >= 17);
     for (const row of cat.tools.filter((r) => r.kind === 'mcp'))
@@ -192,7 +198,7 @@ test('every fix row has the fields the brief names and points at an existing row
     const FIX = ['id', 'tool', 'os', 'symptom', 'detect', 'fix', 'verifiedOn', 'source'];
     assert.strictEqual(new Set(cat.fixes.map((f) => f.id)).size, cat.fixes.length);
     assert.deepStrictEqual(cat.fixes.map((f) => f.id), ['root-move', 'root-repoint', 'serena-windows-home', 'serena-windows-ts-shim', 'uvx-python', 'windows-arm-python',
-        'windows-npx-cmd', 'playwright-webmcp', 'appium-sdk-env', 'serena-telemetry', 'token-sync', 'context7-key-env', 'sentry-auth-env', 'key-to-launcher', 'serena-context', 'serena-base-modes', 'serena-project-folder', 'list-import', 'retired-plugin', 'retired-server', 'read-guard', 'start-timeout', 'client-drift', 'cursor-file', 'windows-mcp-one-per-desktop', 'data-folder-ignore', 'npx-cache-entry',
+        'windows-npx-cmd', 'playwright-webmcp', 'appium-sdk-env', 'serena-telemetry', 'token-sync', 'context7-key-env', 'sentry-auth-env', 'key-to-launcher', 'serena-context', 'serena-base-modes', 'serena-project-folder', 'list-import', 'retired-plugin', 'lsp-binary', 'retired-server', 'read-guard', 'start-timeout', 'client-drift', 'cursor-file', 'windows-mcp-one-per-desktop', 'data-folder-ignore', 'npx-cache-entry',
         'key-to-helper', 'helper-foreign', 'helper-foreign-file', 'helper-missing', 'helper-stale', 'root-ignore', 'project-relative-path', 'mcp-order', 'helper-child-folder', 'macos-config']);
     for (const f of cat.fixes)
     {

@@ -45,6 +45,7 @@ export const RECOMMENDED_SUFFIX = ' (Recommended)';
 // ---- Claude Code's files (core/, fix/, inventory/ and mcps-list/ read or name them) ---------------------------------
 // the project's shared file of MCP servers, at a project's root and at a plugin's
 export const MCP_JSON = '.mcp.json';
+export const LSP_JSON = '.lsp.json';
 
 // ---- a registration's scopes (inventory/ and plan/ read them) -------------------------------------------------------
 // every scope a registration or a plugin install can have, in the inventory table's column order

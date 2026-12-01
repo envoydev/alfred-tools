@@ -47,6 +47,7 @@ export interface PluginRow
     errors: unknown[]; // stored - do not rename
     rowId: string | null; // stored - do not rename
     alfredRetired: boolean; // stored - do not rename
+    installPath: string | null; // stored - do not rename
 }
 
 // An MCP server a plugin that loads here provides.
@@ -179,6 +180,13 @@ export interface DeclaredServer
 {
     server: string;
     entry: ServerEntry;
+}
+
+// An LSP server a plugin declares: its name and the command it starts.
+export interface LspServer
+{
+    server: string;
+    command: string;
 }
 
 // The catalog fingerprint a launch matches, with its row and route.

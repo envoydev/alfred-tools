@@ -41,6 +41,7 @@ export interface Proposal
     from?: string; // stored - do not rename
     path?: string; // stored - do not rename
     what?: string; // stored - do not rename
+    command?: string; // stored - do not rename
     paths?: { key: string; from: string; to: string }[]; // stored - do not rename
     file?: string; // stored - do not rename
     own?: string[]; // stored - do not rename

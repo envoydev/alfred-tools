@@ -230,6 +230,7 @@ test('plugins: by exact id, enabled read from the settings file at their scope, 
         assert.strictEqual(by['alfred-navigation@envoydev']!.alfredRetired, true);
         assert.deepStrictEqual(by['broken@somewhere']!.errors, ['cannot load']);
         assert.strictEqual(by['broken@somewhere']!.rowId, null);
+        assert.strictEqual(by['broken@somewhere']!.installPath, '/c', 'the list row\'s installPath is kept');
         assert.strictEqual(i.alfredCodeEnabled, true);
         assert.deepStrictEqual(i.marketplaces.map((m) => m.name), ['claude-hud']);
     }

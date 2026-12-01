@@ -50,6 +50,12 @@ claude-hud, its own statusLine goes too, any other line stays). One the user tur
 APPLICABLE: <id> is kept at <scope>; remove it with ...': advice, never offered again. Where alfred-code is set up, the
 line ends '<id> - alfred-code also installs it, and this removes it for both'.
 
+`lsp-binary` finds an enabled plugin whose LSP server cannot start - typescript-lsp without `typescript-language-server`,
+csharp-lsp without `csharp-ls`, or a server on PATH whose TypeScript has no `tsserver.js` - and installs it (`npm install
+-g typescript-language-server typescript@6`, `npm install -g typescript@6`, `dotnet tool install --global csharp-ls`).
+Where dotnet is missing, csharp-ls is off PATH or no install is recorded, the line is NOT APPLICABLE and says what to do.
+After an install, tell the user to run `/reload-plugins`, so Claude Code starts the server again.
+
 `retired-server` offers to remove a server the plugin manages whose row the catalog retired (`claude mcp remove`, then
 its list entry and Cursor's copy). Its line's note names the decline to pass; one declined before is NOT APPLICABLE.
 `key-to-launcher` moves a stdio key out of a registration into `mcp-bridge.js --run`, only where the file holds the same

@@ -472,6 +472,7 @@ var FORMER_ROOT_NAME = ".preferred-tools";
 var ALFRED_DATA = ".alfred";
 var RECOMMENDED_SUFFIX = " (Recommended)";
 var MCP_JSON = ".mcp.json";
+var LSP_JSON = ".lsp.json";
 var ALL_SCOPES = ["local", "project", "user"];
 var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 
@@ -1860,6 +1861,23 @@ function pluginServers(installPath) {
   const seen = /* @__PURE__ */ new Set();
   return out.filter((server) => !seen.has(server.server) && seen.add(server.server));
 }
+function pluginLspServers(installPath) {
+  if (!installPath || typeof installPath !== "string") return [];
+  const manifest = readJsonFile(path12.join(installPath, ".claude-plugin", "plugin.json"));
+  const declared = isRecord(manifest) ? manifest["lspServers"] : void 0;
+  const out = [];
+  if (declared === void 0) out.push(...lspServersIn(readJsonFile(path12.join(installPath, LSP_JSON))));
+  else if (isRecord(declared)) out.push(...lspServersIn(declared));
+  else
+    for (const serverPath of typeof declared === "string" ? [declared] : Array.isArray(declared) ? declared.filter((item) => typeof item === "string") : []) {
+      const relativePath = path12.relative(installPath, path12.resolve(installPath, serverPath));
+      if (!serverPath.startsWith("./") || !relativePath || relativePath.startsWith("..") || path12.isAbsolute(relativePath)) continue;
+      out.push(...lspServersIn(readJsonFile(path12.join(installPath, relativePath))));
+    }
+  const seen = /* @__PURE__ */ new Set();
+  return out.filter((server) => !seen.has(server.server) && seen.add(server.server));
+}
+var lspServersIn = (doc) => isRecord(doc) ? Object.entries(doc).flatMap(([server, entry]) => isRecord(entry) && typeof entry["command"] === "string" && entry["command"] !== "" ? [{ server, command: entry["command"] }] : []) : [];
 function fingerprintOf(entry, catalog) {
   const match = catalogMatch(entry, catalog);
   return match ? fingerprintKey(match.fingerprint) : null;
@@ -2317,7 +2335,8 @@ function pluginRows(listJson, project, env, catalog) {
       enabledHere,
       errors: listRow.errors || [],
       rowId: row ? row.id : null,
-      alfredRetired: catalog.reserved.has(name)
+      alfredRetired: catalog.reserved.has(name),
+      installPath: listRow.installPath ?? null
     });
   }
   return rows;
@@ -4335,6 +4354,8 @@ var READ_GUARD_RESIDUAL = {
   sandboxed: " - a recursive grep or a script that opens the file still reads it unless Claude Code's sandbox is on (/sandbox)",
   win32: " - a recursive grep or a script that opens the file still reads it: native Windows has no sandbox (WSL2 has)"
 };
+var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server" };
+var CSHARP_SERVER = { command: "csharp-ls", folder: [".dotnet", "tools"], runtime: "dotnet" };
 
 // scripts/fix/registration.ts
 var eachReg = (context, id, toFinding) => registrationsOf(context, id).flatMap((registration) => {
@@ -5040,6 +5061,65 @@ function retiredPluginFix(finding2, context) {
     else detail += `; ${removeHudStatusLine(resolveConfigDir({ env: context.env }), { platform: context.platform, env: context.env }).detail}`;
   }
   return { ok: true, detail };
+}
+var isAbsolutePath = (command) => path29.posix.isAbsolute(command) || path29.win32.isAbsolute(command);
+var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]node_modules)[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
+function tsserverPresent(context, binary, pathApi) {
+  const real = context.machine.realpath(binary) ?? binary;
+  let modules = NODE_MODULES_OF_SERVER.exec(real)?.[1] ?? null;
+  if (!modules) {
+    const beside = pathApi.join(pathApi.dirname(binary), "node_modules");
+    if (context.machine.exists(pathApi.join(beside, TYPESCRIPT_SERVER.module))) modules = beside;
+  }
+  if (!modules) return true;
+  return [[], [TYPESCRIPT_SERVER.module, "node_modules"]].some((inside2) => context.machine.exists(pathApi.join(modules, ...inside2, "typescript", ...TYPESCRIPT_SERVER.tsserver)));
+}
+function lspBinaryDetect(context) {
+  const pathApi = pathFor(context.platform);
+  const installs = fixRowOf(context, "lsp-binary").installs || {};
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const plugin of context.inventory.plugins || []) {
+    if (!plugin.enabledHere || !plugin.installPath) continue;
+    for (const { server, command } of pluginLspServers(plugin.installPath)) {
+      if (seen.has(command)) continue;
+      seen.add(command);
+      const base = { id: "lsp-binary", name: plugin.id, scope: plugin.scope };
+      const cannotStart = `${plugin.id}'s ${server} LSP server cannot start: ${command}`;
+      const binary = isAbsolutePath(command) ? context.machine.exists(command) ? command : null : context.machine.which(command);
+      if (binary) {
+        if (command === TYPESCRIPT_SERVER.command && !tsserverPresent(context, binary, pathApi))
+          out.push({ ...base, found: `${cannotStart} has no tsserver.js beside it (TypeScript 7 ships none)`, proposal: { what: command, command: TYPESCRIPT_SERVER.install } });
+        continue;
+      }
+      const found = `${cannotStart} is not ${isAbsolutePath(command) ? "there" : "on PATH"}`;
+      const install = installs[command];
+      if (command === CSHARP_SERVER.command) {
+        const folder = pathApi.join(context.home, ...CSHARP_SERVER.folder);
+        if (context.machine.exists(pathApi.join(folder, context.platform === "win32" ? `${command}.exe` : command))) {
+          out.push({ ...base, found, proposal: { what: command }, blocked: `${command} is installed but not on PATH - add ${folder} to PATH` });
+          continue;
+        }
+        if (install && !context.machine.which(CSHARP_SERVER.runtime)) {
+          out.push({ ...base, found, proposal: { what: command }, blocked: `needs the .NET SDK (${CSHARP_SERVER.runtime}) first, then ${install}` });
+          continue;
+        }
+      }
+      out.push(install ? { ...base, found, proposal: { what: command, command: install } } : { ...base, found, proposal: { what: command }, blocked: `install ${command} and put it on PATH, or uninstall ${plugin.id}` });
+    }
+  }
+  return out;
+}
+function lspBinaryFix(finding2, context) {
+  const what = proposalOf(finding2, "what");
+  const line = proposalOf(finding2, "command");
+  const [command = "", ...args] = line.split(/\s+/).filter(Boolean);
+  const result = context.machine.run(command, args, { cwd: context.inventory.project });
+  if (!result || result.error || result.status !== 0)
+    return { ok: false, detail: `${line} failed - ${String(`${result?.stderr || ""}${result?.stdout || ""}`.trim() || result?.error?.message || "no output").split("\n").slice(-1)[0]}` };
+  const left = lspBinaryDetect(context).find((candidate) => candidate.proposal?.what === what);
+  if (left) return { ok: false, detail: `${what} is still not usable after ${line}${left.blocked ? ` - ${left.blocked}` : ""}` };
+  return { ok: true, restart: false, detail: `installed ${what} - run /reload-plugins so Claude Code starts ${finding2.name}'s LSP server again` };
 }
 var PROBE = "alfred-tools-probe";
 function ignoredByGit(context, rel) {
@@ -6357,6 +6437,7 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["helperForeignFileDetect", helperForeignFileDetect],
   ["listImportDetect", listImportDetect],
   ["retiredPluginDetect", retiredPluginDetect],
+  ["lspBinaryDetect", lspBinaryDetect],
   ["retiredServerDetect", retiredServerDetect],
   ["readGuardDetect", readGuardDetect],
   ["startTimeoutDetect", startTimeoutDetect],
@@ -6396,6 +6477,7 @@ var REGISTRATION_FIXES = /* @__PURE__ */ new Map([
 var MACHINE_FIXES = /* @__PURE__ */ new Map([
   ["rootMoveFix", rootMoveFix],
   ["retiredPluginFix", retiredPluginFix],
+  ["lspBinaryFix", lspBinaryFix],
   ["dataFolderIgnoreFix", dataFolderIgnoreFix],
   ["npxCacheEntryFix", npxCacheEntryFix],
   ["helperMissingFix", helperMissingFix],

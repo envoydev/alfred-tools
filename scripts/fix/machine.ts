@@ -15,8 +15,10 @@ import * as declines from '../core/declines.ts';
 import { errorMessage } from '../core/guards.ts';
 import { ALFRED_DATA } from '../core/constants.ts';
 import { GITIGNORE_ALL } from '../apply/constants.ts';
+import { CSHARP_SERVER, TYPESCRIPT_SERVER } from './constants.ts';
 import * as cli from '../core/claude-cli.ts';
 import * as inventory from '../inventory/inventory.ts';
+import { pluginLspServers } from '../inventory/existing.ts';
 import * as hud from '../hud/hud-statusline.ts';
 import type { InvRegistration } from '../inventory/types.ts';
 import type { Finding, FixCtx, MachineFixResult, RunResult } from './types.ts';
@@ -73,6 +75,91 @@ export function retiredPluginFix(finding: Finding, context: FixCtx): MachineFixR
         else detail += `; ${hud.removeHudStatusLine(hud.resolveConfigDir({ env: context.env }), { platform: context.platform, env: context.env }).detail}`;
     }
     return { ok: true, detail };
+}
+
+// ---- lsp-binary (2026-12-01) --------------------------------------------------------------------------------------------
+// An LSP plugin declares `lspServers` whose command the user must install: with no such binary on PATH the server fails at
+// launch and /plugin shows 'couldn't load' while the plugin itself loads. Each enabled plugin's servers are read from its
+// install folder; a command missing from PATH is found once, with the install the row records for it (`installs`), or
+// blocked with advice where the row records none or the install cannot run yet. typescript-language-server on PATH counts
+// only when the TypeScript beside it holds lib/tsserver.js: TypeScript 7 ships none, and the server reads that one.
+
+const isAbsolutePath = (command: string): boolean => path.posix.isAbsolute(command) || path.win32.isAbsolute(command);
+const NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]node_modules)[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
+
+// Whether the TypeScript beside an installed typescript-language-server has a tsserver.js. `true` when it has one or when
+// the install cannot be followed - the realpath holds no node_modules/typescript-language-server segment and no npm shim
+// has one beside it - so an unknown install is never reported as broken.
+function tsserverPresent(context: FixCtx, binary: string, pathApi: PathApi): boolean
+{
+    const real = context.machine.realpath(binary) ?? binary;
+    let modules = NODE_MODULES_OF_SERVER.exec(real)?.[1] ?? null;
+    if (!modules)
+    {
+        const beside = pathApi.join(pathApi.dirname(binary), 'node_modules');
+        if (context.machine.exists(pathApi.join(beside, TYPESCRIPT_SERVER.module))) modules = beside;
+    }
+    if (!modules) return true;
+    return [[], [TYPESCRIPT_SERVER.module, 'node_modules']].some((inside) => context.machine.exists(pathApi.join(modules, ...inside, 'typescript', ...TYPESCRIPT_SERVER.tsserver)));
+}
+
+export function lspBinaryDetect(context: FixCtx): Finding[]
+{
+    const pathApi = pathFor(context.platform);
+    const installs = common.fixRowOf(context, 'lsp-binary').installs || {};
+    const seen = new Set<string>();
+    const out: Finding[] = [];
+    for (const plugin of context.inventory.plugins || [])
+    {
+        if (!plugin.enabledHere || !plugin.installPath) continue;
+        for (const { server, command } of pluginLspServers(plugin.installPath))
+        {
+            if (seen.has(command)) continue;
+            seen.add(command);
+            const base = { id: 'lsp-binary', name: plugin.id, scope: plugin.scope };
+            const cannotStart = `${plugin.id}'s ${server} LSP server cannot start: ${command}`;
+            const binary = isAbsolutePath(command) ? (context.machine.exists(command) ? command : null) : context.machine.which(command);
+            if (binary)
+            {
+                if (command === TYPESCRIPT_SERVER.command && !tsserverPresent(context, binary, pathApi))
+                    out.push({ ...base, found: `${cannotStart} has no tsserver.js beside it (TypeScript 7 ships none)`, proposal: { what: command, command: TYPESCRIPT_SERVER.install } });
+                continue;
+            }
+            const found = `${cannotStart} is not ${isAbsolutePath(command) ? 'there' : 'on PATH'}`;
+            const install = installs[command];
+            if (command === CSHARP_SERVER.command)
+            {
+                const folder = pathApi.join(context.home, ...CSHARP_SERVER.folder);
+                if (context.machine.exists(pathApi.join(folder, context.platform === 'win32' ? `${command}.exe` : command)))
+                {
+                    out.push({ ...base, found, proposal: { what: command }, blocked: `${command} is installed but not on PATH - add ${folder} to PATH` });
+                    continue;
+                }
+                if (install && !context.machine.which(CSHARP_SERVER.runtime))
+                {
+                    out.push({ ...base, found, proposal: { what: command }, blocked: `needs the .NET SDK (${CSHARP_SERVER.runtime}) first, then ${install}` });
+                    continue;
+                }
+            }
+            out.push(install ? { ...base, found, proposal: { what: command, command: install } } : { ...base, found, proposal: { what: command }, blocked: `install ${command} and put it on PATH, or uninstall ${plugin.id}` });
+        }
+    }
+    return out;
+}
+
+// The recorded install, run in the project, then read back with the detector: the command must be usable now. The plugin
+// needs a reload, not a restart (`/reload-plugins` starts its server again).
+export function lspBinaryFix(finding: Finding, context: FixCtx): MachineFixResult
+{
+    const what = common.proposalOf(finding, 'what');
+    const line = common.proposalOf(finding, 'command');
+    const [command = '', ...args] = line.split(/\s+/).filter(Boolean);
+    const result = context.machine.run(command, args, { cwd: context.inventory.project });
+    if (!result || result.error || result.status !== 0)
+        return { ok: false, detail: `${line} failed - ${String(`${result?.stderr || ''}${result?.stdout || ''}`.trim() || result?.error?.message || 'no output').split('\n').slice(-1)[0]}` };
+    const left = lspBinaryDetect(context).find((candidate) => candidate.proposal?.what === what);
+    if (left) return { ok: false, detail: `${what} is still not usable after ${line}${left.blocked ? ` - ${left.blocked}` : ''}` };
+    return { ok: true, restart: false, detail: `installed ${what} - run /reload-plugins so Claude Code starts ${finding.name}'s LSP server again` };
 }
 
 // ---- data-folder-ignore ---------------------------------------------------------------------------------------------

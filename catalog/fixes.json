@@ -398,6 +398,25 @@
       "source": "docs/superpowers/specs/2026-11-13-one-list-both-clients-design.md D8, D9; docs/superpowers/specs/2026-11-14-alfred-tools-rename-design.md D5"
     },
     {
+      "id": "lsp-binary",
+      "tool": [],
+      "installs": {
+        "typescript-language-server": "npm install -g typescript-language-server typescript@6",
+        "csharp-ls": "dotnet tool install --global csharp-ls"
+      },
+      "os": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "kind": "machine",
+      "symptom": "an enabled plugin declares an LSP server whose command is not on PATH - /plugin shows 'couldn't load' for it - or typescript-language-server is there but the TypeScript beside it has no tsserver.js (TypeScript 7 ships none)",
+      "detect": "lspBinaryDetect",
+      "fix": "lspBinaryFix",
+      "verifiedOn": "this build: tests/fix.test.ts lsp-binary (2026-12-01), Claude Code 2.1.333",
+      "source": "docs/sources.md 'LSP plugins - the server binary (checked 2026-12-01)'"
+    },
+    {
       "id": "retired-server",
       "upgrade": "0.7.0",
       "tool": [],
