@@ -33,7 +33,7 @@ const validate = () => check(node(testsFile('validate-plugin')!));
 
 // lint and validate pass when they exit 0, or fail exactly as the base did (validate fails on an untracked file the
 // owner keeps beside the tree, which this run must not touch).
-export const sameCheck = (base: { code: number | null; out: string } | undefined, now: { code: number | null; out: string }) => now.code === 0 || (base && now.code === base.code && now.out === base.out);
+const sameCheck = (base: { code: number | null; out: string } | undefined, now: { code: number | null; out: string }) => now.code === 0 || (base && now.code === base.code && now.out === base.out);
 
 async function record(dir: string)
 {
@@ -56,6 +56,7 @@ async function compare(dir: string)
 
     const suite = await testNames.run(TREE);
     say(suite.code === 0, suite.code === 0 ? 'tests ok' : `tests FAIL (exit ${suite.code}, log ${path.join(suite.dir, 'spec.log')})`);
+    if (suite.code === 0) fs.rmSync(suite.dir, { recursive: true, force: true });
     const baseNames = fs.readFileSync(path.join(dir, 'test-names.txt'), 'utf8').split('\n').filter(Boolean);
     const now = new Set(suite.names);
     const missing = baseNames.filter((n) => !now.has(n));
@@ -133,7 +134,7 @@ function matrixOnly(dir: string)
     return ok ? 0 : 1;
 }
 
-export async function main(argv: string[])
+async function main(argv: string[])
 {
     const at = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : null; };
     const known = new Set(['--record', '--compare', '--matrix-only']);

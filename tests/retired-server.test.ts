@@ -18,7 +18,7 @@ import { makeCtx, detectAll, applyFixes, renderFixes } from '../scripts/fix/fix.
 import { declineIdOf } from '../scripts/fix/retired-server.ts';
 import { makeCtx as makeUpdateCtx, checkUpdates } from '../scripts/update/check.ts';
 import { applyUpdates } from '../scripts/update/apply.ts';
-import { world, writeJson, accountKey, readJson } from './helpers.ts';
+import { world, writeJson, readJson, accountWith } from './helpers.ts';
 import { noMachine, seed, ptRoot, localEntry, logged } from './fix-helpers.ts';
 import { fakeRegistry, NOW, noLsp, listed0 } from './update-helpers.ts';
 import type { Finding } from '../scripts/fix/types.ts';
@@ -32,8 +32,6 @@ const projectKeyOf = (project: string) => (process.platform === 'win32' ? path.r
 const catalog = catalogLib.load();
 const RETIRED_ROW = { id: 'old-tool', fingerprints: [{ pkg: 'old-tool-mcp' }], since: '0.7.0', reason: 'test fixture: the vendor stopped it' };
 const OLD_TOOL: ServerEntry = { command: 'npx', args: ['-y', 'old-tool-mcp@1.0.0'] };
-// the account file with these servers at local scope, as tests/inventory.test.ts's accountWith writes it
-const localServers = (w: World, local: Record<string, ServerEntry>) => writeJson(account.accountFile(w.env), { mcpServers: {}, projects: { [accountKey(w.project)]: { mcpServers: local } } });
 const build = (w: World, cat = catalog) => inventory.buildInventory({ project: w.project, env: w.env, catalog: cat });
 
 test("a registration a retired entry fingerprints reads retiredRow: managed while its list holds it, the user's otherwise (spec D3)", () => {
@@ -41,7 +39,7 @@ test("a registration a retired entry fingerprints reads retiredRow: managed whil
     try
     {
         const cat = { ...catalog, retired: [RETIRED_ROW] };
-        localServers(w, { old: OLD_TOOL, mine: OLD_TOOL, kept: OLD_TOOL });
+        accountWith(w, { local: { old: OLD_TOOL, mine: OLD_TOOL, kept: OLD_TOOL } });
         writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [{ name: 'kept', scope: 'local', fingerprint: 'pkg:old-tool-mcp', choice: 'own' }] });
         const i = build(w, cat);
         const at = (name: string) => i.registrations.find((r) => r.name === name)!;
@@ -61,7 +59,7 @@ test('a registration a current row matches stays that row, whatever a retired en
     try
     {
         const cat = { ...catalog, retired: [{ ...RETIRED_ROW, fingerprints: [{ pkg: '@upstash/context7-mcp' }] }] };
-        localServers(w, { docs: { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.7.0'] } });
+        accountWith(w, { local: { docs: { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.7.0'] } } });
         const docs = build(w, cat).registrations.find((r) => r.name === 'docs')!;
         assert.deepStrictEqual([docs.rowId, docs.retiredRow], ['context7', undefined]);
     }
@@ -83,7 +81,7 @@ test('a list that carries a note or comes from the 0.4.x record holds no server 
     const w = world();
     try
     {
-        localServers(w, { old: OLD_TOOL });
+        accountWith(w, { local: { old: OLD_TOOL } });
         writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
         const cat = { ...catalog, retired: [RETIRED_ROW] };
         const inventoryOf = (extra: { note?: string; old?: string }) =>
@@ -200,7 +198,7 @@ test("a retired managed server is never called the user's own in a change plan; 
     try
     {
         const cat = { ...catalog, retired: [RETIRED_ROW] };
-        localServers(w, { old: OLD_TOOL });
+        accountWith(w, { local: { old: OLD_TOOL } });
         writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
         const i = build(w, cat);
         const old = i.registrations.find((r) => r.name === 'old')!;
@@ -272,7 +270,7 @@ test("configure's remove of a retired managed server names its retired row in th
     try
     {
         const cat = { ...catalog, retired: [RETIRED_ROW] };
-        localServers(w, { old: OLD_TOOL });
+        accountWith(w, { local: { old: OLD_TOOL } });
         writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
         const removed = plan(build(w, cat), { remove: [{ kind: 'mcp', name: 'old', scope: 'local' }] }, { home: w.home, env: w.env, catalog: cat });
         assert.deepStrictEqual(removed.errors, []);

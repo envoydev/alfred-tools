@@ -3,15 +3,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { load } from '../scripts/catalog/catalog.ts';
+import { accountFile } from '../scripts/core/account.ts';
 import { shellArg } from '../scripts/entries/entry.ts';
 import { folderValue } from '../scripts/apply/serena-config.ts';
 import { CURSOR_COMMANDS } from '../scripts/cursor/constants.ts';
+import { KEYCHAIN_STUB } from './dist-world.mjs';
+import type { ServerMap } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
 
 // every ${VAR} a catalog route reads its key from
 export const TOKEN_VARS = [...new Set(load().tools.flatMap((r) => Object.values(r.routes || {}).map((x) => x.tokenVar).filter(Boolean) as string[]))];
 
-export const FAKE = path.join(import.meta.dirname, 'fake-claude.ts');
+const FAKE = path.join(import.meta.dirname, 'fake-claude.ts');
 const RUNTIME = path.join(import.meta.dirname, 'fake-runtime.ts');
 const SHIMMED = ['claude', 'npm', 'uvx', 'docker'];
 
@@ -71,12 +74,6 @@ export function world(prefix = 'pt-')
     return { dir, project, account, home, bin, log, env, calls, writes, fetches, clean };
 }
 
-// What macOS `security` answers when a lookup finds nothing
-const KEYCHAIN_NOT_FOUND_EXIT = 44;
-const KEYCHAIN_STUB = `#!/bin/sh
-case "$1" in find-*) echo 'security: The specified item could not be found in the keychain.' >&2; exit ${KEYCHAIN_NOT_FOUND_EXIT};; esac
-exit 1
-`;
 
 // On macOS the real claude reads and saves its credential through `security`. Under a throwaway HOME there is no
 // default keychain, so a save opens the system's 'Keychain Not Found' dialog on the user's screen (2026-11-19). The
@@ -95,9 +92,18 @@ export function withKeychainStub(dir: string, env: NodeJS.ProcessEnv): NodeJS.Pr
 
 export const writeJson = (file: string, value: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`); };
 export const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+export const put = (file: string, text: string | Buffer) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+// whether process `pid` still runs: signal 0 checks and sends nothing
+export const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 // The account `projects` key the real CLI writes for a folder (docs/sources.md): its real path, or on Windows the cwd as
 // typed, in `/`. fake-claude.ts writes the same.
 export const accountKey = (project: string) => (process.platform === 'win32' ? path.resolve(project).replace(/\\/g, '/') : fs.realpathSync.native(project));
+
+// The account file with these servers at user scope and, in the world's project, at local scope.
+export function accountWith(w: World, { user = {}, local = {} }: { user?: ServerMap; local?: ServerMap } = {}): void
+{
+    writeJson(accountFile(w.env), { mcpServers: user, projects: { [accountKey(w.project)]: { mcpServers: local } } });
+}
 
 // A temp folder of the world's own, for a script run as a child: TMPDIR (TEMP and TMP on Windows) point into it, so the
 // script's os.tmpdir() is there and nothing in the machine's temp folder is made, swept or removed. `made()` is a folder
@@ -109,6 +115,14 @@ export function tempOf(w: World)
     const env = { ...w.env, TMPDIR: root, TEMP: root, TMP: root };
     const made = (prefix = 'alfred-tools-') => fs.mkdtempSync(path.join(fs.realpathSync(root), prefix));
     return { root, env, made };
+}
+// Points this process's temp folder (TMPDIR, TEMP, TMP) at `root`, for code a test runs in its own process; the function
+// it returns puts the three back as they were, an unset one unset.
+export function pointProcessTemp(root: string): () => void
+{
+    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+    Object.assign(process.env, { TMPDIR: root, TEMP: root, TMP: root });
+    return () => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; };
 }
 export function files(dir: string): string[]
 {
@@ -131,5 +145,3 @@ export function serenaFolderLine(home: string): string
     if ('error' in wanted) throw new Error(wanted.error);
     return `project_serena_folder_location: ${wanted.value}`;
 }
-// A path in the / form the product writes into serena's config and its log lines.
-export const slashed = (file: string): string => file.replace(/\\/g, '/');

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import * as keys from '../scripts/keys/keys.ts';
+import { put } from './helpers.ts';
 
 const BRIDGE = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-bridge.js');
 const HELPER = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js');
@@ -20,7 +21,6 @@ const GITHUB = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const CONTEXT7 = 'CONTEXT7_API_KEY';
 const USAGE_START = 'mcp-bridge: usage: node mcp-bridge.js --run';
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
-const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const logged = (log: string) => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 const bridge = () => requireCopied(BRIDGE);
 

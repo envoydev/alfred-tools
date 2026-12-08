@@ -140,16 +140,16 @@ function readRegistration(name, scope, project, env) {
 import path2 from "node:path";
 function argvQuote(arg) {
   let out = '"';
-  let slashes = 0;
+  let slashes2 = 0;
   for (const character of String(arg)) {
     if (character === "\\") {
-      slashes++;
+      slashes2++;
       continue;
     }
-    out += character === '"' ? `${"\\".repeat(slashes * 2 + 1)}"` : `${"\\".repeat(slashes)}${character}`;
-    slashes = 0;
+    out += character === '"' ? `${"\\".repeat(slashes2 * 2 + 1)}"` : `${"\\".repeat(slashes2)}${character}`;
+    slashes2 = 0;
   }
-  return `${out}${"\\".repeat(slashes * 2)}"`;
+  return `${out}${"\\".repeat(slashes2 * 2)}"`;
 }
 var cmdArgOnce = (arg) => argvQuote(arg).replace(CMD_META_PATTERN, "^$1");
 var cmdArg = (arg) => cmdArgOnce(arg).replace(CMD_META_PATTERN, "^$1");
@@ -189,6 +189,9 @@ function spawnArgs(command, args, platform, shim) {
   return { file: [name, ...rest.map(doubled ? cmdArg : cmdArgOnce)].join(" "), args: [], shell: true };
 }
 
+// scripts/entries/platform.ts
+var slashes = (pathText) => pathText.replace(/\\/g, "/");
+
 // scripts/entries/sign-in.ts
 function signInParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
@@ -198,7 +201,7 @@ function signInParts(entry) {
     cmd = args[1] || "";
     args = args.slice(2);
   }
-  const slashed = cmd.replace(/\\/g, "/");
+  const slashed = slashes(cmd);
   if (slashed.slice(slashed.lastIndexOf("/") + 1).replace(/\.(cmd|exe)$/i, "").toLowerCase() !== "npx") return null;
   const at = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
   const pin = args[at];

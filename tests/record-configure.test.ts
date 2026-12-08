@@ -160,8 +160,7 @@ test('apps: the list when it is not current.clients', () => {
 
 test('a configure walk that keeps everything writes no change entry', () => {
     const { state, key } = target('gitlab', { scope: 'user', token: false });
-    let next = start(state.inventory, { targets: [key] });
-    while (stepOf(next).step.id !== 'done') next = record(next);
+    const next = advanceTo(start(state.inventory, { targets: [key] }), 'done');
     assert.deepStrictEqual(next.answers, { existing: { [key]: 'manage' } });
     assert.deepStrictEqual(next.picks.done, [`${key}:own`, `${key}:questions`, `${key}:clients`]);
 });

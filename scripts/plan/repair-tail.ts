@@ -12,7 +12,7 @@ import { deepEqual, stripBom } from '../core/json-file.ts';
 import { isRecord } from '../core/shapes.ts';
 import { errorCode } from '../core/guards.ts';
 import { fetchStep } from '../entries/names.ts';
-import { SETTINGS_ENV_KEY, START_TIMEOUT } from './start-timeout-constants.ts';
+import { SETTINGS_ENV_KEY, START_TIMEOUT, START_TIMEOUT_WORDS } from './start-timeout-constants.ts';
 import { ACCOUNT_FILE, CONFIG_DIR_NAME, INSTALLED_PLUGINS_FILE, PLUGINS_DIR, PLUGIN_KEY_PREFIXES, SETTINGS_FILE } from './read-guard-constants.ts';
 import { REG_OPS, listSteps } from './lists.ts';
 import { cursorSteps, SCOPES, heldCopies, keepOf } from './cursor-steps.ts';
@@ -29,7 +29,6 @@ import type { CursorWritePlanStep, DenyReadStep, FileStep, ListCtx, ListWriteSte
 // whose Cursor copy is refilled from .mcps-secrets at apply with no list change (token-sync). `repoint`: [{ name, scope }]
 // whose list entry and Cursor copy follow a moved root (root-repoint, spec D3), `normalize` re-pointing an entry - a
 // Cursor copy that differs from its list only by the moved root is written, not held. Notes go to context.notes.
-// -> [step]
 export function repairTail(inventory: Inventory, context: RepairCtx, regSteps: PlanStep[], { refresh = [], repoint = [], normalize, clientsFor, bridgeFor }: { refresh?: { name: string; scope: string }[]; repoint?: { name: string; scope: string }[]; clientsFor?: Map<string, string[]> | undefined; bridgeFor?: Set<string> | undefined; normalize?: ((entry: ServerEntry) => ServerEntry) | undefined } = {}): PlanStep[]
 {
     const catalog = context.catalog || catalogLib.load();
@@ -98,7 +97,7 @@ export function repairTail(inventory: Inventory, context: RepairCtx, regSteps: P
 
 // What changed outside alfred-tools (spec D1): each list entry whose Claude registration differs after kept.maskCredentials,
 // then each the list names that Claude Code no longer has. Install, configure and update print these first; only fix
-// changes either. -> [line]
+// changes either.
 export function changedOutside(inventory: Inventory, catalog: Catalog = catalogLib.load()): string[]
 {
     const changed: string[] = [];
@@ -126,7 +125,7 @@ function settingsFileOf(context: SettingsCtx, dir?: string): string
     return dir ? pathApi.join(dir, SETTINGS_FILE) : env.CLAUDE_CONFIG_DIR ? pathApi.resolve(env.CLAUDE_CONFIG_DIR, SETTINGS_FILE) : pathApi.join(context.home, CONFIG_DIR_NAME, SETTINGS_FILE);
 }
 
-// The settings file the deny rules go in, and which of `want` it lacks: { file, rules } | { file, bad: true }. Shared by
+// The settings file the deny rules go in, and which of `want` it lacks - `bad` for one that is not a settings object. Shared by
 // install and configure (denyReadSteps) and fix's read-guard row. Claude Code's own settings: CLAUDE_CONFIG_DIR, else
 // ~/.claude - from context.home, so a test never reads the real one. `dir` is another config dir (configDirsWithPlugin): its
 // settings.json is read the same way, and one it has not got yet is created with the rules, as the current dir's is.
@@ -134,7 +133,8 @@ export function readGuardOf(context: SettingsCtx, want: string[], dir?: string):
 {
     const file = settingsFileOf(context, dir);
     let text: string | null = null;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { /* absent: {} */ }
+    // absent: {}; there but unreadable: no file to write, so bad, never rules to add
+    try { text = fs.readFileSync(file, 'utf8'); } catch (caught) { if (errorCode(caught) !== 'ENOENT') return { file, bad: true }; }
     let deny: string[] = [];
     if (text !== null)
     {
@@ -213,7 +213,7 @@ export function denyReadStep(file: string, rules: string[]): DenyReadStep
 
 // The read guard (ruling 13): one deny-read for the plan, with the sign-in rule when it writes the shared sign-in form
 // and the key-file rule when it writes a key name - each only when Claude Code's settings file lacks it. A settings file
-// that is not a JSON object is a note: the rest of the plan is still written. -> [deny-read step]
+// that is not a JSON object is a note: the rest of the plan is still written.
 export function denyReadSteps(steps: PlanStep[], context: SettingsCtx, out: Pick<PlanOut, 'notes'>): DenyReadStep[]
 {
     const writesSignIn = steps.some((step) => (step.op === 'mcp-add' || step.op === 'mcp-replace' || step.op === 'mcp-move') && signInParts(step.entry));
@@ -229,8 +229,8 @@ export function denyReadSteps(steps: PlanStep[], context: SettingsCtx, out: Pick
     return readGuard.rules.length ? [denyReadStep(readGuard.file, readGuard.rules)] : [];
 }
 
-// The start limit guard: the settings file MCP_TIMEOUT goes in, and whether its env lacks it - { file, missing } - or
-// { file, bad: true } for a file that is not a JSON object or whose env is not one. Shared by install and configure
+// The start limit guard: the settings file MCP_TIMEOUT goes in, and whether its env lacks it - `bad` for a file that
+// is not a JSON object or whose env is not one. Shared by install and configure
 // (startTimeoutSteps) and fix's start-timeout row; `dir` is another config dir (configDirsWithPlugin, configDirsUnderHome).
 // A value the file holds, of any kind, counts as set.
 export function startTimeoutOf(context: SettingsCtx, dir?: string): { file: string; missing: boolean; bad?: undefined } | { file: string; bad: true; missing?: undefined }
@@ -254,7 +254,7 @@ export function startTimeoutOf(context: SettingsCtx, dir?: string): { file: stri
 // The settings-env step as one plan line.
 export function settingsEnvStep(file: string): SettingsEnvStep
 {
-    return { op: 'settings-env', file, env: { [START_TIMEOUT.name]: START_TIMEOUT.value }, why: `${file}: gives a server 90 s to start, where npx asks the npm registry first` };
+    return { op: 'settings-env', file, env: { [START_TIMEOUT.name]: START_TIMEOUT.value }, why: `${file}: ${START_TIMEOUT_WORDS.effect}, where ${START_TIMEOUT_WORDS.reason}` };
 }
 
 // Whether a launch resolves a package at every start - npx, uvx, docker or the bridge, through cmd /c too: the launches
@@ -264,7 +264,7 @@ export const launchesPackage = (name: string, entry: ServerEntry | null | undefi
 // The start limit guard: one settings-env for Claude Code's settings file when a registration the plan writes launches
 // through npx, uvx or docker and the file lacks MCP_TIMEOUT. A step that writes Project scope adds one for each other
 // profile under the home (configDirsUnderHome) that lacks it: the project's .mcp.json is read by every profile that opens
-// it. A settings file that is not a JSON object is a note: the rest of the plan is still written. -> [settings-env step]
+// it. A settings file that is not a JSON object is a note: the rest of the plan is still written.
 export function startTimeoutSteps(steps: PlanStep[], context: SettingsCtx, out: Pick<PlanOut, 'notes'>): SettingsEnvStep[]
 {
     const launching = steps.filter((step): step is RegistrationStep => (step.op === 'mcp-add' || step.op === 'mcp-replace' || step.op === 'mcp-move') && launchesPackage(step.op === 'mcp-move' ? step.to.name : step.name, step.entry));
@@ -287,7 +287,7 @@ export function startTimeoutSteps(steps: PlanStep[], context: SettingsCtx, out: 
 // The plan line of a list-write, retire-record, cursor-write, deny-read or settings-env step.
 export function renderLine(step: ListWriteStep | FileStep | CursorWritePlanStep | DenyReadStep | SettingsEnvStep): string
 {
-    if (step.op === 'settings-env') return `   adds ${Object.entries(step.env).map(([name, value]) => `${name}=${value}`).join(' and ')} to ${SETTINGS_ENV_KEY} in ${step.file}  (gives a server 90 s to start - npx asks the npm registry first)`;
+    if (step.op === 'settings-env') return `   adds ${Object.entries(step.env).map(([name, value]) => `${name}=${value}`).join(' and ')} to ${SETTINGS_ENV_KEY} in ${step.file}  (${START_TIMEOUT_WORDS.effect} - ${START_TIMEOUT_WORDS.reason})`;
     if (step.op === 'deny-read') return `   adds ${step.rules.join(' and ')} to permissions.deny in ${step.file}  (keeps AI sessions out of the sign-in tokens and the key file)`;
     if (step.op === 'cursor-write') return [`   writes ${step.file}  (Cursor: the servers set up for it; your own entries kept)`, ...(step.replace || []).map((name) => `   replaces your own ${name} in ${step.file}`)].join('\n');
     if (step.op === 'retire-record') return `   moves ${step.file} aside as ${roots.FILES.record}.0.4.bak  (its entries are in mcps.json now)`;

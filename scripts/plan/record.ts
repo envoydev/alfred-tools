@@ -1,5 +1,5 @@
-// --record's mapping (spec D1): one walk step's answers -> the new picks.json and answers.json, as install.md's step 4
-// and configure.md's step 5 mapped them by hand at commit 5320179. Pure: the inputs are cloned, never changed.
+// --record's mapping (spec D1): one walk step's answers -> the new picks.json and answers.json, for install.md's step 4
+// and configure.md's step 5. Pure: the inputs are cloned, never changed.
 import { ROUTE_WORD, capitalized, scopeOfLabel } from './asks-keys.ts';
 import { TOOLSETS_ASKED, TOOLSETS_HEADER } from './hosted-settings-constants.ts';
 import { DEFAULT_HOST_DESCRIPTION } from './asks-other-constants.ts';
@@ -8,8 +8,6 @@ import { resolveAnswer } from './record-resolve.ts';
 import { isRecord, isTextList } from '../core/shapes.ts';
 import { isLocationAnswer } from './files/shapes.ts';
 import type { Answers, Picks, RecordedStep, RecordInput, RecordResult, Refusal, Resolved, Run, Question } from './types.ts';
-
-const KEYED = [PREFIX.route, PREFIX.scope, PREFIX.name, PREFIX.location, PREFIX.browser, PREFIX.host, PREFIX.token, PREFIX.keyName, PREFIX.urlName, PREFIX.settings, PREFIX.clients, PREFIX.exclude];
 
 const refuse = (refused: string): Refusal => ({ refused });
 const sameSet = (left: string[], right: string[]) => left.length === right.length && left.every((item) => right.includes(item));
@@ -49,7 +47,7 @@ function putEntry(run: Run, field: string[], value: unknown, changes = true): vo
     if (run.skipped || run.key === null) return;
     if (!run.configure) { putAnswer(run, ['picks', run.key, ...field], value); return; }
     if (!changes) return;
-    if (run.answers.change?.[run.key] == null) putAnswer(run, ['change', run.key], { row: run.target?.row });
+    if ((run.answers.change?.[run.key] ?? null) === null) putAnswer(run, ['change', run.key], { row: run.target?.row });
     putAnswer(run, ['change', run.key, ...field], value);
 }
 
@@ -207,7 +205,7 @@ function mapOne(run: Run, question: Question, resolved: Resolved): Refusal | voi
     if (id === WALK_QUESTION.clients) return mapApps(run, null, resolved);
     if (id.startsWith(PREFIX.root)) return mapRoot(run, resolved);
     if (id.startsWith(PREFIX.own)) return mapOwn(run, resolved);
-    if (!KEYED.some((prefix) => id.startsWith(prefix))) return refuse('no mapping for this question');
+    if (!Object.values(PREFIX).some((prefix) => id.startsWith(prefix))) return refuse('no mapping for this question');
     if (key === null) return refuse('the step belongs to no tool');
     if (id.startsWith(PREFIX.route)) return mapRoute(run, key, resolved);
     if (id.startsWith(PREFIX.scope)) return mapScope(run, key, resolved);
@@ -230,7 +228,7 @@ function seedRows(run: Run): void
     const skipped = run.picks.skipped ?? [];
     for (const row of run.picks.rows ?? [])
     {
-        if (skipped.includes(row) || run.answers.picks?.[row] != null) continue;
+        if (skipped.includes(row) || (run.answers.picks?.[row] ?? null) !== null) continue;
         run.answers.picks = { ...run.answers.picks, [row]: {} };
     }
 }

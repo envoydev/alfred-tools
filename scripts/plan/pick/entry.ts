@@ -1,6 +1,5 @@
 // One MCP pick's entry: its settings checked, its data folder placed, and the entry built from the catalog for a fresh
 // add or a new route, else edited from the registration as read - its pin, cut-off and the user's own args kept.
-import fs from 'node:fs';
 import { formatRoot, applyRoot } from '../../entries/locations.ts';
 import { checkHostedSettings, currentHostedSettings, defaultHostedSettings } from '../hosted-settings.ts';
 import { buildEntry, applyContext, bridgeParts, helperParts, helperGlobalRoot, bridgePathFor, launcherPlace, renameTemplate, helperFor, subst, rebridgedArgs } from '../../entries/entry.ts';
@@ -148,8 +147,8 @@ export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer
     const launcher = launcherParts(entry);
     if (launcher)
     {
-        const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
-        if (roots.shippedState('bridge', launcher.path, exists).state === 'edited')
+        // shippedState reads the disk itself when the context brings no existence check
+        if (roots.shippedState('bridge', launcher.path, context.exists).state === 'edited')
             return out.errors.push(`${row.id}: mcp-bridge.js in ${pathFor(context.platform).dirname(launcher.path)} changed since alfred-tools wrote it - a launcher there would not start; /alfred-tools:fix (helper-stale) rewrites it, or delete it, then run this again`);
     }
     return { entry, fresh, rootStr, ensure, dataAbs, hostedSettings: Boolean(hostedSettings) };

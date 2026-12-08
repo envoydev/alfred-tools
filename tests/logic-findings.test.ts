@@ -8,11 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
-import type { Inventory } from '../scripts/inventory/types.ts';
 import type { PathStep } from '../scripts/plan/types.ts';
+import { MAC, inv } from './plan-helpers.ts';
 
-const MAC = { os: 'darwin', arch: 'arm64', project: '/work/shop' };
-const inventory = { version: 1, ...MAC, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], marketplaces: [], alfredCodeEnabled: false, sources: {} } as unknown as Inventory;
+const inventory = inv(MAC);
 
 // scripts/plan/pick/root.ts says a default data folder is ensured on purpose: defaultRoot names no folder already on
 // disk, so the plan holds the ensure-dir step whatever `exists` says. Harmless, since ensure-dir (scripts/apply/run.ts)

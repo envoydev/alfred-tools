@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { world, writeJson, readJson, accountKey, tempOf, files, helperCmd } from './helpers.ts';
+import { world, writeJson, readJson, accountKey, tempOf, files, helperCmd, pointProcessTemp } from './helpers.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply, REFUSED, refusedLine } from '../scripts/apply/run.ts';
@@ -559,11 +559,11 @@ test('apply makes its temp folder as tmpdir.ts does: in the real temp folder, af
 {
     const w = world();
     // apply runs in this process: its os.tmpdir() is pointed at the world's own temp folder for the test
-    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+    let restoreTemp = (): void => {};
     try
     {
         const t = tempOf(w);
-        Object.assign(process.env, { TMPDIR: t.root, TEMP: t.root, TMP: t.root });
+        restoreTemp = pointProcessTemp(t.root);
         const old = t.made();
         const day = new Date(Date.now() - 25 * 3600 * 1000);
         fs.utimesSync(old, day, day);
@@ -574,7 +574,7 @@ test('apply makes its temp folder as tmpdir.ts does: in the real temp folder, af
     }
     finally
     {
-        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        restoreTemp();
         w.clean();
     }
 });
@@ -1701,6 +1701,21 @@ test('retire-helper keeps a file git tracks', () => {
         // the same file in a work tree, untracked: removed
         assert.strictEqual(git(w.project, 'rm', '--cached', '-q', '--', file).status, 0);
         assert.strictEqual(retire(w, file).detail, `removed ${file}`);
+    }
+    finally { w.clean(); }
+});
+
+test('retire-helper keeps a file when the account file is not JSON, since the projects it lists cannot be read', () => {
+    const w = world();
+    try
+    {
+        const file = helperFile(w);
+        const accountPath = account.accountFile(retireCtx(w).env);
+        fs.mkdirSync(path.dirname(accountPath), { recursive: true });
+        fs.writeFileSync(accountPath, '{"projects": ');
+        const result = retire(w, file);
+        assert.deepStrictEqual([result.ok, fs.existsSync(file)], [true, true]);
+        assert.match(result.detail, /is not JSON - the projects it lists cannot be read$/);
     }
     finally { w.clean(); }
 });

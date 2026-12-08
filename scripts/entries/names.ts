@@ -78,7 +78,8 @@ function fetchOf(name: string, entry: ServerEntry | null | undefined, rowId: str
             const value = args[++i];
             if (value !== undefined) out.push(value);
         }
-        what = out[out.indexOf('--from') + 1] || out[out.length - 2];
+        const fromAt = out.indexOf('--from');
+        what = (fromAt >= 0 ? out[fromAt + 1] : undefined) || out[out.length - 2];
         // a uvx launch with no arguments names nothing to fetch
         if (what === undefined) return null;
         argv = ['uvx', ...out];

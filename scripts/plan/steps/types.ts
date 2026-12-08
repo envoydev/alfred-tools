@@ -13,7 +13,7 @@ import type { Asked } from '../questions/types.ts';
 // ---- the plan file ----------------------------------------------------------------------------------------------------
 
 // A stdio key the apply writes in: its name and the files read for it.
-export interface StepKey
+interface StepKey
 {
     name: string; // stored - do not rename
     files: string[]; // stored - do not rename
@@ -255,7 +255,7 @@ export type OAuthLine = OAuthBase & ({ signin?: undefined; root?: undefined } | 
     signin: true; // stored - do not rename
     root: string; // stored - do not rename
 });
-export interface DangerLine
+interface DangerLine
 {
     row: string; // stored - do not rename
     name: string; // stored - do not rename

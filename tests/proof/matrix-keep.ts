@@ -11,7 +11,7 @@ import * as golden from './golden.ts';
 // The temp folder in every spelling a file holds it: '/', a Windows '\', and JSON's escaped '\\' - longest first.
 const TMP = [...new Set([os.tmpdir(), fs.realpathSync(os.tmpdir())].flatMap((p) => { const parts = p.split(/[\\/]/); return [parts.join('/'), parts.join('\\'), parts.join('\\\\')]; }))].sort((a, b) => b.length - a.length);
 const unfold = (t: string) => t.replace(/\[([a-z])([A-Z])\]/g, (m: string, lower: string, upper: string) => (lower.toUpperCase() === upper ? lower : m));
-export function steady(text: string)
+function steady(text: string)
 {
     let t = unfold(text);
     for (const tmp of TMP) t = t.split(tmp).join('<TMP>').split(tmp.toLowerCase()).join('<TMP>');

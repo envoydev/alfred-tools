@@ -22,7 +22,7 @@ import { Harness } from '../harness.ts';
 import * as cli from '../../scripts/core/claude-cli.ts';
 
 // where a version of alfred-code comes from: a git checkout and tag, a copied tree, or why neither
-export interface Source
+interface Source
 {
     git?: string;
     tag?: string;
@@ -69,14 +69,14 @@ interface WorkspaceBuilt
 const requireAlfred = createRequire(import.meta.url);
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
-export const ROOT_SEL = 'skill javascript\nrule alfred-security\nrule alfred-navigation\n';
-export const CHILD_SEL = `${ROOT_SEL}skill npm\n`;
+const ROOT_SEL = 'skill javascript\nrule alfred-security\nrule alfred-navigation\n';
+const CHILD_SEL = `${ROOT_SEL}skill npm\n`;
 // The installer's view of the plugin list: alfred-code enabled for every project, as the real install below makes it.
 const STUB_PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 
 const tail = (text: unknown, n = 600) => String(text || '').trim().slice(-n);
 
-export function sourceDir(alfredDir: string | null | undefined, env: NodeJS.ProcessEnv = process.env)
+function sourceDir(alfredDir: string | null | undefined, env: NodeJS.ProcessEnv = process.env)
 {
     return path.resolve(alfredDir || env.ALFRED_TOOLS_ALFRED || path.join(REPO, '..', 'alfred-code'));
 }
@@ -93,7 +93,7 @@ function marketplaceVersion(dir: string)
 }
 
 // -> { git, tag } | { tree } | { notRun }
-export function resolveVersion(version: string, { alfredDir, env }: { alfredDir?: string | null | undefined; env?: NodeJS.ProcessEnv | undefined } = {}): Source
+function resolveVersion(version: string, { alfredDir, env }: { alfredDir?: string | null | undefined; env?: NodeJS.ProcessEnv | undefined } = {}): Source
 {
     const dir = sourceDir(alfredDir, env);
     const tag = `v${version}`;
@@ -136,7 +136,8 @@ function installerEnv(base: NodeJS.ProcessEnv, alfred: string, bin: string, root
 {
     const env: NodeJS.ProcessEnv = { ...base, PATH: `${bin}${path.delimiter}${base.PATH || base.Path || ''}`, CLAUDE_STUB_PLUGINS: path.join(root, 'stub-plugins.json'), ALFRED_CODE_MEMORY_WARM: '0' };
     for (const k of Object.keys(env)) if (/^(SENTRY_|CONTEXT7_|UV_EXCLUDE|ANDROID_|JAVA_HOME|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT|CLAUDE_CODE_PROJECT_DIR_NAME)/.test(k)) delete env[k];
-    try { requireAlfred(path.join(alfred, 'scripts', 'seed-sandbox.js')).scrubStackEnv(env); } catch { /* an older release has no scrub */ }
+    const seed = path.join(alfred, 'scripts', 'seed-sandbox.js');
+    if (fs.existsSync(seed)) requireAlfred(seed).scrubStackEnv?.(env); // an older release has no seed file, or no scrub in it
     return env;
 }
 

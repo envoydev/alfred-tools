@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { world, writeJson } from './helpers.ts';
+import { alive, world, writeJson } from './helpers.ts';
 import { oauthStub, MCP_PATH } from './fake-oauth-http.ts';
 import { signInCommand } from '../scripts/sign-in/sign-in.ts';
 import { runSignInCommand } from '../scripts/sign-in/command.ts';
@@ -350,7 +350,6 @@ test('sign-in prints a long authorize link as the client wrote it, never a re-en
 });
 
 const POSIX = process.platform === 'win32' && 'NOT RUN: process groups are POSIX';
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (condition: () => boolean, ms: number) => { const end = Date.now() + ms; while (!condition() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 50)); };
 const GRANDCHILD = 'const g = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 8000)"], { stdio: ["ignore", "ignore", "inherit"] });';
 

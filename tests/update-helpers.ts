@@ -1,4 +1,4 @@
-// The builders tests/update.test.ts shares with the flat update test files: a fake registry, a machine with no runtimes, the command runner and the 0.5.0 list helpers.
+// The builders tests/update.test.ts shares with the flat update test files: a fake registry, a machine with no runtimes, the command runner, the 0.5.0 list helpers and the plugin record that names alfred-tools installed.
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,22 +7,22 @@ import * as inventory from '../scripts/inventory/inventory.ts';
 import * as cli from '../scripts/core/claude-cli.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
-import { readJson } from './helpers.ts';
+import { readJson, writeJson } from './helpers.ts';
+import { noMachine } from './fix-helpers.ts';
 import type { Catalog, Release } from '../scripts/catalog/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
-import type { MachineProbe } from '../scripts/fix/types.ts';
 import type { World } from './types.ts';
 
-export type MainOpts = NonNullable<Parameters<typeof update.runUpdateCommand>[1]>;
+type MainOpts = NonNullable<Parameters<typeof update.runUpdateCommand>[1]>;
 
-export const DAY = 86400000;
+const DAY = 86400000;
 export const NOW = Date.parse('2026-10-27T12:00:00Z');
 export const ago = (days: number) => NOW - days * DAY;
 
 // a fake registry: { 'pypi:serena-agent': [{ version, time }] }
 export const fakeRegistry = (table: Record<string, Release[]>) => ({ versionsOf: async (reg: string, name: string) => { const v = table[`${reg}:${name}`]; if (!v) throw new Error(`no such package ${name}`); return v; } });
 // a machine with no runtimes on it
-export const noLsp = { which: () => null, run: () => ({ status: 1, stdout: '', stderr: '' }), nodeVersion: process.versions.node } as unknown as MachineProbe;
+export const noLsp = noMachine({ nodeVersion: process.versions.node });
 
 export async function run(w: World, argv: string[], opts: MainOpts = {})
 {
@@ -41,6 +41,9 @@ export const reAdd = (w: World, name: string, entry: unknown) =>
     cli.runClaude(['mcp', 'remove', name, '-s', 'local'], { cwd: w.project, env: w.env });
     assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(entry), '-s', 'local'], { cwd: w.project, env: w.env }).status, 0);
 };
+
+// the plugin record `claude plugin install` keeps in a config dir, naming alfred-tools installed for the user at `version`
+export const recordInstallIn = (configDir: string, version: string) => writeJson(path.join(configDir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'alfred-tools@envoydev': [{ scope: 'user', version }] } });
 
 // A stdio registration in the plain form an alfred-tools before 0.7.0 wrote, its key in its env: it is registered as it is, then
 // a configure that only adds Cursor writes the list entry and Cursor's copy from it. A plain entry that holds its key stays

@@ -19,7 +19,7 @@ import * as cli from '../core/claude-cli.ts';
 import { shimOfLaunch, spawnArgs } from '../core/cmd-line.ts';
 import * as account from '../core/account.ts';
 import * as kept from '../core/kept.ts';
-import { errorMessage } from '../core/guards.ts';
+import { errorMessage, isRecord } from '../core/guards.ts';
 import { expandVars } from '../entries/locations.ts';
 import { bridgeParts } from '../entries/entry.ts';
 import { signInParts } from '../entries/sign-in.ts';
@@ -107,9 +107,10 @@ export function realStart(entry: ServerEntry, { cwd, env, ms: timeoutMillisecond
             out = lines.pop() ?? '';
             for (const line of lines)
             {
-                let msg: { id?: unknown; result?: unknown; error?: unknown };
+                // a line that is not JSON, or is JSON but no object (`null`, a number), is the server's own output
+                let msg: unknown;
                 try { msg = JSON.parse(line); } catch { continue; }
-                if (msg.id === 1) return done(msg.result ? { ok: true } : { ok: false, why: `initialize error: ${JSON.stringify(msg.error)}` });
+                if (isRecord(msg) && msg['id'] === 1) return done(msg['result'] ? { ok: true } : { ok: false, why: `initialize error: ${JSON.stringify(msg['error'])}` });
             }
         });
         child.stdin.write(`${JSON.stringify(INIT)}\n`);

@@ -4,6 +4,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Env, MachineProbe } from './types.ts';
 
+// A context's existence check, or the disk's when the context brings none (a test passes its own).
+export const existsOf = (context: { exists?: ((file: string) => boolean) | undefined }): ((file: string) => boolean) => context.exists || ((file: string) => fs.existsSync(file));
+
 function onPath(name: string, env: Env, platform: string): string | null
 {
     const key = Object.keys(env).find((variableName) => variableName.toUpperCase() === 'PATH');

@@ -20,7 +20,8 @@ import type { Answers, CursorPlaceCtx, CursorWritePlanStep, ListCtx, ListUpsert,
 // ---- Cursor's files (spec D2, D4, D4a) ------------------------------------------------------------------------------
 
 const forCursor = (server: { clients?: string[] | undefined }): boolean => (server.clients || []).includes('cursor');
-export const SCOPES = { project: ['local', 'project'], global: ['user'] };
+// each family's scopes, from their home; change.ts, repair-tail.ts and fix/ import them from here as before
+export { SCOPES } from '../roots/roots.ts';
 // A Cursor file's servers of the shape Claude Code writes when the file reads as one this plugin writes, else null.
 const serversOf = (read: CursorRead): ServerMap | null => (read.state === 'ok' ? read.servers : null);
 
@@ -36,7 +37,6 @@ function afterWrite(servers: ListServer[], step: ListWriteStep | undefined): Lis
 
 // The names a Cursor file already holds that its list does not mark for Cursor, among the upserts set up for Cursor:
 // each the user's own, or one from before this design. `sameRow`: the entry there is the upsert's row's server.
-// upserts: [{ server, cursorFile }] -> [{ file, name, sameRow }]
 export function takenNames(inventory: Inventory, context: CursorPlaceCtx, upserts: { server: PlannedServer; cursorFile: string | null }[] | null | undefined): Taken[]
 {
     const catalog = context.catalog || catalogLib.load();
@@ -82,7 +82,7 @@ function outsideItsRepo(project: string, pathApi: PathApi): boolean
 }
 
 // A workspace folder's list, as a member's cursor-write reads it (D4a): the first mcps.json the commands' order finds for
-// that folder. A folder with none has no root, and none is made. -> { file, servers } | null
+// that folder; null for a folder with none - it has no root, and none is made.
 export function folderList(inventory: Pick<Inventory, 'roots'>, folder: string, context: Pick<Machine, 'home' | 'platform'>): { file: string; servers: ListServer[] } | null
 {
     const folderContext = { project: folder, home: context.home, platform: context.platform };
@@ -96,12 +96,12 @@ export function folderList(inventory: Pick<Inventory, 'roots'>, folder: string, 
 
 // The lists a workspace folder's Cursor file is composed from: its own (local and project scope), then each folder
 // above's project scope, the nearest first. `own` overrides the folder's own list (the one this plan writes);
-// `listed` overrides a folder above's list. -> { sources: [{ file, scopes, servers }], lists: [{ file, scopes }] }
+// `listed` overrides a folder above's list. `lists` is the sources without their servers.
 function sourcesOf(inventory: Inventory, context: ListCtx, folder: string, ancestors: string[], { own, listed }: { own?: { file: string | null | undefined; servers: ListServer[] } | undefined; listed?: Map<string, { file: string | null | undefined; servers: ListServer[] }> | undefined } = {}): { sources: ListSource[]; lists: { file: string; scopes: string[] }[] }
 {
     const sources: ListSource[] = [];
     const mine = own !== undefined ? own : folderList(inventory, folder, context);
-    if (mine && mine.file) sources.push({ file: mine.file, scopes: SCOPES.project, servers: mine.servers || [] });
+    if (mine && mine.file) sources.push({ file: mine.file, scopes: roots.SCOPES.project, servers: mine.servers || [] });
     for (const up of ancestors)
     {
         const ancestorList = listed && listed.has(up) ? listed.get(up) : folderList(inventory, up, context);
@@ -151,7 +151,7 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         const current = inventory.lists && inventory.lists[family] && !inventory.lists[family].note && !inventory.lists[family].old ? inventory.lists[family] : null;
         const target = context.roots && context.roots[family] ? pathApi.join(context.roots[family], roots.FILES.list) : current ? current.file : null;
         if (!target) continue;
-        const scopes = SCOPES[family];
+        const scopes = roots.SCOPES[family];
         const beforeServers = current ? current.servers || [] : [];
         const above: string[] = family === 'project' && workspaceHere ? workspaceHere.record.ancestors : [];
         const base = current && current.file === target ? beforeServers : (foundList(inventory, target, pathApi)?.servers || []);

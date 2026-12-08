@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { world } from './helpers.ts';
+import { put, world } from './helpers.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import * as keys from '../scripts/keys/keys.ts';
 import type { CatalogRow } from '../scripts/catalog/types.ts';
@@ -15,7 +15,6 @@ const row = (id: string) => catalog.byId.get(id);
 const val = () => `v-${crypto.randomBytes(8).toString('hex')}`;
 const S = 'SENTRY_ACCESS_TOKEN';
 const G = 'GITHUB_PERSONAL_ACCESS_TOKEN';
-const put = (file: string, text: string | Buffer) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const dotenv = (pairs: Record<string, string>) => `${Object.entries(pairs).map(([k, v]) => `${k}=${v}`).join('\n')}\n`;
 
 test('the dotenv grammar: comments, export, quotes', () => {

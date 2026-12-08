@@ -13,7 +13,7 @@ import { configDir as accountDir } from '../core/account.ts';
 import { parseJson } from '../core/json-file.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { pathFor } from '../entries/platform.ts';
-import { isRecord } from '../core/guards.ts';
+import { errorCode, errorMessage, isRecord } from '../core/guards.ts';
 import { BUN_SOURCE, DEFAULT_WINDOWS_ROOT, GIT_BASH_SHIM, HUD_NAME, LAUNCHER_FILE, NODE_SOURCE, PROGRAM_FILES_BASH, SKIPPED_GIT_FOLDERS } from './constants.ts';
 import type { Env } from '../core/types.ts';
 import type { Classified, Exists, Expected, ExpectedInput, ShapeVars } from './types.ts';
@@ -189,7 +189,7 @@ export function removeHudStatusLine(configDir: string, { platform = process.plat
     const file = path.join(configDir, 'settings.json');
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); }
-    catch { return { removed: false, detail: `${file} is not there - no statusLine to remove` }; }
+    catch (caught) { const code = errorCode(caught); return { removed: false, detail: code === 'ENOENT' || code === 'ENOTDIR' ? `${file} is not there - no statusLine to remove` : `${file} cannot be read (${code ?? errorMessage(caught)}) - its statusLine is left` }; }
     let doc: unknown;
     try { doc = parseJson(text); } catch { doc = null; }
     if (!isRecord(doc)) return { removed: false, detail: `${file} is not a JSON object - its statusLine is left` };

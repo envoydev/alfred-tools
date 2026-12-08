@@ -48,7 +48,6 @@ function pickOrder(catalog: Catalog, ids: string[]): string[]
 // question. A step with nothing to ask is passed over, but for one with a location to `set`. `picks`:
 // install.md's and configure.md's picks.json - `done` the step ids answered, `walk` the settings answer, `tokens` the
 // API key answers. `built`: allQuestions' output, when the caller has it.
-// -> { id, tool, call, answers, set? } | { id: 'done' }
 export function nextQuestion(inventory: Inventory, picks: Picks | null | undefined, catalog: Catalog, options: AskOptions = {}, built: Questions | null = null): WalkStep
 {
     picks = picks || {};

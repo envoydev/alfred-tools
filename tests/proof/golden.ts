@@ -132,7 +132,7 @@ export function accountView(doc: AccountFile | null | undefined)
 }
 
 // A file's comparable text: the account file by its view, the key file by its names, the rest as written.
-export function fileText(file: string)
+function fileText(file: string)
 {
     const base = path.basename(file);
     const text = fs.readFileSync(file, 'utf8');
@@ -166,7 +166,7 @@ export function collect(dir: string, norm: (text: string) => string): Record<str
 }
 
 // The entry file a name runs: scripts/<name>.ts once it exists, else scripts/<name>.js - one harness for every phase.
-export const entryPath = (tree: string, name: string) => [`${name}.ts`, `${name}.js`].map((f) => path.join(tree, 'scripts', f)).find((f) => fs.existsSync(f))
+const entryPath = (tree: string, name: string) => [`${name}.ts`, `${name}.js`].map((f) => path.join(tree, 'scripts', f)).find((f) => fs.existsSync(f))
     || path.join(tree, 'scripts', `${name}.js`);
 
 export function runEntry(tree: string, name: string, argv: string[], { cwd, env }: { cwd: string; env: NodeJS.ProcessEnv }): Promise<EntryRun>
@@ -287,7 +287,7 @@ function fill(argv: string[], ctx: GoldenCtx)
 
 // The first id a --questions printed, for a step that applies one id: the first option whose description is an id
 // (`mcp:serena~local`, `cursor-pin:sentry~project`).
-export function firstId(stdout: string)
+function firstId(stdout: string)
 {
     let doc;
     try { doc = JSON.parse(stdout); }
@@ -339,7 +339,7 @@ async function runFlow(flow: Flow, tree: string, all: Flow[] = [flow]): Promise<
 const errorArgv = (name: string, dir: string) => (name === 'refresh-reserved' ? ['--alfred', path.join(dir, 'no-alfred-code')] : ['--bogus']);
 
 // The start cost of each entry: five runs of its error path in a world of fakes, the median in milliseconds.
-export async function timeEntries(tree: string, entries: string[], runs = 5)
+async function timeEntries(tree: string, entries: string[], runs = 5)
 {
     const out: Record<string, number> = {};
     const registry = await startRegistry();

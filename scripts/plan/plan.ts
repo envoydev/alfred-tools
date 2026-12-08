@@ -1,15 +1,12 @@
-// THE PLAN - answers in, an ordered list of operations out. Nothing here changes anything. Its command line is
-// scripts/plan.ts, whose forms plan/command.ts's USAGE lists.
+// THE PLAN - answers in, an ordered list of operations out. Nothing here changes anything. Its entry is scripts/plan.ts,
+// run as dist/plan.mjs, whose forms plan/constants.ts's USAGE lists.
 //
 // A fresh add builds its entry from catalog/tools.json. A rename, a move, a route or location change (configure) starts
 // from the registration as read - its pin, its cut-off, the args and env the user added - and changes only what the
 // answer names, so an updated pin is never downgraded. The same answers twice plan nothing.
 //
-// Answers: { picks: { <row id>: { route, scope, name, location, executablePath, token, params } },
-//            change: { <key>: { row, <the same answers as a pick> } },
-//            remove: [{ kind: 'mcp', name, scope }],
-//            machine: { docker } (from prereq.ts --json) }
-//   name: 'keep' | 'prefixed' | any literal name       location: { side: 'keep' | 'default' | 'project' | 'account' | 'path', path }
+// Answers: the answers file (files/types.ts Answers); `machine` is what dist/prereq.mjs --json found, and a pick's
+//   name is 'keep', 'prefixed' or a literal name.
 //   picks come from install and only ADD: a pick already there under its name and scope is left unchanged, and a
 //   registration of the row at another scope or name is left as it is, so a project gets its own copy beside one
 //   installed for every project. change comes from configure, keyed `mcp:<name>~<scope>`: it
@@ -35,9 +32,9 @@ import type { Answers, Plan, PlanCtx, PlanOptions, PlanStep } from './types.ts';
 
 // A folder under the plugin's former name waits to move (spec D3): install and configure write nothing beside it - a
 // new helper no longer reads ~/.preferred-tools - and send the user to update, which moves it.
-export const MOVE_FIRST = ".preferred-tools is this plugin's old folder - run /alfred-tools:update first, which moves it";
+const MOVE_FIRST = ".preferred-tools is this plugin's old folder - run /alfred-tools:update first, which moves it";
 const moveWaits = (context: { project: string; home: string; platform: string }): boolean => roots.pendingMoves(context).some((move) => move.state === 'move');
-export const REPOINT_FIRST = "a server still names .preferred-tools, this plugin's old folder - run /alfred-tools:update first, which points it at .alfred-tools";
+const REPOINT_FIRST = "a server still names .preferred-tools, this plugin's old folder - run /alfred-tools:update first, which points it at .alfred-tools";
 // the stop's line, or null: a folder to move first, else a managed server still naming a moved one
 export function waitsFor(context: { project: string; home: string; platform: string }, registrations: InvRegistration[]): string | null
 {
@@ -69,7 +66,7 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
     const urlNamesOf = answers.urlNames || {};
     const connectors = options.connectors === undefined ? null : options.connectors;
     // which apps (spec D3): install's one answer for every pick, configure's per target. The registration steps a pick
-    // plans carry it into the list (ctx.clientsFor); a configure change of the apps alone is a list entry, no CLI call.
+    // plans carry it into the list (context.clientsFor); a configure change of the apps alone is a list entry, no CLI call.
     // planMcp decides each registration's clients and Cursor form (D5) and records them here
     context.clientsFor = new Map();
     context.formFor = new Map();

@@ -1,6 +1,6 @@
 // The registration fixes: each finds a known problem in an installed registration and edits that entry AS READ (its pin,
 // its cut-off and the args or env the user added stay). The edit is applied by `claude mcp remove` + `add-json` through
-// apply.ts's mcp-replace, with a rollback; this file never writes.
+// apply/run.ts's mcp-replace, with a rollback; this file never writes.
 //
 // A finding the machine cannot act on carries `blocked` (the reason), is shown, and is never applied.
 import fs from 'node:fs';
@@ -165,7 +165,7 @@ export function playwrightWebmcpFix(entry: ServerEntry): ServerEntry
 const SDK_ENV = ['ANDROID_HOME', 'JAVA_HOME'];
 export function androidSdk(context: { env: Env; machine: MachineProbe; platform: string; home: string }): string | null
 {
-    const { env, machine: machine } = context;
+    const { env, machine } = context;
     for (const sdkFolder of [env.ANDROID_HOME, env.ANDROID_SDK_ROOT]) if (sdkFolder && machine.exists(sdkFolder)) return sdkFolder;
     const pathApi = pathFor(context.platform);
     const defaults = context.platform === 'darwin' ? [pathApi.join(context.home, 'Library', 'Android', 'sdk')]
@@ -176,7 +176,7 @@ export function androidSdk(context: { env: Env; machine: MachineProbe; platform:
 
 export function javaHome(context: { env: Env; machine: MachineProbe; platform: string }): string | null
 {
-    const { env, machine: machine } = context;
+    const { env, machine } = context;
     if (env.JAVA_HOME && machine.exists(env.JAVA_HOME)) return env.JAVA_HOME;
     if (context.platform === 'darwin')
     {
@@ -235,7 +235,7 @@ export function serenaTelemetryFix(entry: ServerEntry): ServerEntry
 // the home's copy; fix.ts plans the file's write before the replace and retires the root's old copy afterwards.
 export function serenaContextDetect(context: FixCtx): Finding[]
 {
-    const resolvedRoots = roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
+    const resolvedRoots = common.rootsOf(context);
     return eachReg(context, 'serena-context', (registration) =>
     {
         const root = resolvedRoots[roots.familyOf(registration.scope)];
@@ -278,7 +278,7 @@ export function keyIn(value: unknown, template: string, tokenVar: string): strin
 
 function stdioChainOf(context: FixCtx, scope: string): string[]
 {
-    const resolvedRoots = roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
+    const resolvedRoots = common.rootsOf(context);
     return keys.stdioChain({ scope, projectRoot: resolvedRoots.project, globalRoot: resolvedRoots.global, platform: context.platform });
 }
 
@@ -309,7 +309,7 @@ export function tokenSyncDetect(context: FixCtx): Finding[]
 
 // At user scope a server set up for Cursor holds its key in ~/.cursor/mcp.json too (spec D6): its copy is behind when
 // its value is not the one its list's key name has in the chain. The fix refills that copy alone, from .mcps-secrets
-// at apply (plan/lists.ts repairTail), with Claude Code's registration as it is. -> finding | null
+// at apply (plan/repair-tail.ts), with Claude Code's registration as it is.
 function cursorBehind(context: FixCtx, registration: InvRegistration, route: CatalogRoute, chain: string[], extra: { route: string | null; chain: string[] }): Finding | null
 {
     if (registration.scope !== 'user') return null;

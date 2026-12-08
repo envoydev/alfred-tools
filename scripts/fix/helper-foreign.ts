@@ -13,6 +13,7 @@ import * as kept from '../core/kept.ts';
 import * as roots from '../roots/roots.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as common from './common.ts';
+import { FIX_ID } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { InvRegistration } from '../inventory/types.ts';
 import type { Finding, FixCtx } from './types.ts';
@@ -41,8 +42,8 @@ function appsOf(context: FixCtx, registration: InvRegistration): { cursor: boole
 export function helperForeignDetect(context: FixCtx): Finding[]
 {
     const out: Finding[] = [];
-    const resolvedRoots = roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
-    for (const registration of common.registrationsOf(context, 'helper-foreign'))
+    const resolvedRoots = common.rootsOf(context);
+    for (const registration of common.registrationsOf(context, FIX_ID.helperForeign))
     {
         const route = common.routeOf(context, registration);
         const command = registration.entry.headersHelper;
@@ -58,8 +59,8 @@ export function helperForeignDetect(context: FixCtx): Finding[]
         const afterNote = [`${path.basename(script.file)} is no longer used - ${registration.name} runs mcp-headers.js now; ${fate}`, ...(apps.mixed ? [mixedNote([registration.name])] : [])].join('\n');
         const extra = { route: registration.route, roots: resolvedRoots, keyName, cursor: apps.cursor, afterNote, ...(apps.clients ? { clients: apps.clients } : {}) };
         out.push(keys.valueIn(chain, keyName)
-            ? common.finding('helper-foreign', registration, what, extra)
-            : common.finding('helper-foreign', registration, what, { ...extra, blocked: `fill ${keyName} in ${chain[0]}, then run /alfred-tools:fix` }));
+            ? common.finding(FIX_ID.helperForeign, registration, what, extra)
+            : common.finding(FIX_ID.helperForeign, registration, what, { ...extra, blocked: `fill ${keyName} in ${chain[0]}, then run /alfred-tools:fix` }));
     }
     return out;
 }

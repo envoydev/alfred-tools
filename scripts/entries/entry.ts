@@ -1,15 +1,14 @@
 // BUILDING A REGISTRATION ENTRY - the pure part of the plan. A fresh add builds from the catalog row; a change to an
-// installed row edits the entry as read (see plan.ts), using the helpers here for the pieces it touches.
-// Nothing here reads a machine: the OS, the arch, the home and the project come in through `ctx`.
-import path from 'node:path';
+// installed row edits the entry as read (plan/pick/entry.ts), using the helpers here for the pieces it touches.
+// Nothing here reads a machine: the OS, the arch, the home and the project come in through `context`.
 import * as keys from '../keys/keys.ts';
 import { templateNames } from '../copied/mcp-bridge.js';
 import { parsePairs } from '../copied/mcp-headers.js';
-import { pathFor, pythonRequest } from './platform.ts';
+import { pathFor, pythonRequest, slashes } from './platform.ts';
 import { alfredSerenaHome, applyRoot, familyOf, rootOf, rootOfEntry } from './locations.ts';
 import { FILES } from '../core/constants.ts';
-import { API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, RUN, SCRIPT_FILE } from './constants.ts';
-import { launcherParts, launchOf } from './launcher.ts';
+import { API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, HEADER_FLAG, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
+import { isBridgePath, isNodeCommand, launcherParts, launchOf } from './launcher.ts';
 import { signInParts } from './sign-in.ts';
 import { withExclude } from './exclude.ts';
 import { routeField, routeNamed } from '../catalog/rows.ts';
@@ -96,7 +95,7 @@ export function mergeSettings(entry: ServerEntry, route: CatalogRoute, pairs: Re
 const PLAIN_ARG = /^[A-Za-z0-9_./:@+,=-]+$/;
 export function shellArg(text: string, style: string): string
 {
-    const normalized = style === 'win32' ? text.replace(/\\/g, '/') : text;
+    const normalized = style === 'win32' ? slashes(text) : text;
     if (PLAIN_ARG.test(normalized)) return normalized;
     return style === 'posix' ? `'${normalized.replace(/'/g, "'\\''")}'` : `"${normalized}"`;
 }
@@ -107,11 +106,11 @@ export function shellArg(text: string, style: string): string
 // key file or a key value.
 export function helperCommand({ helperPath, name, scheme, globalRoot = null, style = 'portable', pairs = [] }: { helperPath: string; name: string; scheme: string; globalRoot?: string | null | undefined; style?: string; pairs?: string[] }): string
 {
-    return ['node', shellArg(helperPath, style), name, scheme, ...(globalRoot ? [shellArg(globalRoot, style)] : []), ...pairs.flatMap((pair) => ['--header', shellArg(pair, style)])].join(' ');
+    return ['node', shellArg(helperPath, style), name, scheme, ...(globalRoot ? [shellArg(globalRoot, style)] : []), ...pairs.flatMap((pair) => [HEADER_FLAG, shellArg(pair, style)])].join(' ');
 }
 
 // A `headersHelper` command split as its shell reads it: quoted text kept as it is, '\\'' joined into one argument, and a
-// backslash outside quotes kept unless a quote follows it (a Windows path written by hand). -> [string]
+// backslash outside quotes kept unless a quote follows it (a Windows path written by hand).
 export function helperArgv(command: unknown): string[]
 {
     const out: string[] = [];
@@ -147,9 +146,17 @@ export function foreignScript(command: string): { file: string; first: string | 
 // A `--header` pair back to the text it was written as: NAME=VAR or NAME:value.
 const pairText = (pair: { header: string; var: string } | { header: string; value: string }): string => ('var' in pair ? `${pair.header}=${pair.var}` : `${pair.header}:${pair.value}`);
 
+// The global root and the `--header` pairs after a helper's or a bridge's own arguments, read as the helper reads them. A
+// list its parser refuses gives its first argument as the root, unless that is `--header`, and no pair.
+function pairsAsRead(rest: readonly string[]): { root: string | null; pairs: string[] }
+{
+    const parsed = parsePairs(rest);
+    if ('error' in parsed) return { root: rest[0] !== undefined && rest[0] !== HEADER_FLAG ? rest[0] : null, pairs: [] };
+    return { root: parsed.root, pairs: parsed.pairs.map(pairText) };
+}
+
 // The helper file a `headersHelper` command names, the arguments after it, and those read as the helper reads them: the
 // global root (the third argument, only when it is not `--header`) and the `--header` pairs, each as its text.
-// -> { path, args, root, pairs } | null
 export function helperParts(command: unknown): HelperParts | null
 {
     if (typeof command !== 'string') return null;
@@ -158,9 +165,7 @@ export function helperParts(command: unknown): HelperParts | null
     const helperPath = argv[at];
     if (at < 0 || helperPath === undefined) return null;
     const args = argv.slice(at + 1);
-    const parsed = parsePairs(args.slice(2));
-    const read = 'error' in parsed ? { root: args[2] !== undefined && args[2] !== '--header' ? args[2] : null, pairs: [] } : { root: parsed.root, pairs: parsed.pairs.map(pairText) };
-    return { path: helperPath, args, ...read };
+    return { path: helperPath, args, ...pairsAsRead(args.slice(2)) };
 }
 
 // Where a registration at `scope` finds the helper: absolute at every scope, in the root of the scope's family (F7).
@@ -184,7 +189,7 @@ export function helperNameOf(command: unknown): string | null
 // .mcps-secrets, `NAME:value` a fixed value.
 export function splitPair(text: string): { header: string; kind: 'name' | 'fixed'; rest: string } | null
 {
-    const at = text.search(/[=:]/);
+    const at = text.search(PAIR_SEPARATOR);
     return at < 1 ? null : { header: text.slice(0, at), kind: text[at] === '=' ? 'name' : 'fixed', rest: text.slice(at + 1) };
 }
 
@@ -261,19 +266,18 @@ export function applyContext(entry: ServerEntry, scope: string, context: Machine
 }
 
 // A bridge registration's parts, read from its launch: `node <path>/mcp-bridge.js <template> <KEY> <SCHEME> <pkg> [<root>] [--header <pair>]...`, the root
-// and the pairs read as the bridge reads them. -> { path, template, keyName, scheme, packageSpec, globalRoot, pairs } | null
+// and the pairs read as the bridge reads them; null for any other entry.
 export function bridgeParts(entry: ServerEntry | null | undefined): BridgeParts | null
 {
     if (!entry || typeof entry !== 'object' || typeof entry.command !== 'string' || !Array.isArray(entry.args)) return null;
-    if (path.basename(entry.command.replace(/\\/g, '/')).replace(/\.exe$/i, '').toLowerCase() !== 'node') return null;
+    if (!isNodeCommand(entry.command)) return null;
     const args = entry.args.map(String);
-    const at = args.findIndex((argument) => argument.replace(/\\/g, '/').split('/').pop() === FILES.bridge);
+    const at = args.findIndex(isBridgePath);
     const bridgePath = args[at];
     const template = args[at + 1];
     if (at < 0 || bridgePath === undefined || !template || template === RUN.flag) return null;
     const [keyName = null, scheme = null, packageSpec = null, ...after] = args.slice(at + 2);
-    const parsed = parsePairs(after);
-    const read = 'error' in parsed ? { root: after[0] !== undefined && after[0] !== '--header' ? after[0] : null, pairs: [] } : { root: parsed.root, pairs: parsed.pairs.map(pairText) };
+    const read = pairsAsRead(after);
     return { path: bridgePath, template, keyName, scheme, packageSpec: packageSpec, globalRoot: read.root, pairs: read.pairs };
 }
 
@@ -296,7 +300,7 @@ export function withoutPairs(args: readonly string[]): string[]
     for (const argument of args)
     {
         if (pairNext) pairNext = false;
-        else if (argument === '--header') pairNext = true;
+        else if (argument === HEADER_FLAG) pairNext = true;
         else out.push(argument);
     }
     return out;
@@ -306,8 +310,8 @@ export function withoutPairs(args: readonly string[]): string[]
 // {SENTRY_SLUG}, and keeps an optional segment's `?`.
 export const renameTemplate = (template: string, names: Record<string, string>): string => template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)(\?)?\}/g, (_match: string, name: string, optional: string | undefined) => `{${names[name] || name}${optional || ''}}`);
 
-// A fresh entry from the catalog. `answers` = { rootStr, scope, executablePath, token, keyName, params }. A hosted route that
-// sends a key gets `headersHelper` and no `headers`: the key stays in .mcps-secrets (spec D4).
+// A fresh entry from the catalog, built from the user's `answers`. A hosted route that sends a key gets `headersHelper` and
+// no `headers`: the key stays in .mcps-secrets (spec D4).
 export function buildEntry(row: CatalogRow, routeId: string, answers: BuildAnswers, context: Machine, rules: CatalogRules): ServerEntry
 {
     const route = routeNamed(row, routeId);

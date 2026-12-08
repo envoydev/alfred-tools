@@ -22,7 +22,7 @@ export interface ExpectedInput
     bash: boolean;
 }
 
-export type HudState = 'absent' | 'current' | 'stale' | 'foreign';
+type HudState = 'absent' | 'current' | 'stale' | 'foreign';
 export interface Classified
 {
     state: HudState;

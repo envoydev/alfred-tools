@@ -14,16 +14,14 @@ import { runGit, trackedState } from './git-tracked.ts';
 import type { RetireHelperStep } from '../plan/types.ts';
 import type { ApplyCtx, GitRunner, KeepCheck, StepResult } from './types.ts';
 
-// The projects the account file lists, by their keys: another project's registrations are Claude Code's, read as text only.
-function projectKeys(text: string): string[]
+// The projects the account file lists, by their keys, or null when the file is not JSON: another project's registrations
+// are Claude Code's, read as text only, and none can be found then.
+function projectKeys(text: string): string[] | null
 {
-    try
-    {
-        const doc: unknown = parseJson(text);
-        const projects = isRecord(doc) ? doc['projects'] : undefined;
-        return isRecord(projects) ? Object.keys(projects) : [];
-    }
-    catch { return []; }
+    let doc: unknown;
+    try { doc = parseJson(text); } catch { return null; }
+    const projects = isRecord(doc) ? doc['projects'] : undefined;
+    return isRecord(projects) ? Object.keys(projects) : [];
 }
 
 // A text file's content: '' when it is not there, null when it cannot be read - which keeps the helper file.
@@ -48,7 +46,9 @@ export function keepReason(file: string, { project, env, platform = process.plat
     const name = fold ? path.basename(file).toLowerCase() : path.basename(file);
     const accountPath = account.accountFile(env);
     const accountText = textOf(accountPath);
-    const projects = [...new Set([project, ...(accountText ? projectKeys(accountText) : [])])];
+    const listed = accountText ? projectKeys(accountText) : [];
+    if (listed === null) return `${accountPath} is not JSON - the projects it lists cannot be read`;
+    const projects = [...new Set([project, ...listed])];
     const place = { platform: process.platform, home: account.homeDir(env), env };
     const candidates = [
         accountPath,

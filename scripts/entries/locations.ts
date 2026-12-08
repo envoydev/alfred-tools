@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isInside, slashes, pathFor } from './platform.ts';
 import { ALFRED_DATA, ROOT_NAME } from '../core/constants.ts';
+import { existsOf } from '../core/machine.ts';
 import { locationsOf } from '../catalog/rows.ts';
 import type { Env, ServerEntry } from '../core/types.ts';
 import type { CatalogRow } from '../catalog/types.ts';
@@ -35,7 +36,7 @@ export function logicalRoot(text: string, context: Machine): Root
 
 // ${NAME} and ${NAME:-fallback} in an MCP entry, as Claude Code expands them (2.1.322, read from its own expander): a
 // variable that is set gives its value, an empty one included; the fallback is used only when it is unset; an unset
-// ${NAME} with no fallback stays as written and is named. -> { value, unset: [NAME] }
+// ${NAME} with no fallback stays as written and is named in `unset`.
 export function expandVars(text: unknown, env: Env): { value: string; unset: string[] }
 {
     const unset: string[] = [];
@@ -93,7 +94,7 @@ export function validWindowsSerenaHome(rootStr: string): boolean
 // plugin's to edit.
 export function alfredSerenaHome(home: string): boolean
 {
-    return /(^|\/)\.alfred\/serena\/home$/.test(String(home || '').replace(/\\/g, '/').replace(/\/+$/, ''));
+    return /(^|\/)\.alfred\/serena\/home$/.test(slashes(String(home || '')).replace(/\/+$/, ''));
 }
 
 // The default root for a row (before the user's answer), as a logical root: the project folder (memory: the account
@@ -113,7 +114,7 @@ export function defaultRoot(row: CatalogRow, name: string, context: Machine): De
 export function alfredRoot(row: CatalogRow, context: Machine): Root | null
 {
     if (!row.locations || !row.locations.alfred) return null;
-    const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
+    const exists = existsOf(context);
     const old = parseRoot(row.locations.alfred, context);
     const absolutePath = old.kind === 'abs' ? old.path : old.kind === 'home' ? pathFor(context.platform).join(context.home, ...old.rel.split('/')) : pathFor(context.platform).resolve(context.project, ...old.rel.split('/'));
     return exists(absolutePath) ? old : null;
@@ -129,8 +130,7 @@ export const ALFRED_ENTRIES = ['docs', 'state', 'statistics', 'workspace', 'flow
 export function alfredData(context: Machine, enabled: unknown): boolean
 {
     if (!enabled) return false;
-    const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
-    return Boolean(exists(pathFor(context.platform).join(context.project, ALFRED_DATA, '.gitignore')));
+    return Boolean(existsOf(context)(pathFor(context.platform).join(context.project, ALFRED_DATA, '.gitignore')));
 }
 
 // Why .alfred/<name> cannot hold this tool's data, or null.
@@ -139,8 +139,7 @@ export function alfredNameProblem(name: string, context: Machine): string | null
     // macOS and Windows file systems ignore case: '.alfred/Docs' is alfred-code's docs folder there
     if (ALFRED_ENTRIES.includes(String(name).toLowerCase())) return `'${name}' is one of alfred-code's own entries under .alfred (${ALFRED_ENTRIES.join(', ')}) - pick another name or folder`;
     const at = pathFor(context.platform).join(context.project, ALFRED_DATA, name);
-    const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
-    if (!exists(at)) return null;
+    if (!existsOf(context)(at)) return null;
     // a path that cannot be read is not reported as a file
     const isDir = context.isDir || ((filePath: string) => { try { return fs.statSync(filePath).isDirectory(); } catch { return true; } });
     return isDir(at) ? null : `.alfred/${name} exists and is not a folder - pick another name or folder`;

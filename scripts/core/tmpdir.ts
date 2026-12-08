@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const PREFIX = 'alfred-tools-';
+const PREFIX = 'alfred-tools-';
 const MAX_AGE_MS = 24 * 3600 * 1000;
 // the native form: the OS follows a link before a `..`, where Node's own realpath collapses the `..` by text first
 export const realPathOf = (target: string): string => fs.realpathSync.native(target);

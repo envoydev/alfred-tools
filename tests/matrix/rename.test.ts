@@ -14,7 +14,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import * as cli from '../../scripts/core/claude-cli.ts';
 import * as account from '../../scripts/core/account.ts';
 import { launcherParts } from '../../scripts/entries/launcher.ts';
 import * as kept from '../../scripts/core/kept.ts';
@@ -23,15 +22,16 @@ import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import * as existing from '../../scripts/inventory/existing.ts';
 import { runUpdateCommand } from '../../scripts/update/command.ts';
 import * as fake from '../fake-mcp-http.ts';
-import type { MachineProbe } from '../../scripts/fix/types.ts';
 import type { McpsList } from '../../scripts/mcps-list/types.ts';
 import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
+import { noMachine } from '../fix-helpers.ts';
+import { readJson } from '../helpers.ts';
+import { approveProjectServers, skipAll } from './matrix-helpers.ts';
 
 // Does `text` name `folder`? As written, with '/' (a helper path on Windows) or JSON-escaped (a stringified entry)
 const namesFolder = (text: string, folder: string): boolean => [folder, folder.replace(/\\/g, '/'), JSON.stringify(folder).slice(1, -1)].some((form) => text.includes(form));
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const T = { skip: skipAll, timeout: 900000 };
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-r-')));
 test.after(() => { keepWritten(base, 'rename'); fs.rmSync(base, { recursive: true, force: true }); });
@@ -41,10 +41,9 @@ const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const OLD = '.preferred-tools';
 const NEW = '.alfred-tools';
 const key = () => `mx-${crypto.randomBytes(12).toString('hex')}`;
-const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const exists = (file: string) => fs.existsSync(file);
 // a machine with no runtimes and no Cursor on it, and a registry that answers nothing: only the rename's offers move
-const noMachine = { which: () => null, run: () => ({ status: 1, stdout: '', stderr: '' }), nodeVersion: process.versions.node } as unknown as MachineProbe;
+const machine = noMachine({ nodeVersion: process.versions.node });
 const noRegistry = { versionsOf: async () => { throw new Error('no registry in this case'); } };
 
 // a world whose plugin data folder is named as Claude Code names it (`<plugin>-<marketplace>`, A1), every project server approved
@@ -53,7 +52,7 @@ function world(name: string)
     const h = new Harness({ root: path.join(base, name) });
     h.data = path.join(h.root, 'plugins-data', 'alfred-tools-envoydev');
     fs.mkdirSync(h.data, { recursive: true });
-    fs.writeFileSync(path.join(h.account, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
+    approveProjectServers(h.account);
     return h;
 }
 
@@ -126,7 +125,7 @@ async function updateAll(h: Harness, dir: string, afterMove?: () => void)
     {
         const lines: string[] = [];
         const tmp = argv.includes('--apply') ? ['--tmp', fs.mkdtempSync(path.join(h.root, 'update-'))] : [];
-        const code = await runUpdateCommand([...argv, ...tmp, '--no-refresh', '--project', dir, '--data', h.data], { env: h.env, out: (s) => lines.push(s), machine: noMachine, registry: noRegistry, now: Date.now() });
+        const code = await runUpdateCommand([...argv, ...tmp, '--no-refresh', '--project', dir, '--data', h.data], { env: h.env, out: (s) => lines.push(s), machine, registry: noRegistry, now: Date.now() });
         return { code, text: lines.join('\n') };
     };
     const first = await go(['--check', '--json']);

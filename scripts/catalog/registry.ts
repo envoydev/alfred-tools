@@ -10,7 +10,7 @@ import { isRecord } from '../core/shapes.ts';
 import type { Env } from '../core/types.ts';
 import type { Aged, Choice, FetchFn, Release } from './types.ts';
 
-export const DAY = 86400000;
+const DAY = 86400000;
 export const AGE_DAYS = 7;
 const STABLE = { npm: /^\d+\.\d+\.\d+$/, pypi: /^\d+(\.\d+)*$/ }; // no -rc / -beta / a1 / b2 / .dev / .post
 const isRegistry = (registry: string): registry is keyof typeof STABLE => Object.hasOwn(STABLE, registry);
@@ -26,15 +26,17 @@ async function getJson(url: string, fetchFn: FetchFn): Promise<unknown>
 }
 
 // -> [{ version, time (ms) }]; a deprecated (npm) or fully yanked (PyPI) release is left out. The answer is read field by
-// field - npm's `versions` and `time`, PyPI's `releases` - and a part that is not the shape the registry documents counts
-// as none.
+// field - npm's `versions` and `time`, PyPI's `releases`. An answer without them throws, so an update names the registry
+// rather than find nothing newer (PyPI's docs mark `releases` deprecated); a release entry of another shape counts as none.
 export async function versionsOf(registry: string, name: string, { env = process.env, fetchFn = fetch }: { env?: Env; fetchFn?: FetchFn } = {}): Promise<Release[]>
 {
     if (registry === 'npm')
     {
-        const doc = await getJson(`${npmBase(env)}/${name.replace('/', '%2F')}`, fetchFn);
-        const versions = isRecord(doc) && isRecord(doc['versions']) ? doc['versions'] : {};
-        const times = isRecord(doc) && isRecord(doc['time']) ? doc['time'] : {};
+        const url = `${npmBase(env)}/${name.replace('/', '%2F')}`;
+        const doc = await getJson(url, fetchFn);
+        const versions = isRecord(doc) ? doc['versions'] : undefined;
+        const times = isRecord(doc) ? doc['time'] : undefined;
+        if (!isRecord(versions) || !isRecord(times)) throw new Error(`${url} answered without the versions and time maps npm documents`);
         return Object.entries(versions).flatMap(([version, release]) =>
         {
             const published = times[version];
@@ -43,8 +45,10 @@ export async function versionsOf(registry: string, name: string, { env = process
     }
     if (registry === 'pypi')
     {
-        const doc = await getJson(`${pypiBase(env)}/${name}/json`, fetchFn);
-        const releases = isRecord(doc) && isRecord(doc['releases']) ? doc['releases'] : {};
+        const url = `${pypiBase(env)}/${name}/json`;
+        const doc = await getJson(url, fetchFn);
+        const releases = isRecord(doc) ? doc['releases'] : undefined;
+        if (!isRecord(releases)) throw new Error(`${url} answered without the releases map PyPI documents`);
         const out: Release[] = [];
         for (const [version, files] of Object.entries(releases))
         {

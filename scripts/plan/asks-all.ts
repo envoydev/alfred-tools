@@ -17,16 +17,17 @@ import { cursorFound } from '../cursor/cursor-mcp.ts';
 import { ownItems, ownQuestion } from '../inventory/existing.ts';
 import { isRegistration } from './files/shapes.ts';
 import { required } from './required.ts';
+import { listedOf } from './pick/target.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Current } from '../entries/types.ts';
-import type { InvRegistration, Inventory } from '../inventory/types.ts';
+import type { Inventory } from '../inventory/types.ts';
 import type { AskCtx, AskOptions, Asked, Picks, Questions } from './types.ts';
 
 // picks: { rows: [<row id>], routes: { <row id>: route } } for install, { targets: [<key>], routes: { <key>: route } }
 // for configure; both may carry `scopes` ({ <row id or key>: scope }) and `names` ({ <row id or key>: 'keep' | <name> }),
 // the answers to `first`, which place the data folder. A target's questions start from what it has now: its route,
 // scope, name and data folder are 'Keep'. `env` and `home`: what the key state reads (the shell's variables, the home
-// key file). plan.ts --questions passes the real ones; a caller that passes none reads neither, so a test never depends
+// key file). --questions (walk-output.ts) passes the real ones; a caller that passes none reads neither, so a test never depends
 // on the shell that runs it.
 export function allQuestions(inventory: Inventory, picks: Picks | null | undefined, catalog: Catalog, { env = {}, home = null, connectors = null }: AskOptions = {}): Questions
 {
@@ -143,12 +144,5 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         if (exclude) out.excludes[key] = exclude;
     }
     return out;
-}
-
-// The family list's entry for a registration, or null.
-function listedOf(inventory: Inventory, item: InvRegistration)
-{
-    const familyList = inventory.lists && inventory.lists[roots.familyOf(item.scope)];
-    return familyList && !familyList.note ? (familyList.servers || []).find((server) => server.name === item.name && server.scope === item.scope) || null : null;
 }
 

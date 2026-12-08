@@ -13,7 +13,7 @@ import { ALFRED_DATA } from '../core/constants.ts';
 import { HELPER_VERSION } from '../copied/mcp-headers.js';
 import { BRIDGE_VERSION } from '../copied/mcp-bridge.js';
 import * as common from './common.ts';
-import { ONE_VAR } from './constants.ts';
+import { FIX_ID, ONE_VAR } from './constants.ts';
 import { ensureCommonjs, rootIgnoreLines, rootIgnore } from '../apply/file-steps.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Roots } from '../entries/types.ts';
@@ -21,10 +21,8 @@ import type { InvRegistration } from '../inventory/types.ts';
 import type { ShippedKind } from '../roots/types.ts';
 import type { Finding, FixCtx, MachineFixResult, ShippedFile } from './types.ts';
 
-// What roots.ts needs to place a root, from a fix ctx.
+// What roots.ts needs to place a root, from a fix context.
 const rootCtx = (context: FixCtx) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
-// The roots a fix writes into (R9): each family's root in use, else D2's recommended one.
-const rootsOf = (context: FixCtx) => roots.resolveRoots(context.inventory, null, rootCtx(context)).roots;
 
 // ---- key-to-helper --------------------------------------------------------------------------------------------------
 // A managed hosted registration whose Authorization header holds a ${VAR} or a key (0.1.x wrote both). The helper reads
@@ -47,7 +45,7 @@ export function keyToHelperDetect(context: FixCtx): Finding[]
         const route = common.routeOf(context, registration);
         const auth = authOf(registration.entry);
         if (registration.route !== 'remote' || !route || !route.helper || !auth || registration.entry.headersHelper) continue;
-        const resolvedRoots = rootsOf(context);
+        const resolvedRoots = common.rootsOf(context);
         const chain = keys.hostedChain({ scope: registration.scope, projectRoot: resolvedRoots.project, globalRoot: resolvedRoots.global, globalNamed: resolvedRoots.globalNamed, home: context.home, platform: context.platform });
         const extra = { route: registration.route, roots: resolvedRoots };
         // the scheme word goes: the helper sends the route's own
@@ -84,7 +82,7 @@ export function keyToHelperFix(entry: ServerEntry, finding: Finding, context: Fi
 }
 
 // ---- helper-missing, helper-stale -----------------------------------------------------------------------------------
-// The files this plugin copied that the managed registrations name, each once: [{ file, root, kind, reg }]. A
+// The files this plugin copied that the managed registrations name, each once, with the registration that names it. A
 // `headersHelper` names its helper; a bridge registration (0.4.0) its mcp-bridge.js and the mcp-headers.js beside it,
 // which the bridge requires. A project-scope path is relative to the project, the folder whose .mcp.json declares it.
 const SHIPPED: Record<ShippedKind, { word: string; version: number }> = { helper: { word: 'helper', version: HELPER_VERSION }, bridge: { word: 'bridge', version: BRIDGE_VERSION }, serenaContext: { word: 'context', version: roots.SERENA_CONTEXT_VERSION } };
@@ -104,7 +102,7 @@ function shippedFiles(context: FixCtx, fixId: string): ShippedFile[]
         if (contextArg !== undefined)
         {
             const file = roots.absOf(contextArg, rootCtx(context));
-            const root = (familyRoots || (familyRoots = rootsOf(context)))[roots.familyOf(registration.scope)];
+            const root = (familyRoots || (familyRoots = common.rootsOf(context)))[roots.familyOf(registration.scope)];
             if ((root && file === pathApi.join(root, roots.FILES.serenaContext)) || file === common.homeContextOf(registration.entry, context.platform, roots.FILES.serenaContext)) add(file, 'serenaContext', registration);
         }
         const bridgeFile = bridgeFileOf(registration.entry);
@@ -122,7 +120,7 @@ const helperFinding = (fixId: string, shippedFile: ShippedFile, what: string, ex
 const nameOf = (shippedFile: ShippedFile) => roots.FILES[shippedFile.kind];
 // the file this finding writes: 'helper', 'bridge' or 'serenaContext' (a finding from before 0.4.0 carries none: a helper)
 const kindOf = (finding: Finding): ShippedKind => (finding.shipped === 'bridge' || finding.shipped === 'serenaContext' ? finding.shipped : 'helper');
-// a fix that writes a file says CommonJS beside it (apply.ts ensureCommonjs, 0.4.0 Ruling 12)
+// a fix that writes a file says CommonJS beside it (apply/file-steps.ts ensureCommonjs, 0.4.0 Ruling 12)
 const withCommonjs = (root: string, result: MachineFixResult, kind: ShippedKind): MachineFixResult =>
 {
     if (kind === 'serenaContext') return result;
@@ -132,8 +130,8 @@ const withCommonjs = (root: string, result: MachineFixResult, kind: ShippedKind)
 
 export function helperMissingDetect(context: FixCtx): Finding[]
 {
-    return shippedFiles(context, 'helper-missing').filter((shippedFile) => !fs.existsSync(shippedFile.file))
-        .map((shippedFile) => helperFinding('helper-missing', shippedFile, `${nameOf(shippedFile)} is missing - ${shippedFile.registration.name} (${shippedFile.registration.scope}) ${bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === 'serenaContext' ? 'does not start' : 'connects without its key'}`));
+    return shippedFiles(context, FIX_ID.helperMissing).filter((shippedFile) => !fs.existsSync(shippedFile.file))
+        .map((shippedFile) => helperFinding(FIX_ID.helperMissing, shippedFile, `${nameOf(shippedFile)} is missing - ${shippedFile.registration.name} (${shippedFile.registration.scope}) ${bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === 'serenaContext' ? 'does not start' : 'connects without its key'}`));
 }
 
 export function helperMissingFix(finding: Finding): MachineFixResult

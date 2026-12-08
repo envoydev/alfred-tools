@@ -3,3 +3,5 @@
 export const START_TIMEOUT = { name: 'MCP_TIMEOUT', value: '90000' } as const;
 // the settings key that holds the env pairs
 export const SETTINGS_ENV_KEY = 'env';
+// the plan's words for the limit: what it does, and why a start needs it
+export const START_TIMEOUT_WORDS = { effect: 'gives a server 90 s to start', reason: 'npx asks the npm registry first' } as const;

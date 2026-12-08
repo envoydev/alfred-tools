@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ENTRIES, buildInMemory, compareDist } from './build.ts';
 import { distWorld, runEntry, mask, chain, condense, REFUSING } from './dist-world.mjs';
-import { EXPECTED, startsOf } from './dist-smoke.mjs';
+import { EXPECTED, mismatches, startsOf } from './dist-smoke.mjs';
 import { load } from '../scripts/catalog/catalog.ts';
 import { pluginRoot } from '../scripts/core/plugin-root.ts';
 import { plan } from '../scripts/plan/plan.ts';
@@ -82,7 +82,7 @@ test('the commands call exactly the built entries', () =>
 
 // a comment names a source module and stays; a usage line, the sign-in hint and a message that prefixes, cites or
 // credits an entry (`plan.ts: `, `tmpdir.ts made`, `(fetch.ts`) name the bundle the user runs
-const ENTRY_NAMES = 'plan|update|fix|prereq|tmpdir|table|inventory|fetch|sign-in|apply';
+const ENTRY_NAMES = ENTRIES.join('|');
 const ENTRY_NAMED = new RegExp(
     `(usage:?\\s|sign in now with )[^'"\`]*\\b(scripts\\/)?(${ENTRY_NAMES})\\.ts\\b`
     + `|\\b(${ENTRY_NAMES})\\.ts(:\\s| made\\b)|\\((${ENTRY_NAMES})\\.ts\\b`);
@@ -155,6 +155,20 @@ test('the smoke expectations match the source', { skip: process.platform === 'wi
     assert.deepStrictEqual(EXPECTED, fromSource);
 });
 
+test('the smoke names each leaf that differs, is missing or is extra, so a drifted bundle fails it', () =>
+{
+    const expected = { starts: { fix: { status: 2, stdout: 'usage' } }, chain: { plan: { status: 0 } } };
+    assert.deepStrictEqual(mismatches(structuredClone(expected), expected), []);
+    assert.deepStrictEqual(mismatches({ starts: { fix: { status: 1, stdout: 'usage' } }, chain: { plan: { status: 0, stderr: 'boom' } } }, expected), [
+        'starts.fix.status: expected 2, got 1',
+        'chain.plan.stderr: expected undefined, got "boom"',
+    ]);
+    assert.deepStrictEqual(mismatches({ starts: {}, chain: { plan: { status: 0 } } }, expected), [
+        'starts.fix.status: expected 2, got undefined',
+        'starts.fix.stdout: expected "usage", got undefined',
+    ]);
+});
+
 test('the smoke runs and reports when it is started through a symlink', { skip: process.platform === 'win32' && 'a symlink needs a privilege on Windows' }, (t) =>
 {
     const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dist-link-')));
@@ -168,4 +182,15 @@ test('the smoke runs and reports when it is started through a symlink', { skip: 
     });
     assert.strictEqual(run.status, 0, run.stderr);
     assert.match(run.stdout, /^dist-smoke: /);
+});
+
+test('the chain stops when tmpdir makes no folder, and never reads or writes an inv.json in the working folder', (t) =>
+{
+    const world = distWorld();
+    t.after(world.clean);
+    const notAFolder = path.join(world.dir, 'not-a-folder');
+    fs.writeFileSync(notAFolder, '');
+    const broken = { ...world, env: { ...world.env, TMPDIR: notAFolder, TEMP: notAFolder, TMP: notAFolder } };
+    assert.throws(() => chain(broken, 'ts'), /dist-world: tmpdir made no folder/);
+    assert.ok(!fs.existsSync(path.join(world.project, 'inv.json')));
 });

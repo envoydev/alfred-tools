@@ -1,5 +1,5 @@
 // The other questions: a tool's own ask, remove, Cursor, drift, the apps, and the static ones.
-import { RECOMMENDED_SUFFIX, keyStateOf } from './asks-keys.ts';
+import { RECOMMENDED_SUFFIX, keyStateOf, markFirst } from './asks-keys.ts';
 import { installedItems, packed } from './asks-picks.ts';
 import { scopeQuestion, nameQuestion, scopeOrder, nameFor } from './asks-tool.ts';
 import { DEFAULT_HOST_DESCRIPTION, REWIND_ANOTHER, REWIND_MAX_OPTIONS } from './asks-other-constants.ts';
@@ -7,6 +7,8 @@ import { LABEL, PREFIX, WALK_QUESTION } from './record-constants.ts';
 import { recordedPicks } from './record.ts';
 import { locationQuestion } from './asks-location.ts';
 import { routeNamed } from '../catalog/rows.ts';
+import { launcherParts } from '../entries/launcher.ts';
+import { launcherRoute } from '../entries/launcher-form.ts';
 import { required } from './required.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
@@ -38,11 +40,10 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         else only = locationAsk.only;
         answers = locationAsk.answers;
     }
-    // what the registration has now goes first, so a configure walk recommends keeping it
-    const first = (options: QuestionOption[]) => options.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
     const sameRoute = current && current.route === routeId;
     const catalogRoute = routeNamed(row, routeId);
-    // every extra that applies, in the spec's order: the browser binary, the host, the API key (spec F1)
+    // every extra that applies, in the spec's order: the browser binary, the host, the API key (spec F1); what the
+    // registration has now goes first, so a configure walk recommends keeping it
     if (catalogRoute.optionalArgs && catalogRoute.optionalArgs.executablePath)
     {
         const nowPath = sameRoute && current ? current.executablePath : undefined;
@@ -52,8 +53,8 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         questions.push({
             id: `${PREFIX.browser}${row.id}`, header: 'Browser', multiSelect: false, question: `${row.label}: which browser binary?`,
             options: nowPath
-                ? first([{ label: `${LABEL.keep}\`${nowPath}\``, description: 'the binary it uses now' }, engine])
-                : first([engine, named]),
+                ? markFirst([{ label: `${LABEL.keep}\`${nowPath}\``, description: 'the binary it uses now' }, engine])
+                : markFirst([engine, named]),
         });
     }
     // a row with params has one: its host
@@ -67,7 +68,7 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         const ordered = inUse > 0 && chosen ? [chosen, ...choices.filter((_choice, i) => i !== inUse)] : choices;
         questions.push({
             id: `${PREFIX.host}${row.id}`, header: 'Host', multiSelect: false, question: `${row.label}: which ${param.label}?`,
-            options: first(ordered.map((choice) => ({ label: choice.label, description: choice.value }))),
+            options: markFirst(ordered.map((choice) => ({ label: choice.label, description: choice.value }))),
         });
     }
     else if (param)
@@ -76,8 +77,8 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         questions.push({
             id: `${PREFIX.host}${row.id}`, header: 'Host', multiSelect: false, question: `${row.label}: which ${param.label}?`,
             options: host
-                ? first([{ label: `${LABEL.keep}${host}`, description: 'the host it uses now' }, { label: param.default, description: DEFAULT_HOST_DESCRIPTION }])
-                : first([{ label: param.default, description: DEFAULT_HOST_DESCRIPTION }, { label: LABEL.hostSelfManaged, description: 'your own GitLab host name, asked next' }]),
+                ? markFirst([{ label: `${LABEL.keep}${host}`, description: 'the host it uses now' }, { label: param.default, description: DEFAULT_HOST_DESCRIPTION }])
+                : markFirst([{ label: param.default, description: DEFAULT_HOST_DESCRIPTION }, { label: LABEL.hostSelfManaged, description: 'your own GitLab host name, asked next' }]),
         });
     }
     // an optional key (spec D5, F2): asked at every scope but for a stdio route at project scope, which runs keyless; the
@@ -87,16 +88,21 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         const keyState = keyStateOf(row, routeId, context, inventory.alfredCodeEnabled, at || 'user');
         const file = keyState && keyState.files[0];
         const hint = catalogRoute.helper && catalogRoute.helper.hint ? `; ${catalogRoute.helper.hint}` : '';
+        // a stdio key at local or global scope starts through the launcher (pick/entry.ts); a plain entry that holds its key
+        // keeps it written in
+        const plainKeyed = Boolean(sameRoute && current && current.token && current.entry && launcherParts(current.entry) === null);
         const useKey = catalogRoute.helper
             ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-headers.js reads it each time Claude Code connects${file ? `, from ${file} first` : ''} - never written into the registration${hint}` }
-            : { label: `${LABEL.useKey} from .mcps-secrets`, description: `the apply writes it into the registration from ${file || '.mcps-secrets'}, never printed` };
+            : launcherRoute(catalogRoute, routeId, at || 'user') && !plainKeyed
+                ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-bridge.js reads it from ${file || '.mcps-secrets'} each time the server starts - the registration holds its name, never the key` }
+                : { label: `${LABEL.useKey} from .mcps-secrets`, description: `the apply writes it into the registration from ${file || '.mcps-secrets'}, never printed` };
         const noKey = catalogRoute.keyless === 'oauth'
             ? { label: 'Sign in with OAuth', description: 'run /mcp once in a session to log in' }
             : { label: 'No key - lower rate limits', description: 'works anonymously' };
         questions.push({
             id: `${PREFIX.token}${row.id}`, header: 'API key', multiSelect: false, question: `${row.label}: send an API key?`,
             // install, or a registration that sends its key now: the key first
-            options: first(!current || (sameRoute && current.token) ? [useKey, noKey] : [noKey, useKey]),
+            options: markFirst(!current || (sameRoute && current.token) ? [useKey, noKey] : [noKey, useKey]),
         });
     }
     return { first: located ? asked : null, questions: questions, answers, only };
@@ -116,12 +122,12 @@ export function removeQuestions(inventory: Inventory, catalog: Catalog): Questio
 // cursor-name-taken (spec D2): Cursor's file already holds a name the plan writes for Cursor, one the list does not mark
 // for it - the user's own, or one from before this design. 'Replace' is recommended when the entry there is the same
 // row's server (`sameRow`), 'Keep' when it is another server under that name. The id carries the file, since each
-// workspace member's file can hold the name. -> { question, answers: { <label>: 'replace' | 'keep' } }
+// workspace member's file can hold the name.
 export function cursorNameQuestion({ file, name, sameRow }: Taken): Asked<string>
 {
     const replace = { label: "Replace it with the plugin's", description: 'Cursor gets the same entry as Claude Code; the old one is dropped, not saved', value: 'replace' };
     const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: 'keep' };
-    const options = (sameRow ? [replace, keep] : [keep, replace]).map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
+    const options = markFirst(sameRow ? [replace, keep] : [keep, replace]);
     return {
         question: { id: `cursor-name-${name}@${file}`, header: 'Cursor', multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options.map(({ label, description }) => ({ label, description })) },
         answers: Object.fromEntries(options.map((option) => [option.label, option.value])),
@@ -131,7 +137,6 @@ export function cursorNameQuestion({ file, name, sameRow }: Taken): Asked<string
 // drift and drift-missing (spec D9): a list entry whose copy in one app was edited or removed by hand. Keeping the edit
 // is recommended - a hand edit is deliberate - unless the copy holds a key-shaped string outside its key field: then
 // Restore or Leave. An inherited copy (a workspace member's, D4a) is the folder above's: Restore from it or Leave.
-// driftAsk: { name, scope, app, change, keyGuard, keyEmpty, rowGone, inherited } -> { question, answers: { <label>: value } }
 export function driftQuestion(driftAsk: DriftAsk): Asked<string>
 {
     const app = driftAsk.appLabel || (driftAsk.app === 'cursor' ? 'Cursor' : 'Claude Code');
@@ -151,7 +156,7 @@ export function driftQuestion(driftAsk: DriftAsk): Asked<string>
     else if (driftAsk.keyGuard) options = [restore, { label: `Leave ${app}'s copy as it is`, description: 'the copy holds what looks like a key outside its key field, so it is copied nowhere; fix asks again next run', value: 'leave' }];
     else if (driftAsk.keyEmpty) options = [restore, { label: `Leave ${app}'s copy as it is`, description: 'its key field is empty - keeping it would blank the key in the other app; fix asks again next run', value: 'leave' }];
     else options = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? 'the list lets go of it - it is no longer the plugin\'s server' : 'the list and the other app take the edited entry', value: 'keep' }, restore];
-    const marked = options.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
+    const marked = markFirst(options);
     return {
         question: { id: `drift-${driftAsk.app}-${driftAsk.name}~${driftAsk.scope}`, header: 'Drift', multiSelect: false, question: text, options: marked.map(({ label, description }) => ({ label, description })) },
         answers: Object.fromEntries(marked.map((option) => [option.label, option.value])),
@@ -173,14 +178,14 @@ export function cursorOfferQuestion(root: string, serverCount: number | string, 
 }
 
 // The apps a server is set up for (spec D3). Install asks once a run, 'Claude Code and Cursor' recommended when Cursor is
-// found; configure asks per server, what the list entry has now first. -> { question, answers: { <label>: clients } }
+// found; configure asks per server, what the list entry has now first.
 const CLIENTS = [
     { label: 'Claude Code and Cursor', description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ['claude', 'cursor'] },
     { label: 'Claude Code only', description: 'Cursor is left as it is', value: ['claude'] },
 ];
 function clientsOptions(firstIsCursor: boolean): { options: QuestionOption[]; answers: Record<string, string[]> }
 {
-    const options = (firstIsCursor ? CLIENTS : [...CLIENTS].reverse()).map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
+    const options = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
     return { options: options.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options.map((option) => [option.label, option.value])) };
 }
 export function clientsQuestion(found: boolean): Asked<string[]>

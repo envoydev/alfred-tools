@@ -21,8 +21,9 @@ export function argvQuote(arg: string): string
 
 // cmd.exe reads the line once for the program it starts. A .cmd or .bat shim (npm's `npm.cmd`, `npx.cmd`) reads it a second
 // time through its `%*`, so each metacharacter is caret-escaped twice (cmdArg); a real .exe (`uvx`, `docker`) gets only the
-// first read, so one level (cmdArgOnce) - two would reach its argv as `^--help^`. This is cross-spawn's
-// `escapeArgument(arg, doubleEscapeMetaChars)`: double only for a shim (docs/sources.md).
+// first read, so one level (cmdArgOnce) - two would reach its argv as `^--help^`. This is cross-spawn 7.0.6's
+// `escapeArgument(arg, doubleEscapeMetaChars)`: double only for a shim (docs/sources.md). cross-spawn 8.0.0 (2026-11-29)
+// quotes a batch file's arguments instead of escaping them with carets.
 export const cmdArgOnce = (arg: string): string => argvQuote(arg).replace(CMD_META_PATTERN, '^$1');
 export const cmdArg = (arg: string): string => cmdArgOnce(arg).replace(CMD_META_PATTERN, '^$1');
 

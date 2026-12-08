@@ -12,7 +12,7 @@ export interface PrereqCtx
     machine: MachineProbe;
 }
 // How to get what is missing: a command only where the vendor's docs give one, else its page.
-export interface Install
+interface Install
 {
     command?: string; // stored - do not rename
     url: string; // stored - do not rename
@@ -34,7 +34,7 @@ export interface PrereqPick
     row: string;
     route: string | null | undefined;
 }
-export interface AuditCounts
+interface AuditCounts
 {
     critical: number; // stored - do not rename
     high: number; // stored - do not rename
@@ -46,7 +46,7 @@ export interface AuditCounts
 export type AuditResult =
     | { ok: true; counts: AuditCounts; note?: undefined } // stored - do not rename
     | { ok: false; note: string; counts?: undefined }; // stored - do not rename
-export interface Need
+interface Need
 {
     id: string; // stored - do not rename
     ok: boolean; // stored - do not rename

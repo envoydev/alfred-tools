@@ -9,7 +9,7 @@ import type { CatalogMatch, InvRegistration } from './types.ts';
 
 // `cmd /c npx ...` and `cmd.exe /d /s /c npx ...` are the Windows spelling of `npx ...`: look through the wrapper. A stdio
 // key launcher is read as what it launches (its inner command and args).
-export function launchTokens(entry: ServerEntry): { command: string; args: string[] }
+function launchTokens(entry: ServerEntry): { command: string; args: string[] }
 {
     const launch = launchOf(entry);
     const command = String(launch.command || '');

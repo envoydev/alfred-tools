@@ -480,7 +480,12 @@ var isFixesFile = (value) => isRecord(value) && isRowList(value["fixes"]);
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path2.join(pluginRoot(), "catalog");
 function readChecked(file, isDoc) {
-  const value = JSON.parse(fs2.readFileSync(file, "utf8"));
+  let value;
+  try {
+    value = JSON.parse(fs2.readFileSync(file, "utf8"));
+  } catch (caught) {
+    throw new Error(`catalog: ${file} cannot be read (${errorMessage(caught)}) - reinstall the plugin`, { cause: caught });
+  }
   if (!isDoc(value)) throw new Error(`catalog: ${file} is not in the shape alfred-tools ships - reinstall the plugin`);
   return value;
 }
@@ -642,6 +647,10 @@ var READ_GUARD = { signIns: `Read(//**/${FILES.signIns}/**)`, secrets: `Read(//*
 // scripts/apply/serena-config.ts
 var FOLDER_KEY = "project_serena_folder_location";
 var FOLDER_LINE = new RegExp(`^${FOLDER_KEY}[ \\t]*:(.*?)(\\r?)$`);
+
+// scripts/fix/constants.ts
+var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
+var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
 
 // scripts/inventory/constants.ts
 var MARKETPLACE_LIST_UNREAD = { scope: "marketplaces", file: "claude plugin marketplace list --json" };

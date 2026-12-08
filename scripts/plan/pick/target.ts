@@ -12,7 +12,7 @@ import type { ListServer } from '../../mcps-list/types.ts';
 import type { PickAnswer, PickBase, Plan, PlanCtx } from '../types.ts';
 
 // The list entry of a registration, or null.
-function listedOf(inventory: Inventory, registration: { name: string; scope: string }): ListServer | null
+export function listedOf(inventory: Inventory, registration: { name: string; scope: string }): ListServer | null
 {
     const familyList = inventory.lists && inventory.lists[roots.familyOf(registration.scope)];
     return familyList && !familyList.note && !familyList.old ? (familyList.servers || []).find((server) => server.name === registration.name && server.scope === registration.scope) || null : null;

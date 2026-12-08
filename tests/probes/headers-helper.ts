@@ -25,7 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as fake from '../fake-mcp-http.ts';
-import { withKeychainStub } from '../helpers.ts';
+import { readJson, withKeychainStub } from '../helpers.ts';
 
 const FAKE = ['probe', 'fake', 'value', '123'].join('-');
 const EXPECTED = `Bearer ${FAKE}`;
@@ -72,7 +72,6 @@ else
 }
 `;
 
-const readJson = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const writeJson = (f: string, v: unknown) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
 
 async function main()

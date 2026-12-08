@@ -1,23 +1,20 @@
 // The plan command: reads its files and flags, prints the plan or the questions, and writes the plan file. The three
 // modes that write the walk's files (--record, --rewind, --skip) are record-modes.ts.
-import { blockingStdio } from '../core/json-file.ts';
 import { checkedTarget, writeJsonNoFollow } from '../core/temp-write.ts';
 import { plan } from './plan.ts';
 import { renderPlan } from './render.ts';
 import * as existing from '../inventory/existing.ts';
 import { readObject, runRecordMode } from './record-modes.ts';
 import { EXIT_CODE, REFUSAL } from './record-constants.ts';
+import { MODE_FLAGS, USAGE, VALUE_FLAGS, WALK_FILES } from './constants.ts';
 import { walkOutput, withRootsMap } from './walk-output.ts';
 import { isInventoryFile } from '../inventory/table.ts';
 import { isAnswersFile, isPicksFile } from './files/shapes.ts';
-import type { PlanArgs, PlanMode } from './types.ts';
+import type { PlanArgs } from './types.ts';
 
 // The arguments, by flag: a mode flag first or not at all, then its files, and the value flags anywhere after them. An
 // unknown flag, or a flag without its value, is an error - never read as a file. --record takes four files (inventory,
 // picks, answers, step), --rewind three and an optional pick, --skip three and a pick; the others at most two files.
-const MODE_FLAGS: Record<string, PlanMode> = { '--questions': 'questions', '--record': 'record', '--rewind': 'rewind', '--skip': 'skip' };
-const VALUE_FLAGS: Record<string, 'data' | 'connectors' | 'out'> = { '--data': 'data', '--connectors': 'connectors', '--out': 'out' };
-const WALK_FILES = 3;
 const flagIn = <Value>(flags: Record<string, Value>, argument: string | undefined): Value | undefined => (argument !== undefined && Object.hasOwn(flags, argument) ? flags[argument] : undefined);
 function parseArgs(argv: string[]): PlanArgs
 {
@@ -50,17 +47,8 @@ function parseArgs(argv: string[]): PlanArgs
     return out;
 }
 
-const USAGE = [
-    'usage: plan.mjs <inventory.json> <answers.json> [--out plan.json] [--data <dir>]',
-    '       plan.mjs --questions <inventory.json> [<picks.json>] [--data <dir>] [--connectors <Name>,<Name>]',
-    '       plan.mjs --record <inventory.json> <picks.json> <answers.json> <step.json> [--data <dir>] [--connectors <Name>,<Name>]',
-    '       plan.mjs --rewind <inventory.json> <picks.json> <answers.json> [<pick>] [--data <dir>] [--connectors <Name>,<Name>]',
-    '       plan.mjs --skip <inventory.json> <picks.json> <answers.json> <pick> [--data <dir>]',
-].join('\n');
-
 export function runPlanCommand(argv: string[]): number
 {
-    blockingStdio();
     const args = parseArgs(argv);
     if (args.error) { console.error(`plan.mjs: ${args.error}\n${USAGE}`); return EXIT_CODE.refused; }
     if (args.mode === 'record' || args.mode === 'rewind' || args.mode === 'skip') return runRecordMode(args);

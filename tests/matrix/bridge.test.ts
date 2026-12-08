@@ -10,13 +10,11 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as cli from '../../scripts/core/claude-cli.ts';
 import * as fake from '../fake-mcp-http.ts';
 import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
+import { NETWORK, approveProjectServers, skipAll } from './matrix-helpers.ts';
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
-const NETWORK = /could not resolve|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ECONNRESET|fetch failed|network/i;
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-b-')));
 test.after(() => { keepWritten(base, 'bridge'); fs.rmSync(base, { recursive: true, force: true }); });
 
@@ -32,7 +30,7 @@ test('B1 - the bridge starts for real, follows a changed slug after a restart, a
         const h = new Harness({ root: path.join(base, 'b1') });
         // every project server approved, and the project and its child trusted: a parent folder's settings approve
         // nothing in a child (docs/sources.md, '.mcp.json in parent folders')
-        fs.writeFileSync(path.join(h.account, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
+        approveProjectServers(h.account);
         const dir = h.project('p');
         const child = path.join(dir, 'app');
         fs.mkdirSync(child);

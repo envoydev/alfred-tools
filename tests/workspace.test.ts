@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as ws from '../scripts/roots/workspace.ts';
+import { put } from './helpers.ts';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-ws-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 let n = 0;
 const world = () => { const d = path.join(tmp, `w${++n}`); fs.mkdirSync(d); return d; };
-const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const rec = (folder: string, doc: unknown) => put(path.join(folder, '.alfred', 'workspace.json'), typeof doc === 'string' ? doc : JSON.stringify(doc));
 const line = (folder: string, text: string) => put(path.join(folder, '.alfred', 'workspace'), text);
 const dir = (p: string) => { fs.mkdirSync(p, { recursive: true }); return p; };
@@ -116,6 +116,21 @@ test('workspace: an absolute ALFRED_CODE_DATA_PATH reads as no workspace, with i
     assert.deepStrictEqual(ws.workspaceOf(world(), { ALFRED_CODE_DATA_PATH: path.join(tmp, 'elsewhere') }).notes, []);
     // a relative one is alfred-code's .alfred still
     assert.strictEqual(ws.workspaceOf(root, { ALFRED_CODE_DATA_PATH: 'data' }).root, root);
+});
+
+test('workspace: an ALFRED_CODE_DATA_PATH that starts with a backslash is absolute, as alfred-code reads it', () => {
+    const root = world();
+    rec(root, { role: 'root' });
+    const note = 'alfred-code\'s data is moved by ALFRED_CODE_DATA_PATH - its workspace record is not read';
+    assert.deepStrictEqual(ws.workspaceOf(root, { ALFRED_CODE_DATA_PATH: '\\\\host\\share\\scratch' }), { root: null, members: [], ancestors: [], notes: [note] });
+    assert.deepStrictEqual(ws.workspaceOf(root, { ALFRED_CODE_DATA_PATH: 'C:\\scratch' }).notes, [note]);
+});
+
+test('workspace: a record that cannot be read is named as unreadable, never as not JSON', () => {
+    const root = world();
+    const file = path.join(root, '.alfred', 'workspace.json');
+    fs.mkdirSync(file, { recursive: true });
+    assert.deepStrictEqual(ws.workspaceOf(root, {}), { root: null, members: [], ancestors: [], notes: [`${file} cannot be read (EISDIR) - read as no workspace`] });
 });
 
 test('workspace: nothing under .alfred is written', () => {

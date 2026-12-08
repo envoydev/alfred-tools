@@ -15,7 +15,7 @@ import { FIX_ID } from './constants.ts';
 import type { InvRegistration } from '../inventory/types.ts';
 import type { Finding, FixCtx } from './types.ts';
 
-const lacking = (file: string, where = ''): string => `${where}${file} has no ${START_TIMEOUT.name} - Claude Code gives a server 30 s to start, and npx asks the npm registry first, so a slow first network of the day fails it until /mcp Reconnect`;
+const lacking = (file: string): string => `${file} has no ${START_TIMEOUT.name} - Claude Code gives a server 30 s to start, and npx asks the npm registry first, so a slow first network of the day fails it until /mcp Reconnect`;
 
 export function startTimeoutDetect(context: FixCtx): Finding[]
 {

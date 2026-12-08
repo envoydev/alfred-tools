@@ -61,7 +61,7 @@ export interface PluginServer
     choice: string | null; // stored - do not rename
 }
 
-export interface Marketplace
+interface Marketplace
 {
     name: string; // stored - do not rename
     source: string; // stored - do not rename
@@ -77,12 +77,12 @@ export interface Unreadable
     error: string | null; // stored - do not rename
 }
 
-export interface SourceState
+interface SourceState
 {
     file: string; // stored - do not rename
     state: FileState; // stored - do not rename
 }
-export interface Sources
+interface Sources
 {
     project?: SourceState; // stored - do not rename
     account?: SourceState; // stored - do not rename
@@ -103,7 +103,7 @@ export interface InvList
     old?: string; // stored - do not rename
 }
 
-export interface InvRoots
+interface InvRoots
 {
     map: MapRead; // stored - do not rename
     project?: InUse | null; // stored - do not rename
@@ -157,7 +157,7 @@ export interface WindowsMcp
 
 // ---- servers already set up (existing.ts) ---------------------------------------------------------------------------
 
-export type ItemKind = 'mcp' | 'plugin' | 'connector';
+type ItemKind = 'mcp' | 'plugin' | 'connector';
 // A server already set up that configure or install asks about: a registration, a plugin's server or a connector.
 export interface ExistingItem
 {
@@ -188,6 +188,9 @@ export interface LspServer
     server: string;
     command: string;
 }
+
+// What a plugin manifest's mcpServers or lspServers declares: an inline map, or a file inside the plugin.
+export type DeclaredPart = { inline: Record<string, unknown> } | { file: string };
 
 // The catalog fingerprint a launch matches, with its row and route.
 export interface CatalogMatch
@@ -255,5 +258,3 @@ export interface BuildOptions
     run?: (args: string[], options?: CliOptions) => CliResult;
     data?: string | null;
 }
-
-// A servers file or a plugin manifest as parsed: the mcpServers map, or the map itself at the top.

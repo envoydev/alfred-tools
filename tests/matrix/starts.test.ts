@@ -13,9 +13,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import * as cli from '../../scripts/core/claude-cli.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import { plan } from '../../scripts/plan/plan.ts';
 import * as roots from '../../scripts/roots/roots.ts';
@@ -29,13 +28,11 @@ import { Harness } from '../harness.ts';
 import { TOKEN_VARS as TOKENS } from '../helpers.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import * as serenaConfig from '../../scripts/apply/serena-config.ts';
+import { NETWORK, START_MS, expand, skipAll, stop, which } from './matrix-helpers.ts';
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-start-'));
 const h = new Harness({ root });
 const catalog = catalogLib.load();
-const NETWORK = /could not resolve|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ECONNRESET|fetch failed|network/i;
-const START_MS = 600000;
 // Claude Code's own limit for a server's first answer (`claude mcp get` reports 'timed out after 30000ms' past it)
 const CLAUDE_MS = 30000;
 // -> the start limit a session in `account` gets: its settings' env MCP_TIMEOUT, else Claude Code's 30 s
@@ -47,17 +44,7 @@ function startLimitMs(account: string): number
 const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'alfred-tools-matrix', version: '0' } } };
 
 const children: ChildProcess[] = [];
-const stop = (child: ChildProcess) =>
-{
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
-    else try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
-};
 test.after(() => { children.forEach(stop); keepWritten(root, 'starts'); fs.rmSync(root, { recursive: true, force: true }); });
-
-const which = (bin: string) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], { encoding: 'utf8' }).status === 0;
-// ${VAR} and ${VAR:-default}, as Claude Code expands them in an MCP entry
-const expand = (s: string, env: Record<string, string | undefined>) => s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_: string, k: string, d: string | undefined) => (env[k] !== undefined ? env[k]! : d !== undefined ? d : ''));
 
 // -> { ok, info?, why?, ms }: the server's own answer to initialize, or what it printed before it gave up
 // what a server answered to initialize, and how long it took
@@ -226,6 +213,16 @@ test('starts: serena-project-folder - serena keeps a project\'s data in its home
     h.claude(p, ['mcp', 'remove', name, '-s', 'project']);
 });
 
+// A fetch that threw: the reason to skip when the network is down, or null for any other failure - a malformed URL, a
+// TLS error - which fails the case. fetch puts the network's own error in `cause`.
+const offline = (caught: unknown): string | null =>
+{
+    const cause = caught instanceof Error && caught.cause instanceof Error ? caught.cause : caught;
+    if (cause instanceof Error && cause.name === 'TimeoutError') return cause.message;
+    const why = cause instanceof Error ? cause.message : String(cause);
+    return NETWORK.test(why) ? why : null;
+};
+
 // The remote routes: the endpoint as the plan builds it, sent initialize with no credentials.
 for (const id of catalog.tools.filter((r) => r.kind === 'mcp' && r.routes.remote).map((r) => r.id))
 {
@@ -239,11 +236,19 @@ for (const id of catalog.tools.filter((r) => r.kind === 'mcp' && r.routes.remote
         {
             res = await fetch(add.entry.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(INIT), signal: AbortSignal.timeout(30000) });
         }
-        catch (caught) { const e = caught as Error; return t.skip(`NOT RUN: no network (${e.message})`); }
+        catch (caught) { const why = offline(caught); if (why === null) throw caught; return t.skip(`NOT RUN: no network (${why})`); }
         assert.ok([200, 401, 403].includes(res.status), `${add.entry.url} answered HTTP ${res.status}`);
         t.diagnostic(`${id}: ${add.entry.url} -> HTTP ${res.status}${res.status === 200 ? '' : ' (sign-in required, as the route expects)'}`);
     });
 }
+
+test('a fetch error that is not the network fails a remote case: a malformed URL is no skip', async () =>
+{
+    const caught = await fetch('http://[not-a-host', { method: 'POST' }).then(() => null, (error: unknown) => error);
+    assert.ok(caught, 'the malformed URL was fetched');
+    assert.strictEqual(offline(caught), null);
+    assert.match(offline(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND mcp.example.com') })) ?? '', /ENOTFOUND/);
+});
 
 test('the real account is untouched by the start checks', { skip: skipAll }, () =>
 {

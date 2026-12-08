@@ -12,7 +12,7 @@ import type { Finding, FixCtx } from './types.ts';
 export function macosConfigDetect(context: FixCtx): Finding[]
 {
     const machine = { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog };
-    const resolved = roots.resolveRoots(context.inventory, null, machine).roots;
+    const resolved = common.rootsOf(context);
     const rootsView = { ...machine, knownRoots: roots.knownRoots(context.inventory, resolved, machine) };
     return common.registrationsOf(context, FIX_ID.macosConfig).flatMap((registration) =>
     {

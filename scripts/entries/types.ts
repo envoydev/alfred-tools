@@ -17,7 +17,8 @@ export interface Roots
     projectNamed?: boolean | undefined;
 }
 
-// The machine a registration is built for. Nothing in entries/ reads a machine itself.
+// The machine a registration is built for. entries/ reads no machine itself, save locations.ts's existence probes, which
+// read the disk when `exists` or `isDir` is not given.
 export interface Machine
 {
     platform: string;

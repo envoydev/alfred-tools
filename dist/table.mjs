@@ -484,7 +484,12 @@ var isFixesFile = (value) => isRecord(value) && isRowList(value["fixes"]);
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path2.join(pluginRoot(), "catalog");
 function readChecked(file, isDoc) {
-  const value = JSON.parse(fs2.readFileSync(file, "utf8"));
+  let value;
+  try {
+    value = JSON.parse(fs2.readFileSync(file, "utf8"));
+  } catch (caught) {
+    throw new Error(`catalog: ${file} cannot be read (${errorMessage(caught)}) - reinstall the plugin`, { cause: caught });
+  }
   if (!isDoc(value)) throw new Error(`catalog: ${file} is not in the shape alfred-tools ships - reinstall the plugin`);
   return value;
 }
@@ -585,6 +590,9 @@ function readRegistration(name, scope, project, env) {
   return (scope === "user" ? account.user : account.local)[name];
 }
 
+// scripts/entries/platform.ts
+var slashes = (pathText) => pathText.replace(/\\/g, "/");
+
 // scripts/keys/keys.ts
 var import_mcp_headers = __toESM(require_mcp_headers(), 1);
 import path5 from "node:path";
@@ -598,10 +606,10 @@ var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
 var RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 
 // scripts/entries/launcher.ts
-var isNode = (command) => path4.basename(command.replace(/\\/g, "/")).replace(/\.exe$/i, "").toLowerCase() === "node";
-var isBridgePath = (argument) => argument.replace(/\\/g, "/").split("/").pop() === FILES.bridge;
+var isNodeCommand = (command) => path4.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
+var isBridgePath = (argument) => slashes(argument).split("/").pop() === FILES.bridge;
 function launcherParts(entry) {
-  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNode(entry.command)) return null;
+  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
   const args = entry.args.map(String);
   const at = args.findIndex(isBridgePath);
   const bridgePath = args[at];

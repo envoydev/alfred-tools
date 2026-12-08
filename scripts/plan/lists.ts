@@ -1,5 +1,5 @@
 // THE LIST STEPS - what a plan writes into each family's <root>/mcps.json (spec D1, 0.5.0). Nothing here changes
-// anything: apply.ts's list-write step does, and only for the registrations the apply wrote and read back.
+// anything: apply's list-write step (apply/file-steps.ts) does, and only for the registrations the apply wrote and read back.
 //
 // One list-write per list file the plan touches: an upsert per mcp-add, mcp-replace and mcp-move (filled at apply from
 // the registration as read), a drop per mcp-remove and per server that leaves a list (a move, a root change), and the
@@ -22,7 +22,7 @@ import type { PathApi } from '../core/types.ts';
 export const REG_OPS = ['mcp-add', 'mcp-replace', 'mcp-move', 'mcp-remove'];
 
 // A list as found: the inventory's read for its file, else the disk's; a family with no list yet reads its 0.4.x record
-// beside it. -> null | { servers, own, state? }
+// beside it; null when there is neither.
 export function foundList(inventory: Inventory, file: string, pathApi: PathApi): FoundList | null
 {
     for (const family of roots.FAMILIES)

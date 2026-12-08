@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
-import { world, readJson, helperCmd, writeJson, files, serenaFolderLine, tempOf } from './helpers.ts';
+import { world, readJson, helperCmd, writeJson, files, serenaFolderLine, tempOf, pointProcessTemp } from './helpers.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { pythonRequest, pathFor } from '../scripts/entries/platform.ts';
@@ -52,7 +52,7 @@ import type { Answers } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 import type { CtxFor } from './fix-helpers.ts';
 import { installPlain } from './update-helpers.ts';
-import { noMachine, reg, ctxFor, detect, seed, ctxOf, put, ptRoot, localEntry, logged, gitInit, shownOf, SERENA_OLD } from './fix-helpers.ts';
+import { noMachine, reg, ctxFor, detect, seed, ctxOf, put, ptRoot, localEntry, logged, gitInit, shownOf, SERENA_OLD, settingsOf } from './fix-helpers.ts';
 
 const catalog = catalogLib.load();
 const row = (id: string) => catalog.byId.get(id)!;
@@ -118,10 +118,14 @@ test('a fresh entry from the catalog is clean on every OS - no detector fires on
                 put(path.join(serenaHome, 'serena-context.yml'), rootsLib.shippedSource('serenaContext'));
                 leaveConfig(serenaHome);
             }
-            const m = inventory.matchEntry(entry, catalog);
-            assert.deepStrictEqual(m, { rowId: r.id, route: 'local' }, `${r.id} on ${platform} is recognised`);
-            const found = detect(ctxFor({ platform, arch, registrations: [reg(r.id, entry, { route: 'local' })] })).found;
-            if (realHome) fsx.rmSync(entry.env!.SERENA_HOME!, { recursive: true, force: true });
+            let found: Finding[];
+            try
+            {
+                const m = inventory.matchEntry(entry, catalog);
+                assert.deepStrictEqual(m, { rowId: r.id, route: 'local' }, `${r.id} on ${platform} is recognised`);
+                found = detect(ctxFor({ platform, arch, registrations: [reg(r.id, entry, { route: 'local' })] })).found;
+            }
+            finally { if (realHome) fsx.rmSync(entry.env!.SERENA_HOME!, { recursive: true, force: true }); }
             // appium's SDK paths are looked up on the machine by this very fix: with none on it, the finding is blocked
             // a Windows-shaped home cannot be made on this host, so there the one config-on-disk finding is the fixture's, not the installer's
             const fixtureOnly = (f: { id: string }) => f.id === 'serena-project-folder' && r.id === 'serena' && platform === 'win32';
@@ -603,7 +607,7 @@ test('lsp-binary: a missing typescript-language-server is found with the recorde
     assert.deepStrictEqual(rest, []);
     assert.deepStrictEqual(f, {
         id: 'lsp-binary', name: TS_LSP, scope: 'project',
-        found: `${TS_LSP}'s typescript LSP server cannot start: typescript-language-server is not on PATH`,
+        found: `${TS_LSP}'s typescript LSP server cannot start: typescript-language-server is not on PATH - the fix runs ${TS_INSTALL}`,
         proposal: { what: 'typescript-language-server', command: TS_INSTALL },
     });
     // through detectAll the row's kind and symptom are added, and the finding is offered
@@ -632,7 +636,7 @@ test('lsp-binary: typescript-language-server whose TypeScript has no tsserver.js
     const [f, ...rest] = lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, ['/usr/local/lib/node_modules/typescript/package.json'], { [bin]: cli }) })) as [Finding];
     assert.deepStrictEqual(rest, []);
     assert.deepStrictEqual([f.id, f.name, f.scope, f.proposal, f.blocked], ['lsp-binary', TS_LSP, 'user', { what: 'typescript-language-server', command: TS6_INSTALL }, undefined]);
-    assert.match(f.found, /typescript-language-server has no tsserver\.js beside it \(TypeScript 7 ships none\)/);
+    assert.match(f.found, /typescript-language-server has no tsserver\.js beside it \(TypeScript 7 ships none\) - the fix runs npm install -g typescript@6$/);
     // a path with no node_modules/typescript-language-server segment and no shim beside it is an install this cannot follow
     assert.deepStrictEqual(lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, [], { [bin]: '/opt/tsls/cli.mjs' }) })), []);
 }));
@@ -660,7 +664,7 @@ test('lsp-binary: csharp-ls missing is installed with dotnet, blocked without do
     const plugins = [lspRow(CS_LSP, installPath)];
     const [f] = lspFound(ctxFor({ plugins, machine: lspMachine({ dotnet: '/usr/local/share/dotnet/dotnet' }) })) as [Finding];
     assert.deepStrictEqual([f.id, f.name, f.proposal, f.blocked], ['lsp-binary', CS_LSP, { what: 'csharp-ls', command: CS_INSTALL }, undefined]);
-    assert.strictEqual(f.found, `${CS_LSP}'s csharp-ls LSP server cannot start: csharp-ls is not on PATH`);
+    assert.strictEqual(f.found, `${CS_LSP}'s csharp-ls LSP server cannot start: csharp-ls is not on PATH - the fix runs ${CS_INSTALL}`);
 
     const [none] = lspFound(ctxFor({ plugins })) as [Finding];
     assert.strictEqual(none.blocked, `needs the .NET SDK (dotnet) first, then ${CS_INSTALL}`);
@@ -713,7 +717,9 @@ test('lsp-binary: lspServers as a ./ path, an array of paths and the default .ls
     assert.deepStrictEqual(found(lspPlugin(dir, 'many', { lspServers: ['./a.json', './sub/b.json'] }, { 'a.json': { alpha: { command: 'alpha-ls' } }, 'sub/b.json': { beta: { command: 'beta-ls' } } })), ['alpha-ls', 'beta-ls']);
     assert.deepStrictEqual(found(lspPlugin(dir, 'default', { name: 'x' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } } })), ['alpha-ls'], 'no lspServers field: the default file');
     assert.deepStrictEqual(found(lspPlugin(dir, 'nomanifest', null, { '.lsp.json': { alpha: { command: 'alpha-ls' } } })), ['alpha-ls'], 'no manifest at all');
-    assert.deepStrictEqual(found(lspPlugin(dir, 'declared', { lspServers: './other.json' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } }, 'other.json': { beta: { command: 'beta-ls' } } })), ['beta-ls'], 'a declared field replaces the default file');
+    assert.deepStrictEqual(found(lspPlugin(dir, 'declared', { lspServers: './other.json' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } }, 'other.json': { beta: { command: 'beta-ls' } } })), ['alpha-ls', 'beta-ls'], '.lsp.json first, then each declared config (plugins-reference, lspServers)');
+    assert.deepStrictEqual(found(lspPlugin(dir, 'inline-in-array', { lspServers: [{ gamma: { command: 'gamma-ls' } }, './a.json'] }, { 'a.json': { alpha: { command: 'alpha-ls' } } })), ['gamma-ls', 'alpha-ls'], 'an inline map inside an array is read');
+    assert.deepStrictEqual(found(lspPlugin(dir, 'later', { lspServers: './other.json' }, { '.lsp.json': { alpha: { command: 'alpha-ls' } }, 'other.json': { alpha: { command: 'alpha2-ls' } } })), ['alpha2-ls'], 'a server declared later replaces an earlier one of its name');
     fs.writeFileSync(path.join(dir, 'outside.json'), JSON.stringify({ evil: { command: 'evil-ls' } }));
     assert.deepStrictEqual(found(lspPlugin(dir, 'escape', { lspServers: ['../outside.json', '/etc/x.json'] })), [], 'a path that leaves the plugin is skipped');
 }));
@@ -804,6 +810,38 @@ test('apply: lsp-binary installs through the machine, reads back from the plugin
         assert.strictEqual(bad.failed, `${TS_INSTALL} failed - npm error EACCES`);
     }
     finally { w.clean(); }
+});
+
+test('apply all: a plugin retired-plugin uninstalls gets no lsp-binary install in the same run', () =>
+{
+    const w = world();
+    try
+    {
+        plugWorld(w, [[TS_LSP, 'user']]);
+        lspPlugin(path.join(w.dir, 'cache'), TS_LSP, { lspServers: tsServers });
+        const ran: string[] = [];
+        const machine = lspMachine({}, [], {}, { run: (cmd, args) => { ran.push(`${cmd} ${args.join(' ')}`); return { status: 0, stdout: '', stderr: '' }; } });
+        assert.deepStrictEqual(detectAll(ctxOf(w, { machine })).found.filter((f) => f.id === 'retired-plugin' || f.id === 'lsp-binary').map((f) => [f.id, f.name, f.scope]), [['retired-plugin', TS_LSP, 'user'], ['lsp-binary', TS_LSP, 'user']]);
+        const { log, text } = logged();
+        const res = applyFixes(ctxOf(w, { machine }), ['all'], { log });
+        assert.strictEqual(res.failed, null, text());
+        assert.deepStrictEqual(ran, [], 'no global install for a plugin this run uninstalls');
+        assert.match(text(), new RegExp(`skipped lsp-binary on ${TS_LSP}: retired-plugin uninstalls ${TS_LSP} in this run`));
+        assert.match(text(), new RegExp(`fixed +retired-plugin on ${TS_LSP}`));
+        assert.ok(!text().includes('/reload-plugins'), 'no reload line for a plugin that is gone');
+    }
+    finally { w.clean(); }
+});
+
+test('retiredLspFindings: an lsp-binary finding goes only when its plugin is uninstalled at every scope it is enabled at here', () =>
+{
+    const lsp: Finding = { id: 'lsp-binary', name: TS_LSP, scope: 'user', found: '' };
+    const retire = (scope: string): Finding => ({ id: 'retired-plugin', name: TS_LSP, scope, found: '' });
+    const at = (...scopes: string[]) => scopes.map((scope) => ({ id: TS_LSP, scope, enabledHere: true }));
+    assert.deepStrictEqual(C.retiredLspFindings([retire('user'), lsp], at('user')), [lsp]);
+    assert.deepStrictEqual(C.retiredLspFindings([retire('user'), lsp], at('user', 'project')), [], 'still enabled at project scope');
+    assert.deepStrictEqual(C.retiredLspFindings([retire('user'), retire('project'), lsp], at('user', 'project')), [lsp]);
+    assert.deepStrictEqual(C.retiredLspFindings([lsp], at('user')), [], 'no retired-plugin picked');
 });
 
 // ---- windows-mcp-one-per-desktop ------------------------------------------------------------------------------------
@@ -1197,15 +1235,29 @@ test('CLI: --detect and --questions print; --apply applies; bad arguments exit 2
     finally { w.clean(); }
 });
 
+test('CLI: with no claude CLI on PATH fix says to install Claude Code and exits 3', () =>
+{
+    const w = world();
+    try
+    {
+        const empty = path.join(w.dir, 'no-claude');
+        fs.mkdirSync(empty);
+        let text = '';
+        assert.strictEqual(runFixCommand(['--detect', '--project', w.project], { env: { ...w.env, PATH: empty }, out: (s: string) => { text += `${s}\n`; }, machine: noMachine() }), 3);
+        assert.strictEqual(text, 'alfred-tools: the claude CLI is not on PATH - install Claude Code, then run this again.\n');
+    }
+    finally { w.clean(); }
+});
+
 test('fix makes its temp folder as tmpdir.ts does: in the real temp folder, after sweeping this plugin\'s folders older than 24 hours', () =>
 {
     const w = world();
     // applyFixes runs in this process: its os.tmpdir() is pointed at the world's own temp folder for the test
-    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+    let restoreTemp = (): void => {};
     try
     {
         const t = tempOf(w);
-        Object.assign(process.env, { TMPDIR: t.root, TEMP: t.root, TMP: t.root });
+        restoreTemp = pointProcessTemp(t.root);
         const old = t.made();
         const day = new Date(Date.now() - 25 * 3600 * 1000);
         fs.utimesSync(old, day, day);
@@ -1217,7 +1269,7 @@ test('fix makes its temp folder as tmpdir.ts does: in the real temp folder, afte
     }
     finally
     {
-        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        restoreTemp();
         w.clean();
     }
 });
@@ -2030,7 +2082,6 @@ test("install's first touch retires the old record, and a configure 'manage' ans
 });
 
 // ---- 0.5.0: read-guard (rulings 12, 13) --------------------------------------------------------------------------------
-const settingsOf = (w: World) => path.join(w.env.CLAUDE_CONFIG_DIR || path.join(w.home, '.claude'), 'settings.json');
 
 test('read-guard finds a root with .mcps-secrets and no rule, applies deny-read, then finds nothing', () =>
 {

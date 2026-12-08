@@ -8,26 +8,24 @@ import { tmpdir } from 'node:os';
 import { load } from '../scripts/catalog/catalog.ts';
 import { world, readJson } from './helpers.ts';
 import { runSteps } from './apply-helpers.ts';
-import { ctxFor, ctxOf, logged, put, reg, seed } from './fix-helpers.ts';
+import { ctxFor, ctxOf, logged, put, reg, seed, settingsOf } from './fix-helpers.ts';
 import { fingerprintOf } from '../scripts/inventory/existing.ts';
 import { MAC, POSIX_FIXTURE, inv, opts, pickOne } from './plan-helpers.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { settingsEnv } from '../scripts/apply/file-steps.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
-import { configDirsUnderHome, startTimeoutOf } from '../scripts/plan/repair-tail.ts';
+import { configDirsUnderHome, denyReadSteps, readGuardOf, startTimeoutOf } from '../scripts/plan/repair-tail.ts';
 import { START_TIMEOUT } from '../scripts/plan/start-timeout-constants.ts';
-import { run, fakeRegistry, ago } from './update-helpers.ts';
+import { run, fakeRegistry, ago, recordInstallIn } from './update-helpers.ts';
 import type { SettingsEnvStep } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
 const SETTING = { MCP_TIMEOUT: '90000' };
 const NPX_CHROME = { command: 'npx', args: ['-y', '@playwright/mcp@0.0.85', '--browser', 'chrome', '--no-webmcp'], env: {} };
 const HOSTED = { type: 'http', url: 'https://mcp.context7.com/mcp' };
-const settingsOf = (w: World) => path.join(w.env.CLAUDE_CONFIG_DIR || path.join(w.home, '.claude'), 'settings.json');
 const found = (w: World) => detectAll(ctxOf(w)).found.filter((f) => f.id === 'start-timeout');
 const runFix = (w: World) => { const l = logged(); const res = applyFixes(ctxOf(w), ['start-timeout'], { tmp: path.join(w.dir, 'tmp'), log: l.log }); return { res, l }; };
-const installedIn = (dir: string) => put(path.join(dir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'alfred-tools@envoydev': [{ scope: 'user', version: '0.7.0' }] } }));
 
 test('the value and the variable name are named once', () =>
 {
@@ -150,6 +148,24 @@ test('a settings file that cannot be read is no file to write: startTimeoutOf ca
         assert.deepStrictEqual(startTimeoutOf({ platform: process.platform, home: w.home, env: {} }), { file: plain, bad: true });
     }
     finally { try { fs.chmodSync(path.join(w.home, '.claude', 'settings.json'), 0o600); } catch { /* gone */ } w.clean(); }
+});
+
+test('a settings file that cannot be read is no file to write: readGuardOf calls it bad, and the plan names it in a note with no deny-read', () =>
+{
+    const w = world();
+    try
+    {
+        // a folder where the file should be: no platform reads it (EISDIR), and no chmod is needed
+        const file = path.join(w.home, '.claude', 'settings.json');
+        fs.mkdirSync(file, { recursive: true });
+        const context = { platform: process.platform, home: w.home, env: {} };
+        const rule = 'Read(//**/.mcps-secrets)';
+        assert.deepStrictEqual(readGuardOf(context, [rule]), { file, bad: true });
+        const out: { notes: string[] } = { notes: [] };
+        assert.deepStrictEqual(denyReadSteps([{ op: 'ensure-key-name', file: path.join(w.home, '.alfred-tools', '.mcps-secrets'), names: ['GITHUB_PERSONAL_ACCESS_TOKEN'], why: '' }], context, out), []);
+        assert.deepStrictEqual(out.notes, [`${file} is not a settings object alfred-tools can read - add ${rule} to permissions.deny yourself`]);
+    }
+    finally { w.clean(); }
 });
 
 // ---- the profiles under the home --------------------------------------------------------------------------------------
@@ -436,8 +452,8 @@ test('start-timeout gives another config dir with the plugin its own finding, an
         const personal = path.join(w.home, '.claude-personal');
         const stranger = path.join(w.home, '.claude-stranger');
         w.env.CLAUDE_CONFIG_DIR = mine;
-        installedIn(mine);
-        installedIn(personal);
+        recordInstallIn(mine, '0.7.0');
+        recordInstallIn(personal, '0.7.0');
         put(path.join(personal, 'settings.json'), JSON.stringify({ theme: 'dark' }));
         put(path.join(stranger, 'settings.json'), '{}');
         seed(w, 'playwright-chrome', 'user', NPX_CHROME);

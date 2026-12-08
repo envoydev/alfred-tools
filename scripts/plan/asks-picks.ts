@@ -73,7 +73,6 @@ const offeredForInstall = (row: CatalogRow, inventory: Inventory) =>
 };
 
 // Who else provides a row here (spec F4): a claude.ai connector this session has loaded, or an enabled plugin's server.
-// -> [{ owner, tag }]
 export function alsoProvided(inventory: Inventory, rowId: string, connectors: string[] | null | undefined): { owner: string; tag: string }[]
 {
     const out: { owner: string; tag: string }[] = [];
@@ -133,7 +132,4 @@ export function rootInUse(inventory: Inventory, family: Family, context: Partial
     if (inventory.roots && Object.hasOwn(inventory.roots, family)) return inventory.roots[family] || null;
     return roots.inUse(inventory, family, { project: inventory.project, platform: inventory.os, home: context.home || homeDir(process.env), exists: context.exists, catalog: context.catalog });
 }
-
-export const ROOT_LABEL: Record<Family, string> = { project: 'Project root folder', global: 'Global root folder' };
-export const ROOT_MOVES: Record<Family, string> = { project: "this project's keys, key helper and tool data", global: 'the keys, key helper and tool data for every project' };
 

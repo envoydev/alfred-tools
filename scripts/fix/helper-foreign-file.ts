@@ -3,11 +3,11 @@
 // apply would remove it (keepReason, the apply's own checks: git and every text that could start it), so a file the step
 // would keep is never offered. The one step is retire-helper. A file's name is read, never its content.
 import fs from 'node:fs';
-import * as roots from '../roots/roots.ts';
 import { pathFor } from '../entries/platform.ts';
 import { FOREIGN_HELPER_FILE } from '../entries/constants.ts';
 import { keepReason } from '../apply/retire-helper.ts';
-import { fieldOf } from './common.ts';
+import { fieldOf, rootsOf } from './common.ts';
+import { FIX_ID } from './constants.ts';
 import type { RetireHelperStep } from '../plan/types.ts';
 import type { Finding, FixCtx } from './types.ts';
 
@@ -21,7 +21,7 @@ function helperFilesIn(folder: string): string[]
 export function helperForeignFileDetect(context: FixCtx): Finding[]
 {
     const pathApi = pathFor(context.platform);
-    const resolved = roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
+    const resolved = rootsOf(context);
     const seen = new Set<string>();
     const out: Finding[] = [];
     for (const root of [resolved.project, resolved.global])
@@ -32,7 +32,7 @@ export function helperForeignFileDetect(context: FixCtx): Finding[]
             const file = pathApi.join(root, name);
             if (seen.has(file) || keepReason(file, { project: context.inventory.project, env: context.env, platform: context.platform })) continue;
             seen.add(file);
-            out.push({ id: 'helper-foreign-file', name: file, scope: null, file, found: `${file} is a hand-built key helper that no registration names any more` });
+            out.push({ id: FIX_ID.helperForeignFile, name: file, scope: null, file, found: `${file} is a hand-built key helper that no registration names any more` });
         }
     }
     return out;

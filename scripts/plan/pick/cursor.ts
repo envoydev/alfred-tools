@@ -2,8 +2,8 @@
 // family's root, for Claude Code only the http form; a keyed one keeps its helper for Claude Code and gets the bridge
 // for Cursor (the list's cursorEntry), unless it sends a header of its own the bridge has no place for. A stdio route
 // holding its key in the registration (D6) reaches Cursor at global scope only.
-import fs from 'node:fs';
 import { pathFor } from '../../entries/platform.ts';
+import { existsOf } from '../../core/machine.ts';
 import { subst } from '../../entries/entry.ts';
 import { launcherParts } from '../../entries/launcher.ts';
 import { signInParts, signInFormOf } from '../../entries/sign-in.ts';
@@ -30,7 +30,7 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
         const pathApi = pathFor(context.platform);
         const was = signInParts(entry);
         const httpUrl = row.params && params.host ? subst(route.url, params) : (was ? was.url : entry.url);
-        const exists = context.exists || ((filePath) => fs.existsSync(filePath));
+        const exists = existsOf(context);
         if (clients.includes('cursor') && root && (exists(root) || pathApi.basename(root) === ALFRED_DATA) && roots.gitIgnores(pathApi.join(root, roots.FILES.signIns, roots.SIGN_IN_PROBE)) === false)
         {
             out.notes.push(`${root}: git would commit ${roots.FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);

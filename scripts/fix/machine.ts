@@ -15,7 +15,7 @@ import * as declines from '../core/declines.ts';
 import { errorMessage } from '../core/guards.ts';
 import { ALFRED_DATA } from '../core/constants.ts';
 import { GITIGNORE_ALL } from '../apply/constants.ts';
-import { CSHARP_SERVER, TYPESCRIPT_SERVER } from './constants.ts';
+import { CSHARP_SERVER, FIX_ID, NODE_MODULES_OF_SERVER, TYPESCRIPT_SERVER } from './constants.ts';
 import * as cli from '../core/claude-cli.ts';
 import * as inventory from '../inventory/inventory.ts';
 import { pluginLspServers } from '../inventory/existing.ts';
@@ -85,7 +85,6 @@ export function retiredPluginFix(finding: Finding, context: FixCtx): MachineFixR
 // only when the TypeScript beside it holds lib/tsserver.js: TypeScript 7 ships none, and the server reads that one.
 
 const isAbsolutePath = (command: string): boolean => path.posix.isAbsolute(command) || path.win32.isAbsolute(command);
-const NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]node_modules)[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
 
 // Whether the TypeScript beside an installed typescript-language-server has a tsserver.js. `true` when it has one or when
 // the install cannot be followed - the realpath holds no node_modules/typescript-language-server segment and no npm shim
@@ -96,17 +95,17 @@ function tsserverPresent(context: FixCtx, binary: string, pathApi: PathApi): boo
     let modules = NODE_MODULES_OF_SERVER.exec(real)?.[1] ?? null;
     if (!modules)
     {
-        const beside = pathApi.join(pathApi.dirname(binary), 'node_modules');
+        const beside = pathApi.join(pathApi.dirname(binary), TYPESCRIPT_SERVER.modules);
         if (context.machine.exists(pathApi.join(beside, TYPESCRIPT_SERVER.module))) modules = beside;
     }
     if (!modules) return true;
-    return [[], [TYPESCRIPT_SERVER.module, 'node_modules']].some((inside) => context.machine.exists(pathApi.join(modules, ...inside, 'typescript', ...TYPESCRIPT_SERVER.tsserver)));
+    return [[], [TYPESCRIPT_SERVER.module, TYPESCRIPT_SERVER.modules]].some((inside) => context.machine.exists(pathApi.join(modules, ...inside, TYPESCRIPT_SERVER.package, ...TYPESCRIPT_SERVER.tsserver)));
 }
 
 export function lspBinaryDetect(context: FixCtx): Finding[]
 {
     const pathApi = pathFor(context.platform);
-    const installs = common.fixRowOf(context, 'lsp-binary').installs || {};
+    const installs = common.fixRowOf(context, FIX_ID.lspBinary).installs || {};
     const seen = new Set<string>();
     const out: Finding[] = [];
     for (const plugin of context.inventory.plugins || [])
@@ -116,13 +115,13 @@ export function lspBinaryDetect(context: FixCtx): Finding[]
         {
             if (seen.has(command)) continue;
             seen.add(command);
-            const base = { id: 'lsp-binary', name: plugin.id, scope: plugin.scope };
+            const base = { id: FIX_ID.lspBinary, name: plugin.id, scope: plugin.scope };
             const cannotStart = `${plugin.id}'s ${server} LSP server cannot start: ${command}`;
             const binary = isAbsolutePath(command) ? (context.machine.exists(command) ? command : null) : context.machine.which(command);
             if (binary)
             {
                 if (command === TYPESCRIPT_SERVER.command && !tsserverPresent(context, binary, pathApi))
-                    out.push({ ...base, found: `${cannotStart} has no tsserver.js beside it (TypeScript 7 ships none)`, proposal: { what: command, command: TYPESCRIPT_SERVER.install } });
+                    out.push({ ...base, found: `${cannotStart} has no tsserver.js beside it (TypeScript 7 ships none) - the fix runs ${TYPESCRIPT_SERVER.install}`, proposal: { what: command, command: TYPESCRIPT_SERVER.install } });
                 continue;
             }
             const found = `${cannotStart} is not ${isAbsolutePath(command) ? 'there' : 'on PATH'}`;
@@ -141,7 +140,7 @@ export function lspBinaryDetect(context: FixCtx): Finding[]
                     continue;
                 }
             }
-            out.push(install ? { ...base, found, proposal: { what: command, command: install } } : { ...base, found, proposal: { what: command }, blocked: `install ${command} and put it on PATH, or uninstall ${plugin.id}` });
+            out.push(install ? { ...base, found: `${found} - the fix runs ${install}`, proposal: { what: command, command: install } } : { ...base, found, proposal: { what: command }, blocked: `install ${command} and put it on PATH, or uninstall ${plugin.id}` });
         }
     }
     return out;
@@ -332,7 +331,7 @@ export function npxCacheEntryDetect(context: FixCtx): Finding[]
     return out;
 }
 
-// Remove that folder, never another: it must be a 16-hex folder directly under an _npx folder. -> { ok, detail, fetch }
+// Remove that folder, never another: it must be a 16-hex folder directly under an _npx folder.
 export function npxCacheEntryFix(finding: Finding, context: FixCtx): MachineFixResult
 {
     const pathApi = pathFor(context.platform);

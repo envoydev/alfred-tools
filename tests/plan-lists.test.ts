@@ -19,7 +19,10 @@ import { signInParts, signInFormOf } from '../scripts/entries/sign-in.ts';
 import { FILES, READ_GUARD } from '../scripts/roots/roots.ts';
 import * as wsLib from '../scripts/roots/workspace.ts';
 import * as kept from '../scripts/core/kept.ts';
-import { world } from './helpers.ts';
+import { world, writeJson } from './helpers.ts';
+import { gitInit } from './fix-helpers.ts';
+import { GFILE as GLOBAL_LIST, PFILE as PROJECT_LIST, POSIX_FIXTURE, reg } from './plan-helpers.ts';
+import { inv as inventoryOf, MAC } from './record-helpers.ts';
 import * as inventoryLib from '../scripts/inventory/inventory.ts';
 import { apply } from '../scripts/apply/run.ts';
 import * as cli from '../scripts/core/claude-cli.ts';
@@ -31,9 +34,6 @@ import type { McpsList } from '../scripts/mcps-list/types.ts';
 import type { ApplyCtx, ApplyReport } from '../scripts/apply/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 
-const POSIX_FIXTURE = process.platform === 'win32' && 'NOT RUN: a darwin fixture meets node\'s win32 path module on this host (the matrix covers Windows)';
-const PROJECT_LIST = '/work/shop/.alfred-tools/mcps.json';
-const GLOBAL_LIST = '/Users/me/.alfred-tools/mcps.json';
 const C7 = { type: 'http', url: 'https://mcp.context7.com/mcp' };
 const listed = (name: string, scope: string, extra: Partial<ListServer> = {}): ListServer => ({ name, scope, row: 'context7', route: 'remote', clients: ['claude'], entry: C7, key: null, ...extra });
 const inv = (lists: NonNullable<Inventory['lists']> = { project: null, global: null }) => ({ project: '/work/shop', os: 'darwin', registrations: [], roots: { map: null }, lists }) as unknown as Inventory;
@@ -219,7 +219,6 @@ test('under a refusal a new entry is recorded without cursor and an entry alread
 });
 
 const GIT = spawnSync('git', ['--version']).status === 0;
-const gitInit = (dir: string) => assert.strictEqual(spawnSync('git', ['init', '-q', dir]).status, 0);
 const GIT_NOTE = '.cursor/mcp.json now holds this machine\'s local servers; add it to .gitignore to keep them private';
 
 test('a local entry in an unignored .cursor/mcp.json gets the git note', { skip: !GIT && 'NOT RUN: git is not on PATH' }, () => {
@@ -302,11 +301,10 @@ test('a member file holding the name asks for that file, keyed <name>@<file>', (
 
 // ---- hosted routes in both apps (spec D5, ruling 12, ruling 13) -----------------------------------------------------
 const MR = catalogAll.byId.get('sentry')!.routes.bridge!.package!;
-const hinv = (extra: Record<string, unknown> = {}) => ({ version: 1, os: 'darwin', arch: 'arm64', project: '/work/shop', cli: { ok: true }, unreadable: [], registrations: [], plugins: [], pluginServers: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, roots: { map: null }, lists: { project: null, global: null }, ...extra }) as unknown as Inventory;
+const hinv = (extra: Record<string, unknown> = {}) => inventoryOf(MAC, { roots: { map: null }, ...extra });
 const HOPTS = { env: {}, home: '/Users/me' };
 const GROOT = '/Users/me/.alfred-tools';
-const GLIST = `${GROOT}/mcps.json`;
-const hreg = (name: string, rowId: string, entry: ServerEntry, scope = 'user', route = 'remote'): InvRegistration => ({ name, scope, entry, rowId, route, own: false, alfredRetired: false, choice: null });
+const hreg = (name: string, rowId: string, entry: ServerEntry, scope = 'user', route = 'remote'): InvRegistration => reg(name, scope, entry, rowId, route, { choice: null });
 const hlisted = (name: string, row: string, entry: ServerEntry, clients: string[], scope = 'user', extra: Partial<ListServer> = {}): ListServer => ({ name, scope, row, route: 'remote', clients, entry, key: null, ...extra });
 const ops = (p: Plan) => p.steps.map((s) => s.op);
 const upsertsOf = (p: Plan) => p.steps.filter((s): s is ListWriteStep => s.op === 'list-write').flatMap((s) => s.upserts);
@@ -358,7 +356,7 @@ test('a keyed hosted entry for both apps is two forms: Claude keeps the helper, 
 });
 
 test('adding Cursor to a 0.4.x helper-form context7 writes mcp-bridge.js into the root and makes no Claude call', { skip: POSIX_FIXTURE }, () => {
-    const i = hinv({ registrations: [hreg('context7', 'context7', HELPER_C7)], lists: { project: null, global: { file: GLIST, servers: [hlisted('context7', 'context7', HELPER_C7, ['claude'])], own: [] } } });
+    const i = hinv({ registrations: [hreg('context7', 'context7', HELPER_C7)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('context7', 'context7', HELPER_C7, ['claude'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:context7~user': { row: 'context7', clients: ['claude', 'cursor'] } } }, HOPTS);
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual(ops(p).filter((o) => o.startsWith('mcp-')), []);
@@ -370,7 +368,7 @@ test('adding Cursor to a 0.4.x helper-form context7 writes mcp-bridge.js into th
 
 test('an entry with other headers is Claude Code only, with the reason', { skip: POSIX_FIXTURE }, () => {
     const e = { ...HELPER_C7, headers: { 'X-Team': 'docs' } };
-    const i = hinv({ registrations: [hreg('context7', 'context7', e)], lists: { project: null, global: { file: GLIST, servers: [hlisted('context7', 'context7', e, ['claude'])], own: [] } } });
+    const i = hinv({ registrations: [hreg('context7', 'context7', e)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('context7', 'context7', e, ['claude'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:context7~user': { row: 'context7', clients: ['claude', 'cursor'] } } }, HOPTS);
     assert.ok(p.notes.includes('context7: set up for Claude Code only - its X-Team header has no bridge equivalent'), p.notes.join('\n'));
     assert.ok(!ops(p).includes('cursor-write'), ops(p).join());
@@ -379,7 +377,7 @@ test('an entry with other headers is Claude Code only, with the reason', { skip:
 
 test('adding Cursor to an http atlassian entry plans mcp-replace, list-write and cursor-write, with the sign-in line', { skip: POSIX_FIXTURE }, () => {
     const http = { type: 'http', url: ATL_URL };
-    const i = hinv({ registrations: [hreg('atlassian', 'atlassian', http)], lists: { project: null, global: { file: GLIST, servers: [hlisted('atlassian', 'atlassian', http, ['claude'])], own: [] } } });
+    const i = hinv({ registrations: [hreg('atlassian', 'atlassian', http)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('atlassian', 'atlassian', http, ['claude'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:atlassian~user': { row: 'atlassian', clients: ['claude', 'cursor'] } } }, HOPTS);
     assert.deepStrictEqual(p.errors, []);
     const rep = (p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep);
@@ -390,7 +388,7 @@ test('adding Cursor to an http atlassian entry plans mcp-replace, list-write and
 
 test('taking Cursor off a shared entry plans mcp-replace back to http, with the /mcp line', { skip: POSIX_FIXTURE }, () => {
     const shared = signInFormOf(ATL_URL, GROOT, catalogAll, { platform: 'darwin' });
-    const i = hinv({ registrations: [hreg('atlassian', 'atlassian', shared)], lists: { project: null, global: { file: GLIST, servers: [hlisted('atlassian', 'atlassian', shared, ['claude', 'cursor'])], own: [] } } });
+    const i = hinv({ registrations: [hreg('atlassian', 'atlassian', shared)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('atlassian', 'atlassian', shared, ['claude', 'cursor'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:atlassian~user': { row: 'atlassian', clients: ['claude'] } } }, HOPTS);
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep).entry, { type: 'http', url: ATL_URL });
@@ -449,7 +447,7 @@ test('deny-read\'s file sits under the isolated CLAUDE_CONFIG_DIR, never the rea
 });
 
 // ---- a workspace in Cursor (spec D4a) ----------------------------------------------------------------------------------
-const wsRec = (folder: string, doc: unknown) => { fs.mkdirSync(path.join(folder, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(folder, '.alfred', 'workspace.json'), JSON.stringify(doc)); };
+const wsRec = (folder: string, doc: unknown) => writeJson(path.join(folder, '.alfred', 'workspace.json'), doc);
 const MEMORY_A = { command: 'uvx', args: ['mcp-memory-service', '--a'] };
 // a root (the project, `shop`) listing a, b and c, c ignored; each member's record names the root. `own`: a's own list.
 function wsWorld({ own = [], at = null }: { own?: ListServer[]; at?: string | null } = {})

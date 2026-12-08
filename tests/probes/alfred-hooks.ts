@@ -107,6 +107,8 @@ const VERSIONS = ['2.9.0', '2.11.0', '3.0.0', '3.2.1'];
 const WORKSPACE_FROM = '2.11.0';
 const COMMANDS = ['install', 'configure', 'fix', 'update'];
 const NODE_LINE = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/([a-z-]+\.mjs)"([^`\n]*)/g;
+// a hook matcher of only letters, digits, '_', '-', spaces, ',' and '|' names what it matches exactly (the hooks docs)
+const PLAIN_MATCHER = /^[\w ,|-]+$/;
 
 const newer = (a: string, b: string) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! > y[i]!; return true; };
 
@@ -123,7 +125,7 @@ export function commandLines(name: string)
 
 // ---- the hooks a version registers ------------------------------------------------------------------------------------
 
-export function hooksOf(alfred: string)
+function hooksOf(alfred: string)
 {
     const doc = JSON.parse(fs.readFileSync(path.join(alfred, '.claude-plugin', 'marketplace.json'), 'utf8'));
     const entry = doc.plugins.find((p: { name: string }) => p.name === 'alfred-code');
@@ -135,12 +137,15 @@ export function hooksOf(alfred: string)
 
 const hookName = (h: Hook) => { const m = /([\w.-]+\.js)"?\s*[^/\\]*$/.exec(h.command); return m ? m[1] : h.command.slice(0, 40); };
 
-// The hooks docs' matcher rules: '*', '' or none matches all; else a regex tested on the tool name (tool events), the
-// source (SessionStart) or the command name (UserPromptExpansion). `if: "Tool(pattern)"` narrows a tool event further.
+const matcherFits = (matcher: string, value: string) => (PLAIN_MATCHER.test(matcher) ? matcher.split(/[|,]/).map((name) => name.trim()).includes(value) : new RegExp(matcher).test(value));
+
+// The hooks docs' matcher rules: '*', '' or none matches all; a matcher of plain names is a name, or a list of names
+// split on '|' or ','; any other is a regex, unanchored. It is tested on the tool name (tool events), the source
+// (SessionStart) or the command name (UserPromptExpansion). `if: "Tool(pattern)"` narrows a tool event further.
 export function matches(h: Hook, payload: Payload)
 {
     const on = ({ PreToolUse: payload.tool_name, PostToolUse: payload.tool_name, SessionStart: payload.source, UserPromptExpansion: payload.command_name } as Record<string, string | undefined>)[h.event];
-    if (h.matcher && h.matcher !== '*' && on !== undefined && !new RegExp(h.matcher).test(on)) return false;
+    if (h.matcher && h.matcher !== '*' && on !== undefined && !matcherFits(h.matcher, on)) return false;
     if (h.if)
     {
         const m = /^(\w+)\((.*)\)$/.exec(h.if);
@@ -158,7 +163,7 @@ export function matches(h: Hook, payload: Payload)
 const ACTS = /\bre-ask\b|\bask whether\b|\bbefore acting\b|\bBefore this turn closes\b|\bend the turn with\b/i;
 const contextOf = (detail: string): Verdict => ({ verdict: ACTS.test(detail) ? 'FINDING' : 'CONTEXT', detail });
 
-export function judge(event: string, r: SpawnSyncReturns<string>): Verdict
+function judge(event: string, r: SpawnSyncReturns<string>): Verdict
 {
     const err = (r.stderr || '').trim();
     if (r.error) return { verdict: 'FINDING', detail: `error ${(r.error as NodeJS.ErrnoException).code || r.error.message}` };
@@ -178,7 +183,7 @@ export function judge(event: string, r: SpawnSyncReturns<string>): Verdict
         const ctx = [hso.additionalContext, o.systemMessage].filter(Boolean).join(' | ');
         return ctx ? contextOf(ctx) : { verdict: 'PASS', detail: '' };
     }
-    // plain stdout is added to the context on these three events only
+    // plain stdout is added to the context on these three of the events the replay fires
     if (text && ['SessionStart', 'UserPromptSubmit', 'UserPromptExpansion'].includes(event)) return contextOf(text);
     return { verdict: 'PASS', detail: '' };
 }
@@ -303,6 +308,8 @@ class Session
 }
 
 const json = (out: { stdout: string }) => { try { return JSON.parse(out.stdout); } catch { return null; } };
+// The answer a step cannot go on without: its JSON, or an error naming the command and the first line it printed.
+const jsonOf = (out: { stdout: string; stderr?: string }, what: string): unknown => { const doc = json(out); if (doc === null) throw new Error(`${what} gave no JSON: ${(out.stderr || out.stdout).trim().split('\n')[0]}`); return doc; };
 const fetchFileOf = (out: { stdout: string }) => { const m = /Fetch next[^:]*:\s*(\S+)/.exec(out.stdout || ''); return m ? m[1] : null; };
 
 // ---- the four commands, as their text walks them ------------------------------------------------------------------------
@@ -313,7 +320,7 @@ function common(s: Session)
     const t = (f: string) => `${tmp}/${f}`.replace(/\\/g, '/');
     s.bash('inventory.mjs', '--json', { '<tmp>': tmp });
     s.bash('table.mjs', '<tmp>/inventory.json', { '<tmp>': tmp });
-    const q = json(s.bash('plan.mjs', '--questions', { '<tmp>': tmp })) as PlanQuestions;
+    const q = jsonOf(s.bash('plan.mjs', '--questions', { '<tmp>': tmp }), 'plan.mjs --questions') as PlanQuestions;
     return { tmp, t, q };
 }
 

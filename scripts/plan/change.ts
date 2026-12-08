@@ -1,6 +1,6 @@
 // One configure change: an installed registration by its key, and a root folder's change.
-import fs from 'node:fs';
 import { isInside, pathFor } from '../entries/platform.ts';
+import { existsOf } from '../core/machine.ts';
 import { logicalRoot, formatRoot } from '../entries/locations.ts';
 import { currentOf, helperParts, contextArgAt } from '../entries/entry.ts';
 import { excludeArgAt } from '../entries/exclude.ts';
@@ -57,7 +57,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         const inOld = (filePath: string): boolean => isInside(pathApi, used.path, filePath, { orSame: true });
         // the root's own files move with it (D1): the list, serena's context and mcp-remote's sign-in folder - each that is
         // there, renamed whole, before any registration names the new root
-        const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
+        const exists = existsOf(context);
         const list = inventory.lists && inventory.lists[family];
         const scopes = family === 'global' ? SCOPES.global : SCOPES.project;
         // serena's context moves only for a serena that keeps it in the root (an alfred-code home); one on an editable home gets

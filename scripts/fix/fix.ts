@@ -1,15 +1,15 @@
 // THE FIX ENGINE - known problems and their recorded fixes (catalog/fixes.json, detectors in scripts/fix/).
 //
-//   node fix.ts --detect [--only <fix id | tool | registration name>] [--json] [--project <dir>] [--data <dir>]
-//   node fix.ts --questions [--project <dir>] [--data <dir>]   the asks, as data (the same --only narrows it)
-//   node fix.ts --apply <id,id | all | none> [--only <x>] [--input key=value] [--project <dir>] [--tmp <dir>] [--data <dir>]
+//   node dist/fix.mjs --detect [--only <fix id | tool | registration name>] [--json] [--project <dir>] [--data <dir>]
+//   node dist/fix.mjs --questions [--project <dir>] [--data <dir>]   the asks, as data (the same --only narrows it)
+//   node dist/fix.mjs --apply <id,id | all | none> [--only <x>] [--input key=value] [--project <dir>] [--tmp <dir>] [--data <dir>]
 //   --input retired-declined=<id>~<scope>,...  the plugin uninstall offers turned down (spec D9), kept in --data
 //
 // --data: the plugin's data folder, whose roots map finds the records - a registration left on its own (spec D6) is
 // not checked, and is listed once as such.
 //
 // A detector looks at the inventory and the machine and returns findings; a row that finds nothing is not shown. A
-// registration fix edits the entry AS READ and is written through apply.ts (remove, then add-json, with a rollback), one
+// registration fix edits the entry AS READ and is written through apply/run.ts (remove, then add-json, with a rollback), one
 // replace per registration however many fixes it takes. A machine fix runs its command. Every fix is read back by running
 // its detector again, and the restart line comes last - unless every fix applied was one a session does not need to restart
 // for (a data folder's .gitignore). A finding with `blocked` is shown and never applied; a row with
@@ -26,7 +26,7 @@ import { writeJob, fetchJob, nextLines } from '../apply/fetch.ts';
 import { DETECTORS, FILE_STEPS, MACHINE_FIXES, REGISTRATION_FIXES, gates, helperStaleFix, machineOf, movedRoots, passesGate, repointDataMap, repointEntry, rootMoveFix } from './fix-functions.ts';
 import { RestoreBlocked, driftAnswersOf, waitsForDrift } from './key-to-launcher.ts';
 import { clientDriftDetect } from './lists.ts';
-import { realMachine, clone, fieldOf, isManaged, blockedAtPlan } from './common.ts';
+import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
 import { retiredServerSteps } from './retired-server.ts';
 import { FIX_ID } from './constants.ts';
 import { errorMessage } from '../core/guards.ts';
@@ -68,7 +68,7 @@ const matches = (finding: Finding, only: string | undefined) => !only || [findin
 // scope fills it (spec F3) - the same reconnect line the plan prints.
 function reconnectOf(context: FixCtx, steps: McpReplaceStep[]): Pick<Reconnect, 'name' | 'variable' | 'file' | 'filled' | 'anonymous'>[]
 {
-    const resolvedRoots = roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
+    const resolvedRoots = rootsOf(context);
     return steps.flatMap((step) =>
     {
         const variable = step.entry && helperNameOf(step.entry.headersHelper);
@@ -92,8 +92,8 @@ function trustNotes(context: FixCtx, only: string | undefined): string[]
         .map((registration) => `${registration.name} (${registration.scope}): accept the trust dialog the next time Claude Code starts in ${context.inventory.project} - until then the server connects without its key`);
 }
 
-// -> { found: [finding + { kind, symptom }], held: [{ id, why }], own: [{ name, scope }], notes: [line] } - `own`: the
-// registrations left on their own (spec D6), which no detector reads
+// Every fix row's findings, each with its row's kind and symptom; `held`: the rows the catalog holds back, never detected;
+// `own`: the registrations left on their own (spec D6), which no detector reads
 export function detectAll(context: FixCtx, { only }: { only?: string | undefined } = {}): Detected
 {
     const own = (context.inventory.registrations || []).filter((registration) => registration.choice === 'own' && (!only || [registration.name, registration.rowId].includes(only)));
@@ -259,6 +259,12 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         result.skipped.push(finding);
         log(`skipped ${finding.id} on ${where(finding)}: client-drift is open on it - answer that first (${driftAnswersOf(finding, openDrift)}), then run fix again`);
     }
+    // a plugin this run uninstalls needs no LSP server: its lsp-binary install, a machine-wide one, is not run
+    for (const finding of retiredLspFindings(picked.filter((candidate) => !result.skipped.includes(candidate)), context.inventory.plugins))
+    {
+        result.skipped.push(finding);
+        log(`skipped ${finding.id} on ${where(finding)}: retired-plugin uninstalls ${finding.name} in this run`);
+    }
     let todo = picked.filter((candidate) => !result.skipped.includes(candidate));
 
     // the folder move (spec D3) comes first: each picked root renamed, then everything else found again on the moved
@@ -298,9 +304,8 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         const repointed = repointDataMap(context.data, moves.flatMap(({ moveFrom, moveTo }) => (moveFrom !== undefined && moveTo !== undefined ? [{ from: moveFrom, to: moveTo }] : [])), machineOf(context));
         if (repointed) log(`ok     root-move: ${repointed.detail}`);
         const now = detectAll(context).found;
-        const same = (left: Finding, right: Finding) => left.id === right.id && left.name === right.name && left.scope === right.scope && left.app === right.app;
-        const rest = todo.filter((finding) => finding.id !== 'root-move').map((finding) => now.find((candidate) => same(candidate, finding))).filter((finding): finding is Finding => finding !== undefined && !finding.blocked);
-        todo = [...rest, ...now.filter((finding) => finding.id === 'root-repoint' && !finding.blocked && !rest.some((candidate) => same(candidate, finding)))];
+        const rest = todo.filter((finding) => finding.id !== 'root-move').map((finding) => now.find((candidate) => sameFinding(candidate, finding))).filter((finding): finding is Finding => finding !== undefined && !finding.blocked);
+        todo = [...rest, ...now.filter((finding) => finding.id === 'root-repoint' && !finding.blocked && !rest.some((candidate) => sameFinding(candidate, finding)))];
         for (const finding of allMoves) { result.applied.push(finding); log(`fixed       root-move on ${where(finding)}`); }
     }
 
@@ -333,7 +338,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         catch (caught) { result.failed = `${first.name}: ${errorMessage(caught)}`; log(`FAILED ${result.failed}`); return result; }
         if (deepEqual(entry, registration.entry))
         {
-            for (const finding of list.filter((candidate) => candidate.id === 'serena-context')) { const line = writeMissingContext(finding); if (line) log(line); }
+            for (const finding of list.filter((candidate) => candidate.id === FIX_ID.serenaContext)) { const line = writeMissingContext(finding); if (line) log(line); }
             continue;
         }
         steps.push({ op: 'mcp-replace', name: registration.name, scope: registration.scope, entry, old: registration.entry, row: registration.rowId, route: registration.route, why: `${list.map((finding) => finding.id).join(' + ')}: rewrite '${registration.name}' from the registration as read` });
@@ -359,8 +364,8 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
     const normalize = movedNow.length ? (entry: ServerEntry) => repointEntry(entry, movedNow, machineOf(context)) : undefined;
     const tailNotes: string[] = [];
     // a server helper-foreign brings into a list that does not name it yet is listed for the apps its other servers share
-    const clientsFor = new Map(todo.flatMap(({ id, name, scope, clients }): [string, string[]][] => (id === 'helper-foreign' && clients ? [[`mcp:${name}~${scope}`, clients]] : [])));
-    const bridgeFor = new Set(todo.filter((finding) => finding.id === 'helper-foreign' && finding.cursor).map((finding) => `mcp:${finding.name}~${finding.scope}`));
+    const clientsFor = new Map(todo.flatMap(({ id, name, scope, clients }): [string, string[]][] => (id === FIX_ID.helperForeign && clients ? [[`mcp:${name}~${scope}`, clients]] : [])));
+    const bridgeFor = new Set(todo.filter((finding) => finding.id === FIX_ID.helperForeign && finding.cursor).map((finding) => `mcp:${finding.name}~${finding.scope}`));
     const tail = steps.length || removals.length || refresh.length || repoint.length ? repairTail(context.inventory, { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env, catalog: context.catalog, notes: tailNotes }, [...steps, ...removals], { refresh, repoint, normalize, clientsFor, bridgeFor }) : [];
     if (steps.length || removals.length || tail.length)
     {
@@ -387,7 +392,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
     }
 
     // file fixes (spec D9): detected again on what the registration pass left, their steps in the catalog's row order
-    // as one plan through apply.ts, read back below like the rest
+    // as one plan through apply/run.ts, read back below like the rest
     // a list-entry finding of a registration row (key-to-launcher for a server kept for Cursor alone) is planned the same way
     const plannedAsFile = (finding: Finding): boolean => finding.kind === 'file' || finding.listOnly === true;
     const filePicked = todo.filter(plannedAsFile);
@@ -398,10 +403,10 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         for (const finding of blockedAtPlan(redetected.filter(plannedAsFile), filePicked))
         {
             result.skipped.push(finding);
-            todo = todo.filter((candidate) => !(candidate.id === finding.id && candidate.name === finding.name && candidate.scope === finding.scope && candidate.app === finding.app));
+            todo = todo.filter((candidate) => !sameFinding(candidate, finding));
             log(`skipped ${finding.id} on ${where(finding)}: ${finding.blocked}`);
         }
-        const now = redetected.filter((finding) => plannedAsFile(finding) && !finding.blocked && filePicked.some((pickedFinding) => pickedFinding.id === finding.id && pickedFinding.name === finding.name && pickedFinding.scope === finding.scope && pickedFinding.app === finding.app));
+        const now = redetected.filter((finding) => plannedAsFile(finding) && !finding.blocked && filePicked.some((pickedFinding) => sameFinding(pickedFinding, finding)));
         const planned: PlanStep[] = [];
         const planNotes: string[] = [];
         for (const row of context.catalog.fixes.filter((candidate) => candidate.kind === 'file' || candidate.steps !== undefined))
@@ -419,7 +424,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
                     if (caught instanceof RestoreBlocked)
                     {
                         result.skipped.push(finding);
-                        todo = todo.filter((candidate) => !(candidate.id === finding.id && candidate.name === finding.name && candidate.scope === finding.scope && candidate.app === finding.app));
+                        todo = todo.filter((candidate) => !sameFinding(candidate, finding));
                         log(`skipped ${finding.id} on ${where(finding)}: ${caught.message}`);
                         continue;
                     }
@@ -471,7 +476,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
     const told = new Set<string>();
     for (const finding of todo)
     {
-        const left = after.found.some((candidate) => candidate.id === finding.id && candidate.name === finding.name && candidate.scope === finding.scope && candidate.app === finding.app);
+        const left = after.found.some((candidate) => sameFinding(candidate, finding));
         (left ? result.remaining : result.applied).push(finding);
         log(`${left ? 'STILL FOUND' : 'fixed      '} ${finding.id} on ${where(finding)}`);
         if (!left && finding.afterNote) for (const line of finding.afterNote.split('\n')) if (!told.has(line)) { told.add(line); log(`note: ${line}`); }

@@ -19,7 +19,7 @@ const folderKey = (platform: string, folder: string): string =>
     return platform === 'win32' ? text.toLowerCase() : text;
 };
 
-export const excludePathFor = (excludeFile: ExcludeFile, scope: string, context: Machine): string => pathFor(context.platform).join(rootOf(familyOf(scope), context), excludeFile.file);
+const excludePathFor = (excludeFile: ExcludeFile, scope: string, context: Machine): string => pathFor(context.platform).join(rootOf(familyOf(scope), context), excludeFile.file);
 
 // The one test for 'this --config is the plugin's' (plan, configure, root change, fix macos-config): the index of the value
 // after the flag when it is `<known root>/<excludeFile.file>`, else -1. Only the two-argument form counts: the plugin

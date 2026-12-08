@@ -33,7 +33,7 @@ function keyLine(planKey: KeyLine): string
 // How a hosted keyed server connects once written (spec F3). The line makes no claim about what /mcp's Authenticate does
 // for a server whose helper printed {}: nothing has measured it. An unfilled one names what the key must be - the
 // route's hint (atlassian's email:api_token, gitlab's fine-grained token) - since the recommended path asks nothing
-// that would show it (0.3.0 review, Important 1).
+// that would show it.
 export function reconnectLine({ name, variable, file, filled, anonymous, hint = null }: Pick<Reconnect, 'name' | 'variable' | 'file' | 'filled' | 'anonymous'> & { hint?: string | null }): string
 {
     if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;

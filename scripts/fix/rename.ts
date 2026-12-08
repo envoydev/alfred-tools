@@ -207,8 +207,7 @@ export function rootMoveDetect(context: FixCtx): Finding[]
         out.push({ ...base, found: `renames ${move.from} to ${move.to} (keys, list, helpers, sign-ins and data move unread) and points ${mine.length} registration(s) at it; close other Claude Code and Cursor windows first${global}` });
     }
     const carry = mapToCarry(context.data);
-    const found = `copies the roots map ${carry?.from} to ${carry?.to}, its moved folders re-pointed; the old one is left as it was`;
-    if (carry) out.push({ id: 'root-move', row: null, name: 'data', scope: null, moveFrom: carry.from, moveTo: carry.to, found, ...(carry.note ? { blocked: `${carry.note} - not copied; each root is found again from its files` } : {}) });
+    if (carry) out.push({ id: 'root-move', row: null, name: 'data', scope: null, moveFrom: carry.from, moveTo: carry.to, found: `copies the roots map ${carry.from} to ${carry.to}, its moved folders re-pointed; the old one is left as it was`, ...(carry.note ? { blocked: `${carry.note} - not copied; each root is found again from its files` } : {}) });
     return out;
 }
 

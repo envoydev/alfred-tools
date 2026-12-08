@@ -1,5 +1,6 @@
 // One sign-in for both apps (spec D5, ruling 12): the mcp-remote form with its sign-in kept in the family's root.
 import { throughCmd } from '../core/cmd-line.ts';
+import { slashes } from './platform.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog, CatalogPackage } from '../catalog/types.ts';
 import type { SignInParts } from './types.ts';
@@ -27,14 +28,14 @@ export function signInFormOf(url: string, root: string, catalog: Catalog, contex
 }
 
 // The shared sign-in form's parts: npx (through cmd /c too) running mcp-remote@<v> on an http(s) URL, with
-// MCP_REMOTE_CONFIG_DIR set. A hand-made mcp-remote entry without that folder is not the plugin's. -> { url, dir, pin } | null
+// MCP_REMOTE_CONFIG_DIR set; null for any other entry - a hand-made mcp-remote entry without that folder is not the plugin's.
 export function signInParts(entry: ServerEntry | null | undefined): SignInParts | null
 {
     if (!entry || typeof entry !== 'object' || typeof entry.command !== 'string' || !Array.isArray(entry.args)) return null;
     let cmd = entry.command;
     let args = entry.args.map(String);
     if (throughCmd(cmd, args)) { cmd = args[1] || ''; args = args.slice(2); }
-    const slashed = cmd.replace(/\\/g, '/');
+    const slashed = slashes(cmd);
     if (slashed.slice(slashed.lastIndexOf('/') + 1).replace(/\.(cmd|exe)$/i, '').toLowerCase() !== 'npx') return null;
     const at = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
     const pin = args[at];

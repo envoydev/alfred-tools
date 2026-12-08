@@ -2,12 +2,12 @@
 import path from 'node:path';
 import { keyOf, fromHere } from '../inventory/inventory.ts';
 import { pinOf } from '../inventory/table.ts';
-import { ROUTE_WORD, RECOMMENDED_SUFFIX, recommendedScope, scopesFor, SCOPE_ORDER, PARENT_HELPER_IN_CHILD, CHILD_FOLDER_REMEDY, SCOPE_LABEL, scopeText, capitalized } from './asks-keys.ts';
-import { installedItems, rootInUse, ROOT_LABEL, ROOT_MOVES, packed } from './asks-picks.ts';
+import { ROUTE_WORD, RECOMMENDED_SUFFIX, recommendedScope, scopesFor, SCOPE_ORDER, PARENT_HELPER_IN_CHILD, SCOPE_LABEL, scopeText, capitalized } from './asks-keys.ts';
+import { installedItems, rootInUse, packed } from './asks-picks.ts';
 import * as existingServers from '../inventory/existing.ts';
 import * as roots from '../roots/roots.ts';
 import { LABEL, PREFIX } from './record-constants.ts';
-import { EDGE_DASHES, MAX_NAME_LENGTH, MAX_OPTIONS, NAME_UNSAFE_RUN, PROJECT_NAME_FALLBACK } from './constants.ts';
+import { CHILD_FOLDER_REMEDY, EDGE_DASHES, MAX_NAME_LENGTH, MAX_OPTIONS, NAME_UNSAFE_RUN, PROJECT_NAME_FALLBACK, ROOT_LABEL, ROOT_MOVES } from './constants.ts';
 import { required } from './required.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Current } from '../entries/types.ts';

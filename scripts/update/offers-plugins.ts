@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bareName } from '../inventory/fingerprint.ts';
 import { clone } from '../core/json-file.ts';
+import { isRecord } from '../core/guards.ts';
 import { compareVersions } from '../core/versions.ts';
 import { pinnedVersion } from '../inventory/fingerprint.ts';
 import { MARKETPLACE_LIST_UNREAD } from '../inventory/constants.ts';
@@ -39,17 +40,23 @@ function listedVersion(installLocation: string | null | undefined, pluginName: s
     if (!installLocation) return null;
     let file = installLocation;
     try { if (!fs.statSync(file).isFile()) file = path.join(installLocation, '.claude-plugin', 'marketplace.json'); } catch { return null; }
-    let doc: { plugins?: { name: string; source?: unknown; version?: unknown }[]; metadata?: { pluginRoot?: string } };
+    let doc: unknown;
     try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-    const entry = (doc.plugins || []).find((plugin) => plugin.name === pluginName);
+    // the clone is the marketplace's own text: a list or an entry of another shape lists no version, and the check goes on
+    const marketplace: Record<string, unknown> = isRecord(doc) ? doc : {};
+    const plugins: unknown[] = Array.isArray(marketplace['plugins']) ? marketplace['plugins'] : [];
+    const entry = plugins.find((plugin): plugin is Record<string, unknown> => isRecord(plugin) && plugin['name'] === pluginName);
     if (!entry) return null;
     const root = path.dirname(path.dirname(file));
-    if (typeof entry.source === 'string')
+    const metadata = marketplace['metadata'];
+    const pluginRoot = isRecord(metadata) && typeof metadata['pluginRoot'] === 'string' ? metadata['pluginRoot'] : '';
+    const source = entry['source'];
+    if (typeof source === 'string')
     {
-        const dir = path.resolve(root, (doc.metadata && doc.metadata.pluginRoot) || '', entry.source);
+        const dir = path.resolve(root, pluginRoot, source);
         try { const version = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).version; if (version) return String(version); } catch { /* the entry's own */ }
     }
-    return entry.version ? String(entry.version) : null;
+    return entry['version'] ? String(entry['version']) : null;
 }
 
 export function pluginOffers(context: UpdateCtx, out: UpdateCheck): void

@@ -16,7 +16,7 @@ import { keyIn } from './registration.ts';
 import { useRoots, fileSteps } from '../plan/root-files.ts';
 import { repairTail } from '../plan/repair-tail.ts';
 import { SCOPES } from '../plan/cursor-steps.ts';
-import { FIX_ID, LAUNCHER_SCOPES, ONE_VAR } from './constants.ts';
+import { DRIFT_SETTLING, FIX_ID, LAUNCHER_SCOPES, ONE_VAR } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { CatalogRoute, CatalogRow } from '../catalog/types.ts';
 import type { Roots } from '../entries/types.ts';
@@ -25,7 +25,6 @@ import type { InvRegistration } from '../inventory/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { Finding, FixCtx } from './types.ts';
 
-const rootsOf = (context: FixCtx): Roots => roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
 const chainOf = (context: FixCtx, scope: string, resolved: Roots): string[] => keys.stdioChain({ scope, projectRoot: resolved.project, globalRoot: resolved.global, platform: context.platform });
 const isLauncherScope = (scope: string): boolean => (LAUNCHER_SCOPES as readonly string[]).includes(scope);
 const placeOf = (context: FixCtx, scope: string, resolved: Roots | undefined) => launcherPlace(scope, { project: context.inventory.project, platform: context.platform, home: context.home, roots: resolved });
@@ -96,7 +95,7 @@ export function keyToLauncherDetect(context: FixCtx): Finding[]
 
 function registrationFindings(context: FixCtx): Finding[]
 {
-    const resolved = rootsOf(context);
+    const resolved = common.rootsOf(context);
     return common.registrationsOf(context, FIX_ID.keyToLauncher).flatMap((registration) =>
     {
         const route = common.routeOf(context, registration);
@@ -112,7 +111,7 @@ function registrationFindings(context: FixCtx): Finding[]
         const extra = { route: registration.route, roots: resolved, chain, ...(name ? { keyName: name } : {}) };
         if (!name || !hit)
         {
-            const where = `put it in ${chain[0] ?? '.mcps-secrets'} as ${listKey || route.tokenVar}, then run fix again`;
+            const where = `put it in ${chain[0] ?? roots.FILES.secrets} as ${listKey || route.tokenVar}, then run fix again`;
             return [held === ''
                 ? common.finding(FIX_ID.keyToLauncher, registration, 'the registration has no key to move', { ...extra, blocked: `${registration.name} has no key - ${where}` })
                 : common.finding(FIX_ID.keyToLauncher, registration, 'the registration holds its key, which no .mcps-secrets holds', { ...extra, blocked: `${registration.name} holds a key no .mcps-secrets holds - ${where}` })];
@@ -137,7 +136,7 @@ function registrationFindings(context: FixCtx): Finding[]
 // the chain, a different real key in Cursor's copy, an edited bridge. The key's value is looked up in process only.
 function cursorOnlyFindings(context: FixCtx): Finding[]
 {
-    const resolved = rootsOf(context);
+    const resolved = common.rootsOf(context);
     const fixRow = common.fixRowOf(context, FIX_ID.keyToLauncher);
     const claudeNames = new Set(context.inventory.registrations.filter((registration) => registration.scope === 'user').map((registration) => registration.name));
     const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => (list && !list.note && !list.old ? [list] : []));
@@ -162,7 +161,7 @@ function cursorOnlyFindings(context: FixCtx): Finding[]
         if (!hit)
         {
             const held = heldInCursor(cursor, server.name, route);
-            const where = `put it in ${chain[0] ?? '.mcps-secrets'} as ${name}, then run fix again`;
+            const where = `put it in ${chain[0] ?? roots.FILES.secrets} as ${name}, then run fix again`;
             return held !== null && isOnlyCopy(held, '')
                 ? blocked("Cursor's copy holds its key, which no .mcps-secrets holds", `${server.name} holds a key no .mcps-secrets holds - ${where}`)
                 : blocked('the server has no key to move', `${server.name} has no key - ${where}`);
@@ -197,7 +196,7 @@ export function keyToLauncherCursorSteps(finding: Finding, context: FixCtx, _inp
     const read = lists.readList(list);
     const server = read && !read.state ? read.servers.find((candidate) => candidate.name === finding.name && candidate.scope === finding.scope) : undefined;
     if (!server) throw new Error(`${finding.name}: not in ${list} any more - nothing written`);
-    const resolved = rootsOf(context);
+    const resolved = common.rootsOf(context);
     const launched = launcherForm(common.findingRoute(context, finding), keyName, placeOf(context, server.scope, resolved), server.entry);
     if (!launched) throw new Error(`${finding.name}: no key in its entry to move - nothing written`);
     const editedIn = editedBridgeRoot(context, resolved, server.scope);
@@ -225,7 +224,7 @@ export function restoredLauncher(entry: ServerEntry, listKey: string | null, row
 {
     const route = row.routes[routeId];
     if (!route || !route.tokenVar || !isLauncherScope(scope) || !launcherRoute(route, routeId, scope) || launcherParts(entry)) return null;
-    const resolved = rootsOf(context);
+    const resolved = common.rootsOf(context);
     const name = listKey || route.tokenVar;
     const hit = keys.valueIn(chainOf(context, scope, resolved), name);
     if (!hit) return null;
@@ -244,7 +243,7 @@ export class RestoreBlocked extends Error {}
 // goes to `notes`.
 export function restoreLauncherSteps(step: McpReplaceStep | McpAddStep, context: FixCtx, notes: string[] = []): PlanStep[]
 {
-    const resolved = rootsOf(context);
+    const resolved = common.rootsOf(context);
     const editedIn = editedBridgeRoot(context, resolved, step.scope);
     if (editedIn !== null) throw new RestoreBlocked(`${step.name} (${step.scope}): ${editedBridgeText(editedIn)}`);
     const fileContext = { platform: context.platform, project: context.inventory.project, home: context.home, roots: resolved, uses: [] };
@@ -259,18 +258,17 @@ export function restoreLauncherSteps(step: McpReplaceStep | McpAddStep, context:
 // A registration waits on its Claude Code drift; a list entry kept for Cursor alone, which Claude Code has no copy of, on
 // Cursor's, since its copy is rewritten from the list.
 const openDriftsOf = (finding: Finding, found: Finding[]): Finding[] =>
-    finding.id === FIX_ID.keyToLauncher ? found.filter((candidate) => candidate.id === 'client-drift' && (candidate.app === 'claude' || finding.listOnly === true) && candidate.name === finding.name && candidate.scope === finding.scope) : [];
+    finding.id === FIX_ID.keyToLauncher ? found.filter((candidate) => candidate.id === FIX_ID.clientDrift && (candidate.app === 'claude' || finding.listOnly === true) && candidate.name === finding.name && candidate.scope === finding.scope) : [];
 
 export const waitsForDrift = (finding: Finding, found: Finding[]): boolean => openDriftsOf(finding, found).length > 0;
 
 // The answers that settle those drifts, as the drift's question offers them (fix.ts driftSkip, plan/asks-other.ts): 'leave'
 // is never one. -> 'restore or keep', or 'restore' alone when its copy holds a key outside its field or an empty one
-const SETTLING = ['restore', 'keep', 'drop'] as const;
 export function driftAnswersOf(finding: Finding, found: Finding[]): string
 {
     const settling = (drift: Finding): string[] => (drift.inherited || drift.keyGuard || drift.keyEmpty ? ['restore'] : drift.change === 'missing' ? ['drop', 'restore'] : ['keep', 'restore']);
     const answers = new Set(openDriftsOf(finding, found).flatMap(settling));
-    const named = SETTLING.filter((answer) => answers.has(answer));
+    const named = DRIFT_SETTLING.filter((answer) => answers.has(answer));
     const list = named.length > 2 ? `${named.slice(0, -1).join(', ')} or ${named.at(-1)}` : named.join(' or ');
     return `${list}; 'leave' does not settle it`;
 }

@@ -17,7 +17,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as cli from '../../scripts/core/claude-cli.ts';
 import * as roots from '../../scripts/roots/roots.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import { shellArg, buildEntry } from '../../scripts/entries/entry.ts';
@@ -31,8 +30,9 @@ import type { ServerEntry } from '../../scripts/core/types.ts';
 import { Harness } from '../harness.ts';
 import type { HarnessRun } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
+import { readJson } from '../helpers.ts';
+import { approveProjectServers, skipAll } from './matrix-helpers.ts';
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const T = { skip: skipAll, timeout: 900000 };
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-x-')));
 test.after(() => { keepWritten(base, 'field-fixes'); fs.rmSync(base, { recursive: true, force: true }); });
@@ -41,7 +41,6 @@ const G = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const KEY = `mx-${crypto.randomBytes(12).toString('hex')}`;
 const ok = (r: HarnessRun) => { assert.deepStrictEqual(r.plan.errors, [], r.rendered); assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`); };
 const catalog = catalogLib.load();
-const readJson = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const servers = (dir: string) => readJson(path.join(dir, '.mcp.json')).mcpServers;
 const arg = (e: ServerEntry, flag: string) => e.args![e.args!.indexOf(flag) + 1];
 const style = process.platform === 'win32' ? 'win32' : 'posix';
@@ -49,7 +48,7 @@ const style = process.platform === 'win32' ? 'win32' : 'posix';
 function world(name: string)
 {
     const h = new Harness({ root: path.join(base, name) });
-    fs.writeFileSync(path.join(h.account, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
+    approveProjectServers(h.account);
     return h;
 }
 

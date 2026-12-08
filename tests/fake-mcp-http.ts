@@ -23,12 +23,24 @@ export interface Stub
     seen: Seen[];
     close: () => Promise<void>;
 }
-// the part of a JSON-RPC message the stub reads
-interface RpcMessage
+// the part of a JSON-RPC message a stub reads
+export interface RpcMessage
 {
     method?: string;
     id?: unknown;
     params?: { protocolVersion?: string };
+}
+
+// A stub MCP endpoint's answer to one JSON-RPC message, as the server `name` that holds `tools`: 202 and no body to a
+// notification, else the result of initialize or tools/list, and an empty result to any other method.
+export function answerRpc(res: http.ServerResponse, message: RpcMessage, name: string, tools: unknown[]): void
+{
+    if (message.method && message.id === undefined) { res.writeHead(202); res.end(); return; }
+    let result: Record<string, unknown> = {};
+    if (message.method === 'initialize') result = { protocolVersion: (message.params && message.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name, version: '0.0.1' } };
+    if (message.method === 'tools/list') result = { tools };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
 }
 
 // -> Promise<{ server, port, seen: [{ path, rpc, auth: 'none' | 'expected' | 'other' }], close }>. `expected`: the whole
@@ -51,12 +63,7 @@ export function stub({ expected, status = null }: { expected: string | undefined
             seen.push({ path: req.url, rpc: m.method || null, auth: a === undefined ? 'none' : a === expected ? 'expected' : 'other' });
             if (req.method !== 'POST') { res.writeHead(404); return res.end(); }
             if (status) { res.writeHead(status, status === 401 ? { 'www-authenticate': 'Bearer' } : {}); return res.end(); }
-            if (m.method && m.id === undefined) { res.writeHead(202); return res.end(); }
-            let result: Record<string, unknown> = {};
-            if (m.method === 'initialize') result = { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'probe', version: '0.0.1' } };
-            if (m.method === 'tools/list') result = { tools: [] };
-            res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+            answerRpc(res, m, 'probe', []);
         });
     });
     return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as { port: number }).port, seen, close: () => new Promise<void>((r) => server.close(r as () => void)) })));

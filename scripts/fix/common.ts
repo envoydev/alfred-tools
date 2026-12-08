@@ -1,21 +1,24 @@
-// Shared pieces of the fix detectors. A detector is `detect(ctx) -> findings[]`; a registration fix is
-// `fix(entry, finding, ctx, input) -> entry` (a pure edit of the entry AS READ, so the user's pin, cut-off and added
-// args or env survive); a machine fix is `fix(finding, ctx) -> { ok, detail }` and changes the machine.
+// Shared pieces of the fix detectors. A detector is `detect(context) -> findings[]`; a registration fix is
+// `fix(entry, finding, context, input) -> entry` (a pure edit of the entry AS READ, so the user's pin, cut-off and added
+// args or env survive); a machine fix is `fix(finding, context) -> { ok, detail }` and changes the machine.
 import { isManaged } from '../inventory/fingerprint.ts';
 import * as locations from '../entries/locations.ts';
 import * as serenaConfig from '../apply/serena-config.ts';
+import * as roots from '../roots/roots.ts';
 import { pathFor } from '../entries/platform.ts';
 import type { Env, ServerEntry } from '../core/types.ts';
+import type { Roots } from '../entries/types.ts';
 import type { CatalogRoute, CatalogRow, FixRow } from '../catalog/types.ts';
-import type { InvRegistration } from '../inventory/types.ts';
+import type { InvRegistration, PluginRow } from '../inventory/types.ts';
 import type { Finding, FixCtx, Proposal } from './types.ts';
+import { FIX_ID } from './constants.ts';
 
 // What every command shares lives with its owner; fix's detectors and tests reach it here too.
 export { clone } from '../core/json-file.ts';
 export { realMachine } from '../core/machine.ts';
 export { isManaged, launchArgs, launcher, pinnedVersion } from '../inventory/fingerprint.ts';
 
-export const fixOf = (context: Pick<FixCtx, 'catalog'>, id: string): FixRow | undefined => context.catalog.fixes.find((fixRow) => fixRow.id === id);
+const fixOf = (context: Pick<FixCtx, 'catalog'>, id: string): FixRow | undefined => context.catalog.fixes.find((fixRow) => fixRow.id === id);
 export const rowOf = (context: Pick<FixCtx, 'catalog'>, id: string): CatalogRow | undefined => context.catalog.byId.get(id);
 
 // The registrations a fix row covers: matched to one of its tools by what they launch, not the user's own, not an
@@ -31,6 +34,8 @@ export function routeOf(context: Pick<FixCtx, 'catalog'>, registration: { rowId:
     const row = registration.rowId ? rowOf(context, registration.rowId) : undefined;
     return row && registration.route ? row.routes[registration.route] : undefined;
 }
+// The roots a fix reads and writes (R9): each family's root in use, else the recommended one.
+export const rootsOf = (context: Pick<FixCtx, 'inventory' | 'home' | 'platform' | 'catalog'>): Roots => roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
 
 // A committed value read against an environment, as Claude Code expands .mcp.json from the one it starts with
 // (entries/locations.ts expandVars). -> the expanded text, or null when a ${NAME} with no fallback is unset (`firstUnset` names it).
@@ -65,10 +70,23 @@ function need<Holder, Key extends keyof Holder>(holder: Holder, key: Key, what: 
     return value;
 }
 
+// A finding read again after a step is the same one when its fix row, name, scope and app agree.
+export const sameFinding = (left: Finding, right: Finding): boolean => left.id === right.id && left.name === right.name && left.scope === right.scope && left.app === right.app;
+
 // The picked findings that the plan-time detect finds blocked - a file spoiled after the first detect: fix names and skips
 // each, never drops it in silence. -> [the re-detected finding, with its block]
 export const blockedAtPlan = (redetected: Finding[], picked: Finding[]): Finding[] =>
-    redetected.filter((candidate) => candidate.blocked && picked.some((pickedFinding) => pickedFinding.id === candidate.id && pickedFinding.name === candidate.name && pickedFinding.scope === candidate.scope && pickedFinding.app === candidate.app));
+    redetected.filter((candidate) => candidate.blocked && picked.some((pickedFinding) => sameFinding(pickedFinding, candidate)));
+
+// The picked lsp-binary findings whose plugin the picked retired-plugin findings uninstall at every scope it is enabled at
+// here: once the plugin is gone its server is not needed, so no install runs for it.
+export function retiredLspFindings(picked: Finding[], plugins: readonly Pick<PluginRow, 'id' | 'scope' | 'enabledHere'>[]): Finding[]
+{
+    const retiring = picked.filter((finding) => finding.id === FIX_ID.retiredPlugin);
+    const uninstalled = (pluginId: string): boolean => retiring.some((finding) => finding.name === pluginId)
+        && plugins.filter((plugin) => plugin.id === pluginId && plugin.enabledHere).every((plugin) => retiring.some((finding) => finding.name === plugin.id && finding.scope === plugin.scope));
+    return picked.filter((finding) => finding.id === FIX_ID.lspBinary && uninstalled(finding.name));
+}
 
 export const finding = (fixId: string, registration: { rowId: string | null; name: string; scope: string }, what: string, extra: Partial<Finding> = {}): Finding => ({ id: fixId, row: registration.rowId, name: registration.name, scope: registration.scope, found: what, ...extra });
 

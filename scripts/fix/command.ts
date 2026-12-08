@@ -4,6 +4,7 @@ import * as inventory from '../inventory/inventory.ts';
 import * as tmpdir from '../core/tmpdir.ts';
 import { errorMessage } from '../core/guards.ts';
 import { makeCtx, applyFixes, detectAll, questions, renderFixes } from './fix.ts';
+import { SWITCH_FLAGS, VALUE_FLAGS } from './constants.ts';
 import type { Env } from '../core/types.ts';
 import type { FixArgs, MachineProbe } from './types.ts';
 
@@ -22,10 +23,12 @@ function parseArgs(argv: string[]): FixArgs
     };
     for (const argument of words)
     {
-        if (['--detect', '--questions', '--json'].includes(argument)) { args[argument.slice(2)] = true; continue; }
-        if (!['--apply', '--only', '--input', '--project', '--tmp', '--data'].includes(argument)) throw new Error(`unknown argument '${argument}'`);
+        const switchFlag = SWITCH_FLAGS.get(argument);
+        if (switchFlag) { args[switchFlag] = true; continue; }
+        const valueFlag = VALUE_FLAGS.get(argument);
+        if (!valueFlag) throw new Error(`unknown argument '${argument}'`);
         const flagValue = value(argument);
-        if (argument === '--input')
+        if (valueFlag === 'input')
         {
             const separatorIndex = flagValue.indexOf('=');
             if (separatorIndex < 1) throw new Error('--input needs key=value');
@@ -33,11 +36,11 @@ function parseArgs(argv: string[]): FixArgs
         }
         else
         {
-            if (Object.hasOwn(args, argument.slice(2))) throw new Error(`${argument} is given twice`);
-            args[argument.slice(2)] = flagValue;
+            if (Object.hasOwn(args, valueFlag)) throw new Error(`${argument} is given twice`);
+            args[valueFlag] = flagValue;
         }
     }
-    const modes = ['detect', 'questions', 'apply'].filter((mode) => args[mode]);
+    const modes = [args.detect, args.questions, args.apply].filter(Boolean);
     if (modes.length !== 1) throw new Error('give exactly one of --detect, --questions or --apply');
     return args;
 }

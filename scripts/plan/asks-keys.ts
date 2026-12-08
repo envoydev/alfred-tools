@@ -22,6 +22,8 @@ export { RECOMMENDED_SUFFIX };
 export const ROUTE_WORD: Record<string, string> = { remote: 'hosted', local: 'local', bridge: 'bridge' };
 // A word with its first letter in capitals: a route's word as its option label shows it, which record.ts reads back.
 export const capitalized = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+// Options with the recommended mark on the first one's label; the rest as they are.
+export const markFirst = <Option extends { label?: string | undefined }>(options: readonly Option[]): (Option & { label: string })[] => options.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
 export const HEADER: Record<string, string> = { code: 'Code', docs: 'Docs, forges', browsers: 'Browsers', machine: 'Machine', own: 'On their own', roots: 'Root folders' };
 export const SCOPE_TEXT: Record<string, string> = {
     local: 'this project, only you (~/.claude.json, under this project)',
@@ -34,19 +36,17 @@ export const scopeOfLabel = (label: unknown): string | null => Object.keys(SCOPE
 export const scopeText = (scope: string): string | undefined => SCOPE_TEXT[scope];
 // every scope question lists the recommended scope first, then the others in this order (the user's ruling, 2026-11-10)
 export const SCOPE_ORDER = ['user', 'project', 'local'];
-// every scope a registration can have: its home is core/constants.ts, which inventory/ reads too; pick.ts reads it here
+// every scope a registration can have: its home is core/constants.ts, which inventory/ reads too; pick/target.ts reads it here
 export { ALL_SCOPES };
 
 // M1 (docs/sources.md 'Claude Code - headersHelper', 2026-11-11, Claude Code 2.1.322): does a parent folder's helper,
 // named by absolute path, run in a session started in a child folder? Measured: no.
 export const PARENT_HELPER_IN_CHILD = false;
-// what a user does about it, said wherever a plan or an ask says a child folder's session has no key
-export const CHILD_FOLDER_REMEDY = 'start a session in the folder that holds `.mcp.json`, or move the server to Global with configure';
 
 // A row's word in a key name: its id in capitals, dashes as underscores (SENTRY for sentry).
 const rowWord = (row: CatalogRow): string => row.id.toUpperCase().replace(/-/g, '_');
 
-// Where a route's key is, by name only (spec D3, D9): { variable, kind, scope, files, found } - or null for a route that
+// Where a route's key is, by name only (spec D3, D9) - or null for a route that
 // takes no key. `variable` is the catalog's default name; `kind` 'helper' for a hosted route (mcp-headers.js reads the
 // hosted chain when Claude Code connects), 'stdio' for a local one (the apply reads the stdio chain); `files` that chain
 // at `scope`; `names` each name D9 offers that a file there fills, with the first such file ({ name, file }), in chain
@@ -94,7 +94,7 @@ const nameOptions = (order: string[], descriptions: Map<string, string>) => orde
 // D9: which name holds a tool's key in .mcps-secrets. Options: the catalog's name, up to two other names found holding
 // the row id (in the chain, then in a file 0.1.x read), and 'A name you choose', asked next. Recommended: `current` (the
 // name the registration uses, for configure), else a name filled in the chain - the default first when both are -
-// else the default. -> { question, answers: { <label as shown>: NAME | 'named' } } | null for a route with no key here.
+// else the default. An answer is the name, or 'named' for one typed next; null for a route with no key here.
 export function keyNameQuestion(row: CatalogRow, routeId: string, scope: string, context: AskCtx | null | undefined, { current = null }: { current?: string | null | undefined } = {}): Asked<string> | null
 {
     const keyState = keyStateOf(row, routeId, context, null, scope);
@@ -119,7 +119,7 @@ export function keyNameQuestion(row: CatalogRow, routeId: string, scope: string,
 // catalog's - never a name found, which is a guess: SENTRY_ENVIRONMENT=production is a valid slug and would connect to
 // the wrong URL with no warning, while an unfilled catalog name stops the bridge with its name (review I2). A name found
 // is filled in the hosted chain, holds the row word (SENTRY for sentry), and is not a credential, the key's name, or a
-// name an earlier question recommends. -> [{ var, question, answers }] ([] for another route)
+// name an earlier question recommends. None for another route.
 export function urlNameQuestions(row: CatalogRow, routeId: string, scope: string, context: AskCtx | null | undefined, { current = null, keyName = null }: { current?: Record<string, string> | null | undefined; keyName?: string | null | undefined } = {}): (Asked<string> & { var: string })[]
 {
     const route = row.routes && row.routes[routeId];
@@ -156,7 +156,7 @@ export function urlNameQuestions(row: CatalogRow, routeId: string, scope: string
 
 // D9: a stdio route's settings - 'Keep these settings' listing NAME=value, or 'No settings' for an empty env, then
 // 'Change or add a setting', after which the walk asks for NAME=value pairs. `entry`: the registration as read
-// (configure), else the catalog's env. -> { question, answers: { <label>: 'keep' | 'change' } } | null for a hosted route.
+// (configure), else the catalog's env. An answer is 'keep' or 'change'; null for a hosted route.
 // A hosted route that lists `settings` (sonarqube) asks its tools question instead, answered with fixed pairs.
 export function settingsQuestion(row: CatalogRow, routeId: string, { entry = null }: { entry?: ServerEntry | null | undefined } = {}): Asked<string | HostedSettingsAnswer> | null
 {
@@ -175,7 +175,7 @@ export function settingsQuestion(row: CatalogRow, routeId: string, { entry = nul
 
 // D4: macos-mcp's Shell tool. Off writes the root's exclude file and names it with the route's flag. At install Off is
 // recommended unless ~/.macos-mcp/config.toml is there (the plan reads only whether it exists); at configure what the
-// registration has now. One whose flag names a file of the user's is not asked. -> { question, answers: { <label>: off? } } | null
+// registration has now. One whose flag names a file of the user's is not asked (null). An answer is true for Off.
 export function excludeQuestion(row: CatalogRow, routeId: string, { entry = null, context }: { entry?: ServerEntry | null | undefined; context: Pick<Machine, 'platform' | 'project' | 'home' | 'exists' | 'roots' | 'knownRoots'> }): Asked<boolean> | null
 {
     const route = row.routes[routeId];

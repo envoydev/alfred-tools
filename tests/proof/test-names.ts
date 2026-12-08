@@ -61,4 +61,4 @@ function run(tree: string, { env = process.env }: { env?: NodeJS.ProcessEnv } = 
 }
 
 export default reporter;
-export { namesOf, run, unitFiles };
+export { namesOf, run };

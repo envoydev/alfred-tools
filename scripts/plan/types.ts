@@ -45,7 +45,7 @@ export interface RootMove
     from: string;
     to: string;
 }
-export interface ClientsOnly
+interface ClientsOnly
 {
     key: string;
     clients: string[];

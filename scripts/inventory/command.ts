@@ -1,14 +1,12 @@
 // The inventory command: reads its flags, builds the inventory and writes or prints it.
 //
 //   node inventory.ts --project <dir> --json <out> [--data <plugin data dir>]   (--data: the roots map, spec D2)
-import { blockingStdio } from '../core/json-file.ts';
 import { checkedTarget, writeJsonNoFollow } from '../core/temp-write.ts';
 import { CLI_MISSING_EXIT_CODE, JSON_FILE_REFUSAL, LIST_UNREAD_NOTES, REFUSED_EXIT_CODE } from './constants.ts';
 import { buildInventory, keptOf } from './inventory.ts';
 
 export function runInventoryCommand(argv: string[]): number
 {
-    blockingStdio();
     const flagValue = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
     const project = flagValue('--project') || process.cwd();
     const named = flagValue('--json');

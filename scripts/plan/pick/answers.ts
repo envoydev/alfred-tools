@@ -1,7 +1,7 @@
 // One MCP pick's answers that edit an entry: its host, whether it sends a key and under which name (spec D9, F2), and a
 // bridge's URL names (0.4.0).
-import fs from 'node:fs';
 import { keyStateOf, heldKey } from '../asks-keys.ts';
+import { existsOf } from '../../core/machine.ts';
 import * as keys from '../../keys/keys.ts';
 import { excludeArgAt, excludeRecommended } from '../../entries/exclude.ts';
 import { launcherParts } from '../../entries/launcher.ts';
@@ -63,7 +63,6 @@ export function pickAnswers(base: PickBase, pick: PickAnswer, inventory: Invento
     }
     // macos-mcp's Shell (spec D4): answered, else what the registration has (its --config naming a known root's file), else
     // Off unless ~/.macos-mcp/config.toml is there
-    const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
-    const exclude = !route.excludeFile ? false : pick.exclude !== undefined ? Boolean(pick.exclude) : sameRoute && current ? excludeArgAt(current.entry, route.excludeFile, context) >= 0 : excludeRecommended({ platform: context.platform, home: context.home, exists });
+    const exclude = !route.excludeFile ? false : pick.exclude !== undefined ? Boolean(pick.exclude) : sameRoute && current ? excludeArgAt(current.entry, route.excludeFile, context) >= 0 : excludeRecommended({ platform: context.platform, home: context.home, exists: existsOf(context) });
     return { params, wantToken, keyState, liveKey, keyName, sendNow, urlNames, exclude };
 }

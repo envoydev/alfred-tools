@@ -399,6 +399,39 @@ var require_mcp_bridge = __commonJS({
   }
 });
 
+// scripts/core/shapes.ts
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isTextList = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
+var isTextMap = (value) => isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+
+// scripts/core/guards.ts
+var isString = (value) => typeof value === "string";
+var isOptionalString = (value) => value === void 0 || isString(value);
+function isJson(value) {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
+  if (Array.isArray(value)) return value.every(isJson);
+  return isRecord(value) && Object.values(value).every(isJson);
+}
+var isJsonObject = (value) => isRecord(value) && isJson(value);
+var isServerEntry = (value) => isJsonObject(value) && [value["type"], value["command"], value["url"], value["headersHelper"]].every(isOptionalString) && (value["args"] === void 0 || isTextList(value["args"])) && (value["env"] === void 0 || isTextMap(value["env"])) && (value["headers"] === void 0 || isTextMap(value["headers"]));
+var isServerMap = (value) => isRecord(value) && Object.values(value).every(isServerEntry);
+var isAccountProject = (value) => isRecord(value) && (value["mcpServers"] === void 0 || isServerMap(value["mcpServers"])) && (value["hasTrustDialogAccepted"] === void 0 || typeof value["hasTrustDialogAccepted"] === "boolean");
+var errorCode = (caught) => caught instanceof Error && "code" in caught && typeof caught.code === "string" ? caught.code : void 0;
+var errorMessage = (caught) => caught instanceof Error ? caught.message : String(caught);
+
+// scripts/core/json-file.ts
+var stripBom = (text) => typeof text === "string" && text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+var parseJson = (text) => JSON.parse(stripBom(text));
+function blockingStdio(streams = [process.stdout, process.stderr]) {
+  for (const stream of streams) {
+    try {
+      const handle = stream && "_handle" in stream ? stream._handle : null;
+      if (isRecord(handle) && typeof handle["setBlocking"] === "function") handle["setBlocking"](true);
+    } catch {
+    }
+  }
+}
+
 // scripts/core/exit.ts
 function exitWhenSettled(result, script) {
   void result.then(
@@ -438,39 +471,6 @@ function releaseTempDir(dir, log = console.log) {
   }
   fs.rmSync(realPathOf(dir), { recursive: true, force: true });
   return true;
-}
-
-// scripts/core/shapes.ts
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isTextList = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
-var isTextMap = (value) => isRecord(value) && Object.values(value).every((item) => typeof item === "string");
-
-// scripts/core/guards.ts
-var isString = (value) => typeof value === "string";
-var isOptionalString = (value) => value === void 0 || isString(value);
-function isJson(value) {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
-  if (Array.isArray(value)) return value.every(isJson);
-  return isRecord(value) && Object.values(value).every(isJson);
-}
-var isJsonObject = (value) => isRecord(value) && isJson(value);
-var isServerEntry = (value) => isJsonObject(value) && [value["type"], value["command"], value["url"], value["headersHelper"]].every(isOptionalString) && (value["args"] === void 0 || isTextList(value["args"])) && (value["env"] === void 0 || isTextMap(value["env"])) && (value["headers"] === void 0 || isTextMap(value["headers"]));
-var isServerMap = (value) => isRecord(value) && Object.values(value).every(isServerEntry);
-var isAccountProject = (value) => isRecord(value) && (value["mcpServers"] === void 0 || isServerMap(value["mcpServers"])) && (value["hasTrustDialogAccepted"] === void 0 || typeof value["hasTrustDialogAccepted"] === "boolean");
-var errorCode = (caught) => caught instanceof Error && "code" in caught && typeof caught.code === "string" ? caught.code : void 0;
-var errorMessage = (caught) => caught instanceof Error ? caught.message : String(caught);
-
-// scripts/core/json-file.ts
-var stripBom = (text) => typeof text === "string" && text.charCodeAt(0) === 65279 ? text.slice(1) : text;
-var parseJson = (text) => JSON.parse(stripBom(text));
-function blockingStdio(streams = [process.stdout, process.stderr]) {
-  for (const stream of streams) {
-    try {
-      const handle = stream && "_handle" in stream ? stream._handle : null;
-      if (isRecord(handle) && typeof handle["setBlocking"] === "function") handle["setBlocking"](true);
-    } catch {
-    }
-  }
 }
 
 // scripts/apply/fetch.ts
@@ -632,6 +632,7 @@ function readRegistration(name, scope, project, env) {
 
 // scripts/entries/platform.ts
 import path4 from "node:path";
+var slashes = (pathText) => pathText.replace(/\\/g, "/");
 var pathApiOf = (pathText) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(pathText) ? path4.win32 : path4.posix;
 
 // scripts/entries/locations.ts
@@ -647,21 +648,26 @@ function expandVars(text, env) {
   return { value, unset };
 }
 function alfredSerenaHome(home) {
-  return /(^|\/)\.alfred\/serena\/home$/.test(String(home || "").replace(/\\/g, "/").replace(/\/+$/, ""));
+  return /(^|\/)\.alfred\/serena\/home$/.test(slashes(String(home || "")).replace(/\/+$/, ""));
 }
-
-// scripts/entries/entry.ts
-import path6 from "node:path";
 
 // scripts/keys/keys.ts
 var import_mcp_headers = __toESM(require_mcp_headers(), 1);
+import path6 from "node:path";
+
+// scripts/entries/launcher.ts
 import path5 from "node:path";
 
 // scripts/entries/constants.ts
 var RUN = { flag: "--run", end: "--", optional: "?" };
+var HEADER_FLAG = "--header";
+
+// scripts/entries/launcher.ts
+var isNodeCommand = (command) => path5.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
+var isBridgePath = (argument) => slashes(argument).split("/").pop() === FILES.bridge;
 
 // scripts/keys/keys.ts
-var KEY_FILES = [path5.join(ROOT_NAME, ".secrets"), path5.join(FORMER_ROOT_NAME, ".secrets")];
+var KEY_FILES = [path6.join(ROOT_NAME, ".secrets"), path6.join(FORMER_ROOT_NAME, ".secrets")];
 var SECRETS = FILES.secrets;
 
 // scripts/entries/entry.ts
@@ -677,7 +683,7 @@ function signInParts(entry) {
     cmd = args[1] || "";
     args = args.slice(2);
   }
-  const slashed = cmd.replace(/\\/g, "/");
+  const slashed = slashes(cmd);
   if (slashed.slice(slashed.lastIndexOf("/") + 1).replace(/\.(cmd|exe)$/i, "").toLowerCase() !== "npx") return null;
   const at = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
   const pin = args[at];
@@ -697,17 +703,21 @@ function signInParts(entry) {
 
 // scripts/entries/entry.ts
 var pairText = (pair) => "var" in pair ? `${pair.header}=${pair.var}` : `${pair.header}:${pair.value}`;
+function pairsAsRead(rest) {
+  const parsed = (0, import_mcp_headers2.parsePairs)(rest);
+  if ("error" in parsed) return { root: rest[0] !== void 0 && rest[0] !== HEADER_FLAG ? rest[0] : null, pairs: [] };
+  return { root: parsed.root, pairs: parsed.pairs.map(pairText) };
+}
 function bridgeParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
-  if (path6.basename(entry.command.replace(/\\/g, "/")).replace(/\.exe$/i, "").toLowerCase() !== "node") return null;
+  if (!isNodeCommand(entry.command)) return null;
   const args = entry.args.map(String);
-  const at = args.findIndex((argument) => argument.replace(/\\/g, "/").split("/").pop() === FILES.bridge);
+  const at = args.findIndex(isBridgePath);
   const bridgePath = args[at];
   const template = args[at + 1];
   if (at < 0 || bridgePath === void 0 || !template || template === RUN.flag) return null;
   const [keyName = null, scheme = null, packageSpec = null, ...after] = args.slice(at + 2);
-  const parsed = (0, import_mcp_headers2.parsePairs)(after);
-  const read = "error" in parsed ? { root: after[0] !== void 0 && after[0] !== "--header" ? after[0] : null, pairs: [] } : { root: parsed.root, pairs: parsed.pairs.map(pairText) };
+  const read = pairsAsRead(after);
   return { path: bridgePath, template, keyName, scheme, packageSpec, globalRoot: read.root, pairs: read.pairs };
 }
 
@@ -945,7 +955,7 @@ function realStart(entry, { cwd, env, ms: timeoutMilliseconds = START_MS }) {
         } catch {
           continue;
         }
-        if (msg.id === 1) return done(msg.result ? { ok: true } : { ok: false, why: `initialize error: ${JSON.stringify(msg.error)}` });
+        if (isRecord(msg) && msg["id"] === 1) return done(msg["result"] ? { ok: true } : { ok: false, why: `initialize error: ${JSON.stringify(msg["error"])}` });
       }
     });
     child.stdin.write(`${JSON.stringify(INIT)}
@@ -1031,8 +1041,8 @@ async function runFetchJob(job, { env = process.env, runFetch = realFetch, start
 }
 
 // scripts/apply/fetch-command.ts
+var isFetchJob = (value) => isRecord(value) && value["version"] === VERSION && Array.isArray(value["fetch"]) && Array.isArray(value["check"]) && typeof value["project"] === "string" && value["project"] !== "";
 async function runFetchCommand(argv) {
-  blockingStdio();
   const file = argv[0];
   if (!file) {
     console.error("usage: fetch.mjs <fetch.json>");
@@ -1045,7 +1055,7 @@ async function runFetchCommand(argv) {
     console.error(`fetch: cannot read ${file} (${errorMessage(caught)})`);
     return 2;
   }
-  if (job.version !== VERSION || !Array.isArray(job.fetch) || !Array.isArray(job.check) || !job.project) {
+  if (!isFetchJob(job)) {
     console.error(`fetch: ${file} is not a fetch file of version ${VERSION}`);
     return 2;
   }
@@ -1056,4 +1066,5 @@ async function runFetchCommand(argv) {
 }
 
 // scripts/fetch.ts
+blockingStdio();
 exitWhenSettled(runFetchCommand(process.argv.slice(2)), "fetch");

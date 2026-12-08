@@ -15,12 +15,11 @@ import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
 import { accountFile } from '../scripts/core/account.ts';
 import type { Answers } from '../scripts/plan/types.ts';
-import type { DriftQuestion, Finding, MachineProbe } from '../scripts/fix/types.ts';
+import type { DriftQuestion, Finding } from '../scripts/fix/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
 import { installPlain } from './update-helpers.ts';
-
-const noMachine = (): MachineProbe => ({ exists: () => false, realpath: () => null, which: () => null, run: () => ({ status: 1, stdout: '', stderr: '' }), nodeVersion: '24.0.0' });
+import { noMachine } from './fix-helpers.ts';
 
 function installIn(w: World, project: string, answers: Answers)
 {
@@ -373,7 +372,7 @@ test('an inherited drifted copy asks Restore from <folder> or Leave, and Leave a
     const w = world();
     try
     {
-        const rec = (dir: string, doc: unknown) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(doc)); };
+        const rec = (dir: string, doc: unknown) => writeJson(path.join(dir, '.alfred', 'workspace.json'), doc);
         const member = path.join(w.project, 'b');
         fs.mkdirSync(member);
         rec(w.project, { role: 'root', children: ['b'] });

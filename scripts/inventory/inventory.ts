@@ -31,7 +31,7 @@ import type { Approval, ApprovalCtx, BuildOptions, Installed, InvList, InvRegist
 
 const { readState } = account;
 
-// fingerprint.ts is its home; tests/cursor-mcp.test.ts:191 reads it from here.
+// fingerprint.ts is its home; tests/cursor-mcp.test.ts reads it from here.
 export { matchesFingerprint } from './fingerprint.ts';
 
 // ---- matching a registration to a row -------------------------------------------------------------------------------
@@ -219,7 +219,7 @@ export function buildInventory({ project, env = process.env, platform = process.
     for (const registration of out.registrations)
     {
         const familyList = registration.scope === 'inherited' || !registration.rowId ? null : out.lists[roots.familyOf(registration.scope)];
-        registration.choice = choiceIn(familyList, (ownEntry) => ownEntry.name === registration.name && ownEntry.scope === registration.scope, entryFingerprint(registration.entry), ['own', 'manage']);
+        registration.choice = choiceIn(familyList, (ownEntry) => ownEntry.name === registration.name && ownEntry.scope === registration.scope, entryFingerprint(registration.entry), existing.CHOICES.mcp);
     }
 
     const version = cli.available({ env, cwd: projectDir });
@@ -237,7 +237,7 @@ export function buildInventory({ project, env = process.env, platform = process.
         for (const server of existing.pluginServers(installPath.get(`${pluginRow.id}~${pluginRow.scope}`)))
         {
             const match = matchEntry(server.entry, catalog);
-            const choice = match ? choiceIn(out.lists.project, (ownEntry) => ownEntry.plugin === pluginRow.id && ownEntry.server === server.server, entryFingerprint(server.entry), ['own', 'add']) : null;
+            const choice = match ? choiceIn(out.lists.project, (ownEntry) => ownEntry.plugin === pluginRow.id && ownEntry.server === server.server, entryFingerprint(server.entry), existing.CHOICES.plugin) : null;
             out.pluginServers.push({ plugin: pluginRow.id, server: server.server, entry: server.entry, rowId: match ? match.rowId : null, route: match ? match.route : null, choice });
         }
 

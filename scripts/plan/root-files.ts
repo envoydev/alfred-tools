@@ -1,7 +1,7 @@
 // The roots a plan writes into and the file steps they need: each root's .gitignore, the helpers, the key names, the
 // lists and the roots map.
-import fs from 'node:fs';
 import { isInside, pathFor } from '../entries/platform.ts';
+import { existsOf } from '../core/machine.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
 import { ALFRED_DATA, BRIDGE_WHY } from '../core/constants.ts';
@@ -47,7 +47,7 @@ export function useRoots(context: { platform: string; roots?: Roots | null | und
 export function fileSteps(inventory: Inventory, context: ListCtx, out: Pick<PlanOut, 'notes'>, regSteps: PlanStep[] = []): { before: PlanStep[]; after: PlanStep[] }
 {
     const pathApi = pathFor(context.platform);
-    const exists = context.exists || ((filePath: string) => fs.existsSync(filePath));
+    const exists = existsOf(context);
     // first: a list's family root joins the roots this run writes into
     const lists = listSteps(inventory, context, out, regSteps);
     const byRoot = new Map<string, RootWrite>();

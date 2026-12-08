@@ -4,7 +4,8 @@
 import { bridgeParts } from '../../entries/entry.ts';
 import { launcherParts } from '../../entries/launcher.ts';
 import { pairNames, optionalNameNotes } from '../hosted-settings.ts';
-import { PARENT_HELPER_IN_CHILD, CHILD_FOLDER_REMEDY } from '../asks-keys.ts';
+import { PARENT_HELPER_IN_CHILD } from '../asks-keys.ts';
+import { CHILD_FOLDER_REMEDY } from '../constants.ts';
 import * as keys from '../../keys/keys.ts';
 import { templateNames } from '../../copied/mcp-bridge.js';
 import { andList } from '../context.ts';
@@ -17,8 +18,8 @@ export function pickKeyUse(base: PickBase, answers: PickAnswers, entry: ServerEn
 {
     const { row, current, route, scope, name } = base;
     const { keyState, keyName, liveKey } = answers;
-    // a hosted route's helper reads the hosted chain each time Claude Code connects, a stdio route's key is written in by
-    // the apply from the stdio chain; a route that sends a key has its name
+    // a hosted route's helper reads the hosted chain each time Claude Code connects, a stdio route's launcher reads the
+    // stdio chain at each start, and the apply writes a plain stdio entry's key in from it; a route that sends a key has its name
     const keyed = keyState && keyName !== undefined && !(entry.headers && entry.headers.Authorization) ? { state: keyState, name: keyName } : null;
     const chainFile = (files: string[]): string => required(files[0], `${row.id}: its key chain names no file`);
     // a bridge (0.4.0) reads its key and its URL names from the hosted chain each time the server starts, never through

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
+import { alive, put } from './helpers.ts';
 
 const BRIDGE = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-bridge.js');
 const HELPER = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js');
@@ -23,7 +24,6 @@ const K = 'SENTRY_ACCESS_TOKEN';
 const PKG = 'mcp-remote@0.16.0';
 const ARGS_TAIL = ['--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only'];
 const sha = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
-const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
 
 const bridge = () => requireCopied(BRIDGE);
@@ -348,7 +348,6 @@ const waitFor = async <T>(check: () => T, ms = 5000) =>
     while (Date.now() < end) { const v = check(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); }
     return null;
 };
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 test('SIGTERM to the bridge, or its stdin closing, ends mcp-remote and the bridge', { skip: process.platform === 'win32' }, async () => {
     const w = world();

@@ -12,9 +12,9 @@ import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
 import * as cli from '../scripts/core/claude-cli.ts';
 import { FILES, helperSource } from '../scripts/roots/roots.ts';
+import { seed } from './fix-helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
-import type { World } from './types.ts';
 const catalog = load();
 type Located = { file?: string; path?: string; root?: string };
 
@@ -27,7 +27,6 @@ const invOf = (extra: Partial<Inventory> = {}) => ({
     lists: { project: null, global: null }, roots: { map: { version: 1, global: null, projects: {} } }, ...extra,
 }) as Inventory;
 const regOf = (name: string, scope: string, entry: ServerEntry, rowId: string | null, route: string | null, extra: Partial<InvRegistration> = {}): InvRegistration => ({ name, scope, entry, rowId, route, own: !rowId, alfredRetired: false, choice: null, ...extra });
-const register = (w: World, name: string, entry: ServerEntry, scope: string) => assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(entry), '-s', scope], { cwd: w.project, env: w.env }).status, 0);
 
 test('connector names match a hosted row by prefix', () => {
     assert.deepStrictEqual(X.HOSTED_ROWS, ['context7', 'github', 'gitlab', 'atlassian', 'sentry']);
@@ -59,6 +58,22 @@ test("a plugin's servers are read from its .mcp.json and its manifest", () => {
         writeJson(path.join(c, '.claude-plugin', 'plugin.json'), { name: 'c', mcpServers: '../b/servers.json' });
         assert.deepStrictEqual(X.pluginServers(c), []);
         assert.deepStrictEqual([X.pluginServers(path.join(w.dir, 'none')), X.pluginServers(null)], [[], []]);
+    }
+    finally { w.clean(); }
+});
+
+test("a plugin's server declared later replaces one of its name, and an inline map in a manifest array is read, as Claude Code loads them", () => {
+    const w = world();
+    try
+    {
+        const a = path.join(w.dir, 'cache', 'a');
+        writeJson(path.join(a, '.mcp.json'), { mcpServers: { docs: C7 } });
+        writeJson(path.join(a, '.claude-plugin', 'plugin.json'), { name: 'a', mcpServers: { docs: GH } });
+        assert.deepStrictEqual(X.pluginServers(a), [{ server: 'docs', entry: GH }]);
+        const b = path.join(w.dir, 'cache', 'b');
+        writeJson(path.join(b, 'servers.json'), { mcpServers: { docs: C7 } });
+        writeJson(path.join(b, '.claude-plugin', 'plugin.json'), { name: 'b', mcpServers: [{ gh: GH }, './servers.json'] });
+        assert.deepStrictEqual(X.pluginServers(b), [{ server: 'gh', entry: GH }, { server: 'docs', entry: C7 }]);
     }
     finally { w.clean(); }
 });
@@ -110,8 +125,8 @@ test('own round-trips: a server left on its own is listed in its family root\'s 
     try
     {
         const data = path.join(w.dir, 'data');
-        register(w, 'github', GH, 'user');
-        register(w, 'c7', C7, 'local');
+        seed(w, 'github', 'user', GH);
+        seed(w, 'c7', 'local', C7);
         let inv = inventory.buildInventory({ project: w.project, env: w.env, data });
         assert.deepStrictEqual(X.items(inv, ['Atlassian'], catalog, { home: w.home }).map((x) => x.key), ['mcp:c7~local', 'mcp:github~user', 'connector:Atlassian']);
         const p = plan(inv, { existing: { 'mcp:github~user': 'own', 'mcp:c7~local': 'manage', 'connector:Atlassian': 'own' } }, { home: w.home, env: w.env, connectors: ['Atlassian'] });
@@ -136,7 +151,7 @@ test('own round-trips: a server left on its own is listed in its family root\'s 
         assert.deepStrictEqual(readJson(path.join(groot, 'mcps.json')).own, [{ connector: 'Atlassian', choice: 'own' }]);
         // a launch that changed since is no longer on its own
         assert.strictEqual(cli.runClaude(['mcp', 'remove', 'github', '-s', 'user'], { cwd: w.project, env: w.env }).status, 0);
-        register(w, 'github', { command: 'docker', args: ['run', '-i', '--rm', 'ghcr.io/github/github-mcp-server'] }, 'user');
+        seed(w, 'github', 'user', { command: 'docker', args: ['run', '-i', '--rm', 'ghcr.io/github/github-mcp-server'] });
         inv = inventory.buildInventory({ project: w.project, env: w.env, data });
         assert.strictEqual(inv.registrations.find((x) => x.name === 'github')!.choice, null);
     }
@@ -150,7 +165,7 @@ test('a 0.4.x record in a named root no registration points into is found throug
         const data = path.join(w.dir, 'data');
         const named = path.join(w.home, 'my-keys');
         writeJson(path.join(named, FILES.record), { version: 1, servers: [{ name: 'github', scope: 'user', fingerprint: 'url:api.githubcopilot.com/mcp', choice: 'own' }] });
-        register(w, 'github', GH, 'user');
+        seed(w, 'github', 'user', GH);
         assert.strictEqual(inventory.buildInventory({ project: w.project, env: w.env, data }).registrations[0]!.choice, null, 'no map: not found');
         writeJson(path.join(data, 'roots.json'), { version: 1, global: named, projects: {} });
         const inv = inventory.buildInventory({ project: w.project, env: w.env, data });

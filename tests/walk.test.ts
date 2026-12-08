@@ -16,17 +16,14 @@ import os from 'node:os';
 import path from 'node:path';
 import * as cursorMcp from '../scripts/cursor/cursor-mcp.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
+import { MAC, LINUX, WIN, PFILE } from './plan-helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { CursorWritePlanStep, ListWriteStep, Picks, WalkStep } from '../scripts/plan/types.ts';
 import type { Family } from '../scripts/roots/types.ts';
+import { inv } from './record-helpers.ts';
 const catalog = load();
-
-const MAC = { os: 'darwin', arch: 'arm64', project: '/work/shop' };
-const LINUX = { os: 'linux', arch: 'x64', project: '/work/shop' };
-const WIN = { os: 'win32', arch: 'x64', project: 'C:\\work\\shop' };
 const HOME = { darwin: '/Users/me', linux: '/home/me', win32: 'C:\\Users\\me' };
-const inv = (base: { os: string; arch: string; project: string }, extra: Record<string, unknown> = {}) => ({ version: 1, ...base, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], pluginServers: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, lists: { project: null, global: null }, ...extra }) as unknown as Inventory;
 const OPTS = (base: { os: string }) => ({ env: {}, home: HOME[base.os as keyof typeof HOME] });
 
 // one answer: the first option of each question, recorded as install.md and configure.md record it
@@ -340,7 +337,6 @@ function appsHome({ cursorDir = false, onPath = [] }: { cursorDir?: boolean; onP
 const C7_HTTP = { type: 'http', url: 'https://mcp.context7.com/mcp' };
 const c7reg = (scope = 'project'): InvRegistration => ({ name: 'c7', scope, entry: C7_HTTP, rowId: 'context7', route: 'remote', own: false, alfredRetired: false, choice: null });
 const c7listed = (scope: string, clients: string[]): ListServer => ({ name: 'c7', scope, row: 'context7', route: 'remote', clients, entry: C7_HTTP, key: null });
-const LIST = '/work/shop/.alfred-tools/mcps.json';
 
 test('the clients ask: two options, one recommended and first, following detection', () => {
     const withCursorDir = () => appsHome({ cursorDir: true });
@@ -358,7 +354,7 @@ test('the clients ask: two options, one recommended and first, following detecti
         assert.deepStrictEqual(answers[q.options.find((o) => o.label.startsWith('Claude Code only'))!.label], ['claude']);
     }
     // a list that already has a Cursor entry counts as found
-    const listed = inv(MAC, { lists: { project: { file: LIST, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
+    const listed = inv(MAC, { lists: { project: { file: PFILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
     assert.strictEqual(cursorMcp.cursorFound(appsHome(), listed), true);
     assert.deepStrictEqual(STATIC.clients.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only']);
 });
@@ -398,7 +394,7 @@ test('install for both writes the list with both clients and one cursor-write pe
 });
 
 test('configure: a clients change alone plans no mcp step', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () => {
-    const i = inv(MAC, { registrations: [c7reg()], lists: { project: { file: LIST, servers: [c7listed('project', ['claude'])], own: [] }, global: null } });
+    const i = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PFILE, servers: [c7listed('project', ['claude'])], own: [] }, global: null } });
     // the question: what the entry has now first and marked
     const b = allQuestions(i, { targets: ['mcp:c7~project'] }, catalog, OPTS(MAC));
     const q = b.targets['mcp:c7~project']!.clients!.question;
@@ -415,7 +411,7 @@ test('configure: a clients change alone plans no mcp step', { skip: process.plat
     assert.deepStrictEqual(lw.upserts.map((u) => [u.server.name, u.server.clients, u.after, u.server.entry]), [['c7', ['claude', 'cursor'], null, C7_HTTP]]);
     assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => [s.file, s.before]), [['/work/shop/.cursor/mcp.json', []]]);
     // and back to Claude Code only: the Cursor entry goes
-    const both = inv(MAC, { registrations: [c7reg()], lists: { project: { file: LIST, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
+    const both = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PFILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
     assert.deepStrictEqual(allQuestions(both, { targets: ['mcp:c7~project'] }, catalog, OPTS(MAC)).targets['mcp:c7~project']!.clients!.question.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only']);
     const back = plan(both, { change: { 'mcp:c7~project': { row: 'context7', clients: ['claude'] } } }, { env: {}, home: '/Users/me' });
     assert.deepStrictEqual(back.steps.filter((s) => s.op.startsWith('mcp-')), []);
@@ -423,7 +419,7 @@ test('configure: a clients change alone plans no mcp step', { skip: process.plat
 });
 
 test('configure remove takes the entry out of both apps and the list', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () => {
-    const i = inv(MAC, { registrations: [c7reg('local')], lists: { project: { file: LIST, servers: [c7listed('local', ['claude', 'cursor'])], own: [] }, global: null } });
+    const i = inv(MAC, { registrations: [c7reg('local')], lists: { project: { file: PFILE, servers: [c7listed('local', ['claude', 'cursor'])], own: [] }, global: null } });
     const p = plan(i, { remove: [{ kind: 'mcp', name: 'c7', scope: 'local' }] }, { env: {}, home: '/Users/me' });
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual(p.steps.map((s) => s.op), ['mcp-remove', 'list-write', 'cursor-write']);

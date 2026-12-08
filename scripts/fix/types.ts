@@ -27,7 +27,7 @@ export interface FixCtx
 }
 
 // A folder a fix needs from the user: the --input key and the question.
-export interface FindingInput
+interface FindingInput
 {
     id: string; // stored - do not rename
     prompt: string; // stored - do not rename
@@ -169,7 +169,9 @@ export interface FixQuestions
     pick: Question[][]; // stored - do not rename
     drift: DriftQuestion[][]; // stored - do not rename
 }
-// The flags the fix command reads.
+// The flags the fix command reads: the names of those that stand alone, and of those that take the next word as their value.
+export type SwitchFlag = 'detect' | 'questions' | 'json';
+export type ValueFlag = 'apply' | 'only' | 'input' | 'project' | 'tmp' | 'data';
 export interface FixArgs
 {
     input: Record<string, string>;
@@ -181,7 +183,6 @@ export interface FixArgs
     project?: string;
     tmp?: string;
     data?: string;
-    [flag: string]: unknown;
 }
 // What applyFixes is narrowed and run with.
 export interface FixOptions

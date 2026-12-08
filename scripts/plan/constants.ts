@@ -1,4 +1,7 @@
-// The plan's named values that no one question builder or reader owns.
+// The plan's named values: those no one question builder or reader owns, and those a builder, the plan command or a
+// shape check would otherwise declare beside its code.
+import type { Family } from '../roots/types.ts';
+import type { PlanMode } from './types.ts';
 
 // AskUserQuestion's limits: the options one question holds, and the questions one call carries.
 export const MAX_OPTIONS = 4;
@@ -10,4 +13,34 @@ export const NAME_UNSAFE_RUN = /[^A-Za-z0-9_-]+/g;
 export const EDGE_DASHES = /^-+|-+$/g;
 // The folder part of a per-project name when the project folder's name leaves nothing.
 export const PROJECT_NAME_FALLBACK = 'project';
+
+// The root questions (asks-roots.ts): one per scope family, its header and its text.
+export const ROOT_HEADER: Record<Family, string> = { project: 'Project root', global: 'Global root' };
+export const ROOT_TEXT: Record<Family, string> = {
+    project: "Which folder holds this project's keys, key helper and tool data (project and local scope)?",
+    global: 'Which folder holds the keys, key helper and tool data for every project (global scope)?',
+};
+// A root folder in configure's pick (asks-tool.ts): its label, and what a move of it moves.
+export const ROOT_LABEL: Record<Family, string> = { project: 'Project root folder', global: 'Global root folder' };
+export const ROOT_MOVES: Record<Family, string> = { project: "this project's keys, key helper and tool data", global: 'the keys, key helper and tool data for every project' };
+
+// What a user does about it wherever a plan or an ask says a child folder's session has no key (asks-keys.ts,
+// PARENT_HELPER_IN_CHILD).
+export const CHILD_FOLDER_REMEDY = 'start a session in the folder that holds `.mcp.json`, or move the server to Global with configure';
+
+// The picks file's fields (files/shapes.ts): the lists of names, and the maps.
+export const PICKS_LISTS = ['rows', 'targets', 'done', 'clients', 'skipped'];
+export const PICKS_MAPS = ['routes', 'scopes', 'names', 'roots', 'existing', 'tokens', 'recorded'];
+
+// The plan command's arguments (command.ts): the mode flags, the flags that take a value, the files a walk mode takes,
+// and the usage it prints with a refusal.
+export const MODE_FLAGS: Record<string, PlanMode> = { '--questions': 'questions', '--record': 'record', '--rewind': 'rewind', '--skip': 'skip' };
+export const VALUE_FLAGS: Record<string, 'data' | 'connectors' | 'out'> = { '--data': 'data', '--connectors': 'connectors', '--out': 'out' };
+export const WALK_FILES = 3;
+export const USAGE =
+    'usage: plan.mjs <inventory.json> <answers.json> [--out plan.json] [--data <dir>]\n' +
+    '       plan.mjs --questions <inventory.json> [<picks.json>] [--data <dir>] [--connectors <Name>,<Name>]\n' +
+    '       plan.mjs --record <inventory.json> <picks.json> <answers.json> <step.json> [--data <dir>] [--connectors <Name>,<Name>]\n' +
+    '       plan.mjs --rewind <inventory.json> <picks.json> <answers.json> [<pick>] [--data <dir>] [--connectors <Name>,<Name>]\n' +
+    '       plan.mjs --skip <inventory.json> <picks.json> <answers.json> <pick> [--data <dir>]';
 

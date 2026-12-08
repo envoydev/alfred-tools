@@ -29,7 +29,7 @@ import type { CliResult } from '../scripts/core/types.ts';
 import { TOKEN_VARS, withKeychainStub } from './helpers.ts';
 
 // what Harness.run hands back: the apply's report, or a stand-in marked skipped when the plan held errors
-export type RunReport = ApplyReport & { skipped?: boolean };
+type RunReport = ApplyReport & { skipped?: boolean };
 export interface HarnessRun
 {
     inv: Inventory;
@@ -40,7 +40,7 @@ export interface HarnessRun
 }
 
 // the REAL home, taken from the OS (not from HOME, which the harness overrides for its children)
-export const REAL_HOME = os.userInfo().homedir;
+const REAL_HOME = os.userInfo().homedir;
 const REAL_FILES = [
     path.join(REAL_HOME, '.claude.json'),
     path.join(REAL_HOME, '.claude', 'settings.json'),
@@ -76,7 +76,7 @@ function hashFile(f: string)
     try { return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } catch { return 'missing'; }
 }
 
-export const snapshot = () => Object.fromEntries([...REAL_FILES.map((f) => [f, hashFile(f)]), ...REAL_TREES.map((t) => [t, hashTree(t)])]);
+const snapshot = () => Object.fromEntries([...REAL_FILES.map((f) => [f, hashFile(f)]), ...REAL_TREES.map((t) => [t, hashTree(t)])]);
 
 export class Harness
 {
@@ -121,7 +121,7 @@ export class Harness
     {
         const dir = path.join(this.projects, name);
         fs.mkdirSync(dir, { recursive: true });
-        if (!fs.existsSync(path.join(dir, '.git'))) spawnSync('git', ['init', '-q', dir]);
+        if (!fs.existsSync(path.join(dir, '.git'))) { const init = spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' }); if (init.status !== 0) throw new Error(`harness: git init failed in ${dir} (exit ${init.status}): ${init.error?.message ?? init.stderr}`); }
         return fs.realpathSync(dir);
     }
 

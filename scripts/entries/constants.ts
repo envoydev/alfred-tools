@@ -1,4 +1,4 @@
-// The values entries/ names: the flags a catalog route's optionalArgs adds, and the places of a bridge launch's arguments.
+// The values entries/ names: the flags and argument places of the launches it builds and reads, and the patterns that read them.
 
 // Read back from an installed entry (currentOf), and edited by a change of the answer (plan/pick/entry.ts).
 export const EXECUTABLE_PATH_FLAG = '--executable-path';
@@ -29,3 +29,8 @@ export const SCRIPT_FILE = /\.[cm]?js$/i;
 // A hand-built key helper beside this plugin's mcp-headers.js: `mcp-headers-<anything>.js|.cjs|.mjs` (the user's own, as for
 // my-sonarqube). The plugin's own two files never match it.
 export const FOREIGN_HELPER_FILE = /^mcp-headers-.+\.[cm]?js$/i;
+
+// A helper or bridge launch's flag before each header pair, and the characters a pair's text splits at: `NAME=VAR` names an
+// entry of .mcps-secrets, `NAME:value` is a fixed value (the helper's parsePairs reads them the same way).
+export const HEADER_FLAG = '--header';
+export const PAIR_SEPARATOR = /[=:]/;

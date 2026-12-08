@@ -1824,8 +1824,11 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
 - `typescript-lsp`'s `<installPath>/.claude-plugin/plugin.json` holds `"lspServers": { "typescript": { "command":
   "typescript-language-server", "args": ["--stdio"], "extensionToLanguage": {...} } }`; `csharp-lsp`'s holds
   `"lspServers": { "csharp-ls": { "command": "csharp-ls", ... } }` (read 2026-12-01).
-- `lspServers` in a manifest is an inline map, or a `./` path or an array of them to JSON files; with no field the default
-  file is `<installPath>/.lsp.json`. Each file holds `{ <server name>: { command, ... } }`. Source:
+- `lspServers` in a manifest is a `./` path to a JSON file, an inline map, or an array of either. Claude Code loads
+  `<installPath>/.lsp.json` first, then each declared config in order, and a server name declared later replaces an
+  earlier one (https://code.claude.com/docs/en/plugins-reference, 'lspServers', read 2026-12-08); `mcpServers` loads the
+  same way after `.mcp.json` (same page, 'mcpServers'). Each file holds `{ <server name>: { command, ... } }`. Source
+  before 2026-12-08:
   `.claude/skills/plugin-packaging/references/manifest-and-marketplace.md` (read 2026-12-01).
 - TypeScript 7.0.2 (npm `latest`, https://www.npmjs.com/package/typescript) ships no `lib/tsserver.js`: `npm pack
   typescript@7.0.2 --dry-run`, 2026-12-01.

@@ -20,3 +20,6 @@ export const FIRST_CALL = 'node "${CLAUDE_PLUGIN_ROOT}/dist/';
 
 // a call left on a source entry, which a user's Node may not run
 export const OLD_ENTRY_CALL = /\bnode\s+["']?[^\s"']*scripts\/[a-z-]+\.ts/;
+
+// a home folder of a real user on macOS, Linux or Windows; a placeholder (<you>, ${USER}, a glob) is no path
+export const LOCAL_PATH = /\/Users\/[^\/\\\s'"`<>${}*]+\/|\/home\/[^\/\\\s'"`<>${}*]+\/|C:\\Users\\[^\/\\\s'"`<>${}*]+\\(?!<)/;

@@ -1,7 +1,7 @@
 // The lint's command rules (tests/lint-rules.ts): each one fires on a bad line and stays quiet on a good one.
 import test from 'node:test';
 import assert from 'node:assert';
-import { CALL, FIRST_CALL, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES } from './lint-rules.ts';
+import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES } from './lint-rules.ts';
 
 test('PLUGIN_ROOT_CALL flags a call that skips the plugin root', () =>
 {
@@ -58,4 +58,10 @@ test('OLD_NODE names the Node 26.13 floor', () =>
         OLD_NODE,
         'If a script fails to start with a `SyntaxError`, a `TypeError` that names a missing function, or an error naming a `node:` module, stop and tell the user: alfred-tools needs Node 26.13 or newer - `node --version` shows yours.',
     );
+});
+
+test('LOCAL_PATH catches a home folder of any user name on macOS, Linux and Windows, never a placeholder', () =>
+{
+    for (const text of ['/Users/Alice/x', '/Users/a.b-2/x', '/home/alice/x', 'C:\\Users\\a.b\\x']) assert.match(text, LOCAL_PATH, text);
+    for (const text of ['${CLAUDE_PLUGIN_ROOT}/x', 'C:\\Users\\<you>\\x', '/Users/<you>/x', '/home/${USER}/x', '~/x']) assert.doesNotMatch(text, LOCAL_PATH, text);
 });

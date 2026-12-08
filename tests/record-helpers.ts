@@ -6,15 +6,17 @@ import { allQuestions } from '../scripts/plan/asks-all.ts';
 import { nextQuestion } from '../scripts/plan/walk.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { recordStep } from '../scripts/plan/record.ts';
+import { MAC, inv as planInventory } from './plan-helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { Answers, McpAddStep, PickAnswer, Picks, Questions, StepAnswer, WalkStep } from '../scripts/plan/types.ts';
 
-export const catalog = load();
-export const MAC = { os: 'darwin', arch: 'arm64', project: '/work/shop' };
+const catalog = load();
+export { MAC };
 export const WIN = { os: 'win32', arch: 'x64', project: 'C:\\work\\my shop' };
-export const inv = (base: { os: string; arch: string; project: string }, extra: Record<string, unknown> = {}) => ({ version: 1, ...base, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], pluginServers: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, lists: { project: null, global: null }, ...extra }) as unknown as Inventory;
-export const homeOf = (base: { os: string }) => (base.os === 'win32' ? 'C:\\Users\\me' : '/Users/me');
-export const OPTS = (base: { os: string }) => ({ env: {}, home: homeOf(base) });
+// tests/plan-helpers.ts's inventory with no plugin servers and no list in either family
+export const inv = (base: { os: string; arch: string; project: string }, extra: Record<string, unknown> = {}) => planInventory(base, { pluginServers: [], lists: { project: null, global: null }, ...extra });
+const homeOf = (base: { os: string }) => (base.os === 'win32' ? 'C:\\Users\\me' : '/Users/me');
+const OPTS = (base: { os: string }) => ({ env: {}, home: homeOf(base) });
 
 // a registration as the plan writes a fresh install of `row`, read back as the inventory lists it
 export function installed(row: string, answers: PickAnswer = {}): InvRegistration

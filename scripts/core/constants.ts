@@ -1,6 +1,6 @@
 // The named values core/ reads: how a command is looked up and quoted on Windows, the claude CLI's limits, the names
-// a temp-folder write refuses, and the names several features share: a root folder's, the recommended mark, .mcp.json
-// and the scope list.
+// a temp-folder write refuses, and the names several features share: a root folder's, the recommended mark, .mcp.json,
+// the scope list and the files a step writes or hands on.
 
 // ---- Windows command lines (cmd-line.ts) ----------------------------------------------------------------------------
 export const PATH_LIST_SEPARATOR = ';';
@@ -15,7 +15,7 @@ export const SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
 // a launch through cmd.exe: the program cmd or cmd.exe, then /c before the program it starts
 export const CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
 export const CMD_RUN_FLAG_PATTERN = /^\/c$/i;
-// the characters cmd.exe reads as its own, each escaped with a caret (cross-spawn's metaCharsRegExp)
+// the characters cmd.exe reads as its own, each escaped with a caret (cross-spawn 7.0.6's metaCharsRegExp)
 export const CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
 
 // ---- the claude CLI (claude-cli.ts) ---------------------------------------------------------------------------------
@@ -46,6 +46,14 @@ export const RECOMMENDED_SUFFIX = ' (Recommended)';
 // the project's shared file of MCP servers, at a project's root and at a plugin's
 export const MCP_JSON = '.mcp.json';
 export const LSP_JSON = '.lsp.json';
+
+// ---- files a step writes or hands on (apply/ names them; fix/, entries/ and update/ write the same) -----------------
+// git's ignore file, written in a root, a data folder or serena's home
+export const GITIGNORE_FILE = '.gitignore';
+// npm's package file: ensureCommonjs writes one in a root
+export const PACKAGE_JSON = 'package.json';
+// the fetch job an apply leaves in <tmp> for fetch.ts
+export const FETCH_FILE = 'fetch.json';
 
 // ---- a registration's scopes (inventory/ and plan/ read them) -------------------------------------------------------
 // every scope a registration or a plugin install can have, in the inventory table's column order

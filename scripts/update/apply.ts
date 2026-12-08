@@ -81,7 +81,7 @@ function updateMcp(context: ApplyCtx, offer: McpOffer, tmp: string, log: Log): b
 // Code's entry is a hosted URL with its helper.
 function updateCursorPin(context: UpdateCtx, offer: CursorPinOffer, tmp: string, log: Log): boolean
 {
-    const scopes = offer.family === 'global' ? ['user'] : ['local', 'project'];
+    const scopes = offer.family === 'global' ? roots.SCOPES.global : roots.SCOPES.project;
     const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
     const before = ((familyList && familyList.servers) || []).filter((server) => (server.clients || []).includes('cursor')).map((server) => server.name);
     const steps: PlanStep[] = [

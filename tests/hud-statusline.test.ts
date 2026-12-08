@@ -177,3 +177,13 @@ test('removing the statusLine keeps the settings file\'s own mode, a group write
     assert.deepStrictEqual(read(dir), { model: 'x' });
     assert.deepStrictEqual(fs.readdirSync(dir), ['settings.json'], 'no temporary file left beside it');
 });
+
+test('a settings.json that cannot be read is named as unreadable, never as absent, and nothing is written', () =>
+{
+    const dir = account();
+    fs.mkdirSync(path.join(dir, 'settings.json'));
+    const r = removeHudStatusLine(dir, { platform: 'darwin' });
+    assert.strictEqual(r.removed, false);
+    assert.strictEqual(r.detail, `${path.join(dir, 'settings.json')} cannot be read (EISDIR) - its statusLine is left`);
+    assert.deepStrictEqual(fs.readdirSync(dir), ['settings.json']);
+});

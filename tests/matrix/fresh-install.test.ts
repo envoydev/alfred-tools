@@ -10,7 +10,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as cli from '../../scripts/core/claude-cli.ts';
 import * as account from '../../scripts/core/account.ts';
 import { load } from '../../scripts/catalog/catalog.ts';
 import * as keys from '../../scripts/keys/keys.ts';
@@ -23,10 +22,10 @@ import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import { entryStrings, localPathsOutside } from './local-paths.ts';
 import type { StoredEntry } from './local-paths.ts';
+import { skipAll } from './matrix-helpers.ts';
 const catalog = load();
 const spec = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fresh-answers.json'), 'utf8'));
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-fresh-'));
 test.after(() => { keepWritten(root, 'fresh-install'); fs.rmSync(root, { recursive: true, force: true }); });
 

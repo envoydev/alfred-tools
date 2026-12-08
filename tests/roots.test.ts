@@ -10,22 +10,21 @@ import * as roots from '../scripts/roots/roots.ts';
 import * as asks from '../scripts/plan/asks-all.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import { OTHER_RE } from './ask-texts.ts';
+import { MAC, inv as inventoryOf, reg } from './plan-helpers.ts';
 import * as lists from '../scripts/mcps-list/mcps-list.ts';
-import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
+import type { Inventory } from '../scripts/inventory/types.ts';
 import type { Machine } from '../scripts/entries/types.ts';
 import type { Picks } from '../scripts/plan/types.ts';
 import type { Family, RecordEntry } from '../scripts/roots/types.ts';
-import type { ServerEntry } from '../scripts/core/types.ts';
 import { BRIDGE_VERSION } from '../scripts/copied/mcp-bridge.js';
 // POSIX fixture paths (/work/shop): on a Windows host node's path module resolves them under a drive
 const POSIX_FIXTURE = process.platform === 'win32' && 'NOT RUN: POSIX fixture paths meet node\'s win32 path module on this host';
 
 const catalog = catalogLib.load();
 // alfred-code 3.9.2's pattern, cited where it lives
-const inv = (extra: Partial<Inventory> = {}) => ({ version: 1, project: '/work/shop', os: 'darwin', arch: 'arm64', cli: { ok: true }, unreadable: [], registrations: [], plugins: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, ...extra }) as Inventory;
+const inv = (extra: Partial<Inventory> = {}) => inventoryOf(MAC, { ...extra });
 const ctxOf = (present: string[] = [], extra: Partial<Machine> = {}): Machine => ({ project: '/work/shop', home: '/Users/me', platform: 'darwin', catalog, exists: (p: string) => present.includes(p), ...extra });
 const ids = (list: { id: string }[]) => list.map((o) => o.id);
-const reg = (name: string, scope: string, entry: ServerEntry, rowId: string | null, route: string | null): InvRegistration => ({ name, scope, entry, rowId, route, own: !rowId, alfredRetired: false });
 const ALFRED_SET_UP = '/work/shop/.alfred/.gitignore';
 
 test('project root options: .alfred first where alfred-code is set up, else .alfred-tools; \'A folder you name\' last', () => {
@@ -113,7 +112,7 @@ test('each option\'s description gives the exact folder on this machine; the glo
     assert.doesNotMatch(project[2]!.description!, /does not read keys/);
 });
 
-test('roots map: missing or malformed reads empty with a note; a second project goes beside the first; the key is the trust root', () => {
+test('roots map: missing or malformed reads empty with a note; a second project goes beside the first; the key is the trust root', { skip: spawnSync('git', ['--version']).status !== 0 && 'NOT RUN: git is not on PATH' }, () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-roots-')));
     try
     {
@@ -134,7 +133,7 @@ test('roots map: missing or malformed reads empty with a note; a second project 
         const repo = path.join(dir, 'repo');
         const child = path.join(repo, 'web');
         fs.mkdirSync(child, { recursive: true });
-        spawnSync('git', ['init', '-q'], { cwd: repo });
+        assert.strictEqual(spawnSync('git', ['init', '-q'], { cwd: repo }).status, 0, 'git init');
         assert.strictEqual(roots.mapKey(child), fs.realpathSync.native(repo));
         const other = path.join(dir, 'other');
         fs.mkdirSync(other);

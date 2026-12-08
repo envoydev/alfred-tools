@@ -19,6 +19,7 @@ import * as roots from '../../scripts/roots/roots.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import * as fake from '../fake-mcp-http.ts';
 import * as fakeOauth from '../fake-oauth-http.ts';
+import { writeJson } from '../helpers.ts';
 import type { ServerEntry } from '../../scripts/core/types.ts';
 import type { McpsList } from '../../scripts/mcps-list/types.ts';
 import { Harness } from '../harness.ts';
@@ -26,24 +27,13 @@ import { keepWritten } from '../proof/matrix-keep.ts';
 import { makeCtx, checkUpdates } from '../../scripts/update/check.ts';
 import { applyUpdates } from '../../scripts/update/apply.ts';
 import * as inventory from '../../scripts/inventory/inventory.ts';
+import { NETWORK, START_MS, approveProjectServers, expand, skipAll, stop, which } from './matrix-helpers.ts';
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-cursor-'));
 const h = new Harness({ root });
-const NETWORK = /could not resolve|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ECONNRESET|fetch failed|network/i;
-const START_MS = 600000;
 
 const children: ChildProcess[] = [];
-const stop = (child: ChildProcess) =>
-{
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
-    else try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
-};
 test.after(() => { children.forEach(stop); keepWritten(root, 'cursor'); fs.rmSync(root, { recursive: true, force: true }); });
-
-const which = (bin: string) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], { encoding: 'utf8' }).status === 0;
-const expand = (s: string, env: Record<string, string | undefined>) => s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_: string, k: string, d: string | undefined) => (env[k] !== undefined ? env[k]! : d !== undefined ? d : ''));
 
 // A minimal MCP client over stdio: initialize, then each request in turn. -> { ok, results?, why? }
 // what a server's tools/list and tools/call answer, the parts read here
@@ -217,7 +207,7 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
         // 4. a second Claude account of the same machine user: Claude Code itself starts the project's entry, no sign-in
         const acct2 = path.join(hh.root, 'account2');
         fs.mkdirSync(acct2, { recursive: true });
-        fs.writeFileSync(path.join(acct2, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
+        approveProjectServers(acct2);
         const h2 = { env: { ...env, CLAUDE_CONFIG_DIR: acct2 } };
         fake.trust(h2, p);
         const got = await fake.claude(p, ['mcp', 'get', 'atlassian'], h2.env, 240000);
@@ -345,7 +335,7 @@ test('M2 Cursor CLI: each server enabled starts and lists its tools; serena list
 test('M7 a workspace under Cursor CLI: each child lists the root\'s serena, the root lists it once; a plain-folder member of a root repo lists the root\'s and gets the note', { skip: skipAll || noAgent, timeout: START_MS }, (t) =>
 {
     const hh = new Harness({ root: path.join(root, 'm7') });
-    const writeRecord = (dir: string, doc: unknown) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(doc)); };
+    const writeRecord = (dir: string, doc: unknown) => writeJson(path.join(dir, '.alfred', 'workspace.json'), doc);
     const listed = (cwd: string) => agent(hh, cwd, ['list']).out.split('\n').filter((l) => /^\s*serena\b/.test(l)).length;
     for (const rootInGit of [false, true])
     {

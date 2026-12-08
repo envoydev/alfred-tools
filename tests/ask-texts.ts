@@ -5,6 +5,7 @@ import { allQuestions } from '../scripts/plan/asks-all.ts';
 import { ownStep } from '../scripts/plan/walk.ts';
 import * as existing from '../scripts/inventory/existing.ts';
 import { plan } from '../scripts/plan/plan.ts';
+import { MAC } from './plan-helpers.ts';
 import type { CatalogRow } from '../scripts/catalog/types.ts';
 import type { Inventory, InvRegistration, PluginServer } from '../scripts/inventory/types.ts';
 import type { Question } from '../scripts/plan/types.ts';
@@ -14,7 +15,6 @@ import type { Question } from '../scripts/plan/types.ts';
 export const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b/;
 export const sendsToOther = (text: unknown) => OTHER_RE.test(String(text)) || /under Other/.test(String(text));
 
-const MAC = { os: 'darwin', arch: 'arm64', project: '/work/shop' };
 const WIN = { os: 'win32', arch: 'x64', project: 'C:\\my work\\shop' };
 // Task 4's four fixtures: macOS and a spaced Windows project and profile, each without and with alfred-code
 const FIXTURES = [[MAC, '/Users/me', false], [MAC, '/Users/me', true], [WIN, 'C:\\Users\\Jo Doe', false], [WIN, 'C:\\Users\\Jo Doe', true]] as [{ os: string; arch: string; project: string }, string, boolean][];
@@ -27,7 +27,7 @@ const qOf = (x: { question?: Question } | null | undefined): Question[] => (x &&
 // -> [{ where, question }] over the four fixtures: the static asks, the picks, configure's groups and removes, every tool's
 // and every target's questions, the roots, the key names, the settings, a bridge's URL names, the servers already set up
 // and those on their own.
-export function walkQuestions(): { where: string; question: Question }[]
+function walkQuestions(): { where: string; question: Question }[]
 {
     const catalog = catalogLib.load();
     const out: { where: string; question: Question }[] = [];

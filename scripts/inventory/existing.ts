@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as account from '../core/account.ts';
 import * as roots from '../roots/roots.ts';
-import { ALL_SCOPES, LSP_JSON, MCP_JSON, RECOMMENDED_SUFFIX } from '../core/constants.ts';
+import { ALL_SCOPES, LSP_JSON, MCP_JSON, PLUGIN_MANIFEST, RECOMMENDED_SUFFIX } from '../core/constants.ts';
 import { parseJson } from '../core/json-file.ts';
 import { isRecord, isServerEntry } from '../core/guards.ts';
 import { fingerprintKey } from '../catalog/catalog.ts';
@@ -16,7 +16,7 @@ import { INHERITED_OWN_SCOPE } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Live, OwnEntry } from '../mcps-list/types.ts';
-import type { DeclaredServer, ExistingItem, Inventory, InvRegistration, LspServer, PluginServer } from './types.ts';
+import type { DeclaredPart, DeclaredServer, ExistingItem, Inventory, InvRegistration, LspServer, PluginServer } from './types.ts';
 
 // the rows with a hosted route: the only ones a connector can be
 export const HOSTED_ROWS = ['context7', 'github', 'gitlab', 'atlassian', 'sentry'];
@@ -43,45 +43,51 @@ function serversIn(doc: unknown): DeclaredServer[]
     return Object.entries(map).flatMap(([server, entry]) => (isEntry(entry) ? [{ server, entry }] : []));
 }
 
-// The MCP servers a plugin provides, read from its install folder: its .mcp.json, then the manifest's mcpServers - inline,
-// or a `./` path (or several) to a file inside the plugin. A file that cannot be read gives nothing. -> [{ server, entry }]
+// What a manifest field declares inside the plugin, in its order: an inline map, or a file a `./` path names that stays in
+// the plugin folder. The field is one of them or an array of them; `skip` is the default file, which is read already.
+function declaredParts(installPath: string, field: unknown, skip: string): DeclaredPart[]
+{
+    return (Array.isArray(field) ? field : [field]).flatMap((part: unknown): DeclaredPart[] =>
+    {
+        if (isRecord(part)) return [{ inline: part }];
+        if (typeof part !== 'string') return [];
+        const relativePath = path.relative(installPath, path.resolve(installPath, part));
+        if (!part.startsWith('./') || !relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath) || relativePath === skip) return [];
+        return [{ file: path.join(installPath, relativePath) }];
+    });
+}
+
+// Each server name once, in the place it first takes: one declared later replaces an earlier one of its name, as Claude
+// Code loads them (plugins-reference, 'mcpServers' and 'lspServers').
+function lastByServer<Server extends { server: string }>(servers: Server[]): Server[]
+{
+    return [...new Map(servers.map((server): [string, Server] => [server.server, server])).values()];
+}
+
+// The MCP servers a plugin provides, read from its install folder as Claude Code loads them: its .mcp.json, then each
+// shape the manifest's mcpServers declares - an inline map, or a `./` path to a file inside the plugin, or an array of
+// them. A bundle, a URL and a file that cannot be read give nothing.
 export function pluginServers(installPath: unknown): DeclaredServer[]
 {
     if (!installPath || typeof installPath !== 'string') return [];
     const out = serversIn(readJsonFile(path.join(installPath, MCP_JSON)));
-    const manifest = readJsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'));
-    const declared = isRecord(manifest) ? manifest['mcpServers'] : undefined;
-    if (isRecord(declared)) out.push(...serversIn({ mcpServers: declared }));
-    for (const serverPath of typeof declared === 'string' ? [declared] : Array.isArray(declared) ? declared.filter((item) => typeof item === 'string') : [])
-    {
-        const relativePath = path.relative(installPath, path.resolve(installPath, serverPath));
-        if (!serverPath.startsWith('./') || !relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath) || relativePath === MCP_JSON) continue;
-        out.push(...serversIn(readJsonFile(path.join(installPath, relativePath))));
-    }
-    const seen = new Set<string>();
-    return out.filter((server) => !seen.has(server.server) && seen.add(server.server));
+    const manifest = readJsonFile(path.join(installPath, PLUGIN_MANIFEST));
+    const field = isRecord(manifest) ? manifest['mcpServers'] : undefined;
+    for (const part of declaredParts(installPath, field, MCP_JSON)) out.push(...serversIn('inline' in part ? { mcpServers: part.inline } : readJsonFile(part.file)));
+    return lastByServer(out);
 }
 
-// The LSP servers a plugin declares, read from its install folder: the manifest's `lspServers` - inline, or a `./` path (or
-// several) to a JSON file inside the plugin, each file `{ <server>: { command } }` - and, with no such field, the default
-// `.lsp.json`. A file that cannot be read gives nothing. Each server name once, the first wins.
+// The LSP servers a plugin declares, read from its install folder as Claude Code loads them: its .lsp.json, then each
+// config the manifest's lspServers declares - an inline map, or a `./` path to a JSON file inside the plugin, or an array
+// of them; each file `{ <server>: { command } }`. A file that cannot be read gives nothing.
 export function pluginLspServers(installPath: unknown): LspServer[]
 {
     if (!installPath || typeof installPath !== 'string') return [];
-    const manifest = readJsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'));
-    const declared = isRecord(manifest) ? manifest['lspServers'] : undefined;
-    const out: LspServer[] = [];
-    if (declared === undefined) out.push(...lspServersIn(readJsonFile(path.join(installPath, LSP_JSON))));
-    else if (isRecord(declared)) out.push(...lspServersIn(declared));
-    else
-        for (const serverPath of typeof declared === 'string' ? [declared] : Array.isArray(declared) ? declared.filter((item) => typeof item === 'string') : [])
-        {
-            const relativePath = path.relative(installPath, path.resolve(installPath, serverPath));
-            if (!serverPath.startsWith('./') || !relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath)) continue;
-            out.push(...lspServersIn(readJsonFile(path.join(installPath, relativePath))));
-        }
-    const seen = new Set<string>();
-    return out.filter((server) => !seen.has(server.server) && seen.add(server.server));
+    const out = lspServersIn(readJsonFile(path.join(installPath, LSP_JSON)));
+    const manifest = readJsonFile(path.join(installPath, PLUGIN_MANIFEST));
+    const field = isRecord(manifest) ? manifest['lspServers'] : undefined;
+    for (const part of declaredParts(installPath, field, LSP_JSON)) out.push(...lspServersIn('inline' in part ? part.inline : readJsonFile(part.file)));
+    return lastByServer(out);
 }
 const lspServersIn = (doc: unknown): LspServer[] => (isRecord(doc)
     ? Object.entries(doc).flatMap(([server, entry]) => (isRecord(entry) && typeof entry['command'] === 'string' && entry['command'] !== '' ? [{ server, command: entry['command'] }] : []))

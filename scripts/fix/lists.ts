@@ -1,5 +1,5 @@
 // The fixes for the list, <root>/mcps.json (spec D1, D9). A row of kind `file` names no `fix` function: its `steps`
-// function plans list-write and the rest, which fix.ts's file pass runs through apply.ts as one plan.
+// function plans list-write and the rest, which fix.ts's file pass runs through apply/run.ts as one plan.
 //
 // list-import: a managed registration with no entry in its family's list, or the 0.4.x record, moves onto
 // the list - each registration as read with clients claude, the record's own entries as they are, and the record moved
@@ -21,9 +21,9 @@ import * as workspace from '../roots/workspace.ts';
 import { deepEqual } from '../core/json-file.ts';
 import * as serenaConfig from '../apply/serena-config.ts';
 import { inTreeFolders } from '../apply/serena-folder-move.ts';
-import { fieldOf, isManaged } from './common.ts';
+import { fieldOf, isManaged, rootsOf } from './common.ts';
 import { restoredLauncher, restoreLauncherSteps } from './key-to-launcher.ts';
-import { READ_GUARD_RESIDUAL } from './constants.ts';
+import { FIX_ID, READ_GUARD_RESIDUAL } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { CatalogRow } from '../catalog/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
@@ -33,13 +33,10 @@ import type { DriftWhere, Finding, FixCtx } from './types.ts';
 const pathOf = (context: { platform: string }) => pathFor(context.platform);
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-// The family's roots as install would take them: the root in use, else the recommended one.
-const rootsOf = (context: FixCtx) => roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog }).roots;
-
 // What a server brought into a list where only some servers have Cursor is told: it is Claude Code only, and configure adds Cursor.
 export const mixedNote = (names: string[]): string => `${names.join(', ')}: set up for Claude Code only - the list's servers are not all on Cursor; /alfred-tools:configure (Apps) adds Cursor`;
 
-// -> [{ id, name: <list file>, scope: null, family, servers, record: <the 0.4.x record> | null, found }]
+// One finding per family, named by its list file: the managed servers it lacks, and the 0.4.x record still beside it.
 export function listImportDetect(context: FixCtx): Finding[]
 {
     const pathApi = pathOf(context);
@@ -59,7 +56,7 @@ export function listImportDetect(context: FixCtx): Finding[]
         if (!servers.length && !record) continue;
         const what = [servers.length ? `${plural(servers.length, 'managed server')} not in it (${servers.map((server) => server.name).join(', ')})` : null, record ? `${record} still holds the servers left on their own` : null].filter(Boolean);
         const afterNote = servers.length && adoptedClients(context.inventory, family).mixed ? mixedNote(servers.map((server) => server.name)) : undefined;
-        out.push({ id: 'list-import', name: file, scope: null, family, servers, record, found: `${file}: ${what.join('; ')}`, ...(afterNote ? { afterNote } : {}) });
+        out.push({ id: FIX_ID.listImport, name: file, scope: null, family, servers, record, found: `${file}: ${what.join('; ')}`, ...(afterNote ? { afterNote } : {}) });
     }
     return out;
 }
@@ -129,17 +126,17 @@ export function readGuardDetect(context: FixCtx): Finding[]
     const signIns = has(roots.FILES.signIns);
     if (signIns) { want.push(roots.READ_GUARD.signIns); why.push(`${pathApi.join(signIns, roots.FILES.signIns)}/`); }
     if (!want.length) return [];
-    const bad = (file: string): Finding => ({ id: 'read-guard', name: file, scope: null, rules: want, found: `${file}: not a settings object alfred-tools can read`, blocked: `add ${want.join(' and ')} to permissions.deny yourself` });
+    const bad = (file: string): Finding => ({ id: FIX_ID.readGuard, name: file, scope: null, rules: want, found: `${file}: not a settings object alfred-tools can read`, blocked: `add ${want.join(' and ')} to permissions.deny yourself` });
     const out: Finding[] = [];
     const residual = context.platform === 'win32' ? READ_GUARD_RESIDUAL.win32 : READ_GUARD_RESIDUAL.sandboxed;
     const current = readGuardOf(context, want);
     if (current.bad) out.push(bad(current.file));
-    else if (current.rules.length) out.push({ id: 'read-guard', name: current.file, scope: null, rules: current.rules, found: `${current.file} does not deny ${current.rules.join(' or ')} - an AI session's Read tool can open ${why.join(' and ')}${residual}` });
+    else if (current.rules.length) out.push({ id: FIX_ID.readGuard, name: current.file, scope: null, rules: current.rules, found: `${current.file} does not deny ${current.rules.join(' or ')} - an AI session's Read tool can open ${why.join(' and ')}${residual}` });
     for (const dir of configDirsWithPlugin(context.home, pathApi.dirname(current.file), context.platform))
     {
         const guard = readGuardOf(context, want, dir);
         if (guard.bad) out.push(bad(guard.file));
-        else if (guard.rules.length) out.push({ id: 'read-guard', name: guard.file, scope: null, rules: guard.rules, found: `${dir} has alfred-tools installed and does not deny ${guard.rules.join(' or ')} - an AI session's Read tool can open ${why.join(' and ')}${residual}`, afterNote: `${dir}: read guard added - it keeps its own plugin data, so an update there may offer a declined uninstall again` });
+        else if (guard.rules.length) out.push({ id: FIX_ID.readGuard, name: guard.file, scope: null, rules: guard.rules, found: `${dir} has alfred-tools installed and does not deny ${guard.rules.join(' or ')} - an AI session's Read tool can open ${why.join(' and ')}${residual}`, afterNote: `${dir}: read guard added - it keeps its own plugin data, so an update there may offer a declined uninstall again` });
     }
     return out;
 }
@@ -190,7 +187,7 @@ export function serenaProjectFolderDetect(context: FixCtx): Finding[]
         if (same && !movable.length) continue;
         const stays = inTree.flatMap((folder) => (folder.reason === null ? [] : [`${folder.from} stays - ${folder.reason}`]));
         const found = same ? `${file} sets ${serenaConfig.FOLDER_KEY}, and ${movable.length} listed project${movable.length === 1 ? ' still keeps' : 's still keep'} a .serena folder inside the project - it moves to ${home}/projects${stays.length ? `; ${stays.join('; ')}` : ''}` : `${file} does not set ${serenaConfig.FOLDER_KEY} - serena keeps each project's .serena folder inside the project`;
-        out.push({ id: 'serena-project-folder', name: file, scope: null, file, path: home, shared: Boolean(editable.shared), found, ...(editable.shared ? { note: serenaConfig.planNote(registration.entry, { platform: context.platform }) } : {}) });
+        out.push({ id: FIX_ID.serenaProjectFolder, name: file, scope: null, file, path: home, shared: Boolean(editable.shared), found, ...(editable.shared ? { note: serenaConfig.planNote(registration.entry, { platform: context.platform }) } : {}) });
     }
     return out;
 }
@@ -357,7 +354,7 @@ export function clientDriftSteps(finding: Finding, context: FixCtx, input: Recor
         if (launched) entry = launched;
         if (kept.holdsKept(entry) && listServer.key && row && routeId && tokenVar)
         {
-            const resolvedRoots = roots.resolveRoots(context.inventory, null, { project: context.inventory.project, home: context.home, platform: context.platform, catalog }).roots;
+            const resolvedRoots = rootsOf(context);
             const at = keys.valueIn(keys.stdioChain({ scope: fieldOf(finding, 'scope'), projectRoot: resolvedRoots.project, globalRoot: resolvedRoots.global, platform: context.platform }), listServer.key);
             if (at) entry = keys.fillKeys(entry, row, routeId, fieldOf(finding, 'scope'), { [tokenVar]: at.value });
         }

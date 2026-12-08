@@ -1,21 +1,21 @@
 // Narrowing for a value read from outside - a parsed JSON file, a CLI's output, a caught throw - so that no reader
 // casts it: each guard checks what its type claims.
-// The plain-object, string-list and string-map checks are core/shapes.ts's, re-exported here.
+// The plain-object and string-list checks are core/shapes.ts's, re-exported here.
 import { isRecord, isTextList, isTextMap } from './shapes.ts';
 import type { AccountProject, Json, JsonObject, ServerEntry, ServerMap } from './types.ts';
 
-export { isRecord, isTextList, isTextMap };
+export { isRecord, isTextList };
 export const isString = (value: unknown): value is string => typeof value === 'string';
 const isOptionalString = (value: unknown): value is string | undefined => value === undefined || isString(value);
 
 // A value JSON.parse could have returned: what a parsed document holds all the way down.
-export function isJson(value: unknown): value is Json
+function isJson(value: unknown): value is Json
 {
     if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return true;
     if (Array.isArray(value)) return value.every(isJson);
     return isRecord(value) && Object.values(value).every(isJson);
 }
-export const isJsonObject = (value: unknown): value is JsonObject => isRecord(value) && isJson(value);
+const isJsonObject = (value: unknown): value is JsonObject => isRecord(value) && isJson(value);
 
 // One server as Claude Code writes it: its string fields strings, `args` a list of strings, `env` and `headers` maps of
 // strings, anything else JSON.

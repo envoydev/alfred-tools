@@ -11,7 +11,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as cli from '../../scripts/core/claude-cli.ts';
 import * as account from '../../scripts/core/account.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import { buildEntry } from '../../scripts/entries/entry.ts';
@@ -23,8 +22,9 @@ import type { ServerEntry } from '../../scripts/core/types.ts';
 import type { MachineProbe } from '../../scripts/fix/types.ts';
 import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
+import { noMachine } from '../fix-helpers.ts';
+import { skipAll } from './matrix-helpers.ts';
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-scn-'));
 test.after(() => { keepWritten(root, 'scenarios'); fs.rmSync(root, { recursive: true, force: true }); });
 const h = new Harness({ root });
@@ -141,7 +141,7 @@ test('an update with a stale pin: the registry\'s newer, old-enough release is w
     const lines: string[] = [];
     // a fetch file is handed on, so update keeps its <tmp>: under the root, which test.after removes
     const tmp = fs.mkdtempSync(path.join(root, 'update-'));
-    const code = await runUpdateCommand(['--apply', 'mcp:serena~user', '--no-refresh', '--tmp', tmp, '--project', p], { env: h.env, out: (s) => lines.push(s), registry, now, machine: { which: () => null, run: () => ({ status: 1 }), nodeVersion: process.versions.node } as unknown as MachineProbe });
+    const code = await runUpdateCommand(['--apply', 'mcp:serena~user', '--no-refresh', '--tmp', tmp, '--project', p], { env: h.env, out: (s) => lines.push(s), registry, now, machine: noMachine({ nodeVersion: process.versions.node }) });
     assert.strictEqual(code, 0, lines.join('\n'));
     const got = reg(p, 'serena', 'user');
     assert.strictEqual(pinnedVersion(got.entry, 'serena-agent'), '1.5.0', 'the 2-day-old 1.6.0 is held back');
@@ -283,7 +283,7 @@ for (const f of FIXES)
         add(p, name, seeded, 'local');
         const mk = () => makeCtx({
             inventory: h.inventory(p), catalog, env: { ...h.env, ...(f.env || {}) }, platform: f.platform, arch: f.arch || 'x64',
-            machine: { exists: () => false, realpath: () => null, which: () => null, run: () => ({ status: 1, stdout: '', stderr: '' }), nodeVersion: process.versions.node, ...(f.machine || {}) },
+            machine: noMachine({ nodeVersion: process.versions.node, ...(f.machine || {}) }),
         });
         const found = detectAll(mk(), { only: name }).found.filter((x) => x.id === f.id);
         assert.strictEqual(found.length, 1, `${f.id} not found on ${JSON.stringify(seeded)}`);
@@ -311,7 +311,7 @@ test('fix windows-mcp-one-per-desktop: two real registrations on a simulated win
         add(p, 'wd-b', freshEntry('windows-control', 'win32'), 'user');
         // x64 as the FIXES cases: an ARM64 host would fire windows-arm-python on the same entries
         const mk = () => makeCtx({ inventory: h.inventory(p), catalog, env: h.env, platform: 'win32', arch: 'x64',
-            machine: { exists: () => false, realpath: () => null, which: () => null, run: () => ({ status: 1, stdout: '', stderr: '' }), nodeVersion: process.versions.node } });
+            machine: noMachine({ nodeVersion: process.versions.node }) });
         const detected = detectAll(mk(), { only });
         assert.strictEqual(detected.found.length, 1, JSON.stringify(detected.found));
         // the shared account may hold other cases' windows-mcp entries: these two are named, the count is not asserted

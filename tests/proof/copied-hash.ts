@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const COPIED = ['mcp-headers.js', 'mcp-bridge.js', 'serena-context.yml'];
+const COPIED = ['mcp-headers.js', 'mcp-bridge.js', 'serena-context.yml'];
 
 export function copiedHashes(tree: string)
 {

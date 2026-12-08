@@ -10,12 +10,12 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import * as keys from '../scripts/keys/keys.ts';
 import * as helper from '../scripts/copied/mcp-headers.js';
+import { put } from './helpers.ts';
 
 const SOURCE = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js');
 // The copied files stay CommonJS: a test that loads one by its path loads it through a require.
 const requireCopied = createRequire(import.meta.url);
 const G = 'GITHUB_PERSONAL_ACCESS_TOKEN';
-const put = (file: string, text: string | Buffer) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
 
 function world()

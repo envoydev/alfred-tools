@@ -39,7 +39,7 @@ export interface ApplyCtx extends UpdateCtx
 }
 
 // What every offer carries, and the fields the check, the asks and the order read on any offer.
-export interface OfferBase
+interface OfferBase
 {
     kind: string; // stored - do not rename
     id: string; // stored - do not rename

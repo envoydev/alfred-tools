@@ -30,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as cli from '../../scripts/core/claude-cli.ts';
-import { withKeychainStub } from '../helpers.ts';
+import { withKeychainStub, writeJson } from '../helpers.ts';
 
 const FAKE = path.resolve(import.meta.dirname, '..', 'fake-mcp-server.ts');
 const WIN = process.platform === 'win32';
@@ -41,7 +41,7 @@ const KEEP = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC',
 const DUP_TAGS = new Set(['ws', 'api', 'local']);
 
 // one throwaway world of the probe: its folders, its environment and the count of CLI calls made in it
-export interface TreeWorld
+interface TreeWorld
 {
     name: string;
     root: string;
@@ -59,7 +59,7 @@ export interface TreeWorld
     seq: number;
 }
 // one CLI call: its exit, its output and the servers it started
-export interface Called
+interface Called
 {
     status: number | null;
     out: string;
@@ -77,14 +77,13 @@ interface Measured
 }
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const writeJson = (file: string, doc: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`); };
 const readJson = (file: string) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const entry = (tag: string) => ({ command: process.execPath, args: [FAKE, 'answer', '--log', '${PT_PROBE_LOG}', '--tag', tag] });
 const servers = (map: Record<string, string>) => ({ mcpServers: Object.fromEntries(Object.entries(map).map(([name, tag]) => [name, entry(tag)])) });
 const nameOf = (tag: string) => (DUP_TAGS.has(tag) ? 'dup' : tag);
 const list = (items: Iterable<string>) => `[${[...items].join(', ')}]`;
 
-export function world(S: string, name: string, claudeDir?: string | null)
+function world(S: string, name: string, claudeDir?: string | null)
 {
     const root = path.join(S, name);
     const home = path.join(root, 'home');
@@ -121,7 +120,7 @@ export function world(S: string, name: string, claudeDir?: string | null)
 }
 
 // One CLI call with its own start log. -> { status, out, started: [{ tag, cwd }] }
-export function call(d: TreeWorld, cwd: string, args: string[], timeout = 90000): Called
+function call(d: TreeWorld, cwd: string, args: string[], timeout = 90000): Called
 {
     const log = path.join(d.logs, `${String(++d.seq).padStart(3, '0')}.log`);
     const r = cli.runClaude(args, { cwd, env: { ...d.env, PT_PROBE_LOG: log }, timeout });
@@ -140,7 +139,7 @@ const cwdsOf = (d: TreeWorld, r: Called) => [...new Set(r.started.map((s) => rel
 
 // `claude mcp list` -> { name: connected | pending | rejected | failed | <text> }
 const word = (s: string) => (/Connected/.test(s) ? 'connected' : /Pending/.test(s) ? 'pending' : /Rejected/.test(s) ? 'rejected' : /Failed/i.test(s) ? 'failed' : s.trim());
-export function listed(out: string)
+function listed(out: string)
 {
     const map: Record<string, string> = {};
     for (const line of out.split(/\r?\n/))
@@ -313,7 +312,7 @@ function measure(only: string[], S: string, claudeDir: string | null, print: (li
 }
 
 // The fact block Task 5 encodes. A value outside the named set is printed as `other (...)`: the plan's stop.
-export function facts(res: Measured)
+function facts(res: Measured)
 {
     const out: string[] = [];
     if (res.m1)

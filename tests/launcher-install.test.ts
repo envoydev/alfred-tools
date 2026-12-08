@@ -4,7 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { load } from '../scripts/catalog/catalog.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import * as account from '../scripts/core/account.ts';
@@ -15,19 +14,17 @@ import { apply } from '../scripts/apply/run.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
 import { world, readJson, files } from './helpers.ts';
 import { MAC, inv, opts, pickOne, addStep } from './plan-helpers.ts';
-import { detect, ctxOf, put } from './fix-helpers.ts';
+import { detect, ctxOf, ptRoot as projectRoot, put } from './fix-helpers.ts';
 import { installPlain } from './update-helpers.ts';
+import { globalRoot, keyValue } from './launcher-helpers.ts';
 import type { Answers, Plan } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
 const catalog = load();
 const NEW_CURSOR_NOTE = 'Cursor: not written - Cursor has no private per-project file, and .cursor/mcp.json may be committed; install at user scope for Cursor';
 const ROWS = ['github', 'sentry', 'context7'];
-const keyValue = (): string => ['k', crypto.randomBytes(12).toString('hex')].join('-');
 const nameOf = (rowId: string): string => catalog.byId.get(rowId)!.name;
 const tokenVarOf = (rowId: string): string => catalog.byId.get(rowId)!.routes['local']!.tokenVar!;
-const globalRoot = (w: World): string => path.join(w.home, '.alfred-tools');
-const projectRoot = (w: World): string => path.join(w.project, '.alfred-tools');
 const fillKeys = (w: World, value: string): void => put(path.join(globalRoot(w), '.mcps-secrets'), ROWS.map((rowId) => `${tokenVarOf(rowId)}=${value}\n`).join(''));
 
 // the plan as the commands build it, applied, with Claude Code and Cursor picked

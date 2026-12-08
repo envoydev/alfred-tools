@@ -36,7 +36,7 @@ export function ctxFor({ platform = 'darwin', arch = 'x64', registrations = [], 
 // a synthetic /proj and its home never hold the serena-context.yml an install writes in serena's home (tests/plan.test.ts and
 // tests/apply.test.ts prove that write): the findings about that missing file are left out here, and only here
 // (start-timeout likewise: the synthetic home holds no Claude Code settings.json)
-export const synthetic = (f: Finding) => (f.id === 'start-timeout' && /^(?:\/home\/dev|C:\\Users\\dev)[\\/]\.claude[\\/]settings\.json$/.test(f.name)) || (f.id === 'helper-missing' && f.shipped === 'serenaContext' && /^(?:\/proj|\/home\/dev|C:\\proj|C:\\Users\\dev)[\\/]/.test(f.path!)) || (f.id === 'serena-context' && /, which is not there$/.test(f.found));
+const synthetic = (f: Finding) => (f.id === 'start-timeout' && /^(?:\/home\/dev|C:\\Users\\dev)[\\/]\.claude[\\/]settings\.json$/.test(f.name)) || (f.id === 'helper-missing' && f.shipped === 'serenaContext' && /^(?:\/proj|\/home\/dev|C:\\proj|C:\\Users\\dev)[\\/]/.test(f.path!)) || (f.id === 'serena-context' && /, which is not there$/.test(f.found));
 export const detect = (ctx: FixCtx, only?: string) => { const d = detectAll(ctx, { only }); return { ...d, found: d.found.filter((f) => !synthetic(f)) }; };
 
 export function seed(w: World, name: string, scope: string, entry: ServerEntry)
@@ -46,8 +46,9 @@ export function seed(w: World, name: string, scope: string, entry: ServerEntry)
 }
 export const ctxOf = (w: World, over: Partial<Parameters<typeof makeCtx>[0]> = {}) => makeCtx({ inventory: inventory.buildInventory({ project: w.project, env: w.env }), env: w.env, machine: noMachine(), ...over });
 
-export const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+export { put } from './helpers.ts';
 export const ptRoot = (w: World) => path.join(w.project, '.alfred-tools');
+export const settingsOf = (w: World) => path.join(w.env.CLAUDE_CONFIG_DIR || path.join(w.home, '.claude'), 'settings.json');
 export const localEntry = (w: World, name: string) => account.readAccount(w.env, w.project).local[name];
 export const logged = () => { const lines: string[] = []; return { lines, log: (...a: string[]) => lines.push(a.join(' ')), text: () => lines.join('\n') }; };
 export const gitInit = (dir: string) => { fs.mkdirSync(dir, { recursive: true }); assert.strictEqual(spawnSync('git', ['init', '-q', dir]).status, 0); };

@@ -7,7 +7,7 @@ import type { ServerEntry } from '../core/types.ts';
 import type { Catalog, RetiredRow } from '../catalog/types.ts';
 import type { Inventory } from './types.ts';
 
-export function retiredMatch(entry: ServerEntry | null | undefined, catalog: Pick<Catalog, 'retired'>): RetiredRow | null
+function retiredMatch(entry: ServerEntry | null | undefined, catalog: Pick<Catalog, 'retired'>): RetiredRow | null
 {
     if (!entry || typeof entry !== 'object') return null;
     return catalog.retired.find((retired) => retired.fingerprints.some((fingerprint) => matchesFingerprint(entry, fingerprint))) ?? null;

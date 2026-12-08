@@ -5,7 +5,7 @@ import type { AuthorizeWatch } from './types.ts';
 
 // -> the text itself, as the client wrote it, when it is one https URL and nothing else - no white space, no control
 // character a terminal would act on - else null
-export function httpsLinkOf(text: string): string | null
+function httpsLinkOf(text: string): string | null
 {
     if (UNSAFE_LINK_CHARACTER.test(text)) return null;
     try { return new URL(text).protocol === LINK_PROTOCOL ? text : null; }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { world, writeJson, readJson, tempOf, helperCmd } from './helpers.ts';
+import { world, writeJson, readJson, tempOf, helperCmd, pointProcessTemp } from './helpers.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
@@ -26,7 +26,7 @@ import { readAccount, accountFile } from '../scripts/core/account.ts';
 import { repairTail } from '../scripts/plan/repair-tail.ts';
 import type { AddressInfo } from 'node:net';
 import type { World } from './types.ts';
-import { NOW, ago, fakeRegistry, noLsp, run, projectList, listed0, localReg, reAdd } from './update-helpers.ts';
+import { NOW, ago, fakeRegistry, noLsp, run, projectList, listed0, localReg, reAdd, recordInstallIn } from './update-helpers.ts';
 import type { Answers } from '../scripts/plan/types.ts';
 import type { McpOffer, Offer, UpdateCheck } from '../scripts/update/types.ts';
 import type { PlanStep, CursorWritePlanStep } from '../scripts/plan/types.ts';
@@ -105,6 +105,16 @@ test('versionsOf reads the npm and PyPI document shapes (a deprecated or yanked 
         await assert.rejects(registry.versionsOf('npm', 'missing', { env }), /HTTP 404/);
     }
     finally { server.close(); }
+});
+
+test('versionsOf rejects an answer without the maps the registry documents, rather than read it as no release', async () =>
+{
+    const answer = (doc: unknown) => async () => ({ ok: true, status: 200, json: async () => doc });
+    for (const doc of [{}, { versions: {} }, { time: {} }, null])
+        await assert.rejects(registry.versionsOf('npm', 'pkg', { env: {}, fetchFn: answer(doc) }), /answered without the versions and time maps npm documents/);
+    for (const doc of [{}, { info: {} }, null])
+        await assert.rejects(registry.versionsOf('pypi', 'pkg', { env: {}, fetchFn: answer(doc) }), /answered without the releases map PyPI documents/);
+    assert.deepStrictEqual(await registry.versionsOf('npm', 'pkg', { env: {}, fetchFn: answer({ versions: {}, time: {} }) }), [], 'a package with no release is none');
 });
 
 // ---- MCP pins ------------------------------------------------------------------------------------------------------
@@ -332,6 +342,25 @@ test('a marketplace list that cannot be read skips each plugin as unread, never 
     finally { w.clean(); }
 });
 
+test('a marketplace.json whose plugins are not a list of entries lists no version, and the check goes on', async () =>
+{
+    const w = world();
+    try
+    {
+        const odd = path.join(w.dir, 'clones', 'odd');
+        writeJson(path.join(odd, '.claude-plugin', 'marketplace.json'), { name: 'odd', owner: { name: 'o' }, plugins: { name: 'p' } });
+        const holes = path.join(w.dir, 'clones', 'holes');
+        writeJson(path.join(holes, '.claude-plugin', 'marketplace.json'), { name: 'holes', owner: { name: 'o' }, plugins: [null, 'q'], metadata: { pluginRoot: 7 } });
+        const known = marketplace(w, 'known', [{ name: 'r', version: '2.0.0' }]);
+        seed(w, { markets: [['odd', odd], ['holes', holes], ['known', known]], installed: [['p@odd', '1.0.0', 'user'], ['q@holes', '1.0.0', 'user'], ['r@known', '1.0.0', 'user']] });
+        const c = await run(w, ['--check', '--no-refresh']);
+        assert.strictEqual(c.code, 0, c.text);
+        assert.match(c.text, /lists no version.*\n\s+p@odd \(user\)\s+1\.0\.0\n\s+q@holes \(user\)\s+1\.0\.0/);
+        assert.match(c.text, /r@known \(user\)\s+1\.0\.0 -> 2\.0\.0/, 'the other marketplaces are still compared');
+    }
+    finally { w.clean(); }
+});
+
 // ---- retired-plugin (spec D8, D9) -----------------------------------------------------------------------------------
 
 const HUD = 'claude-hud@claude-hud';
@@ -468,11 +497,11 @@ test('update --apply keeps <tmp> while a fetch file is handed on, and apply() ca
 {
     const w = world();
     // update.main runs in this process: its os.tmpdir() is pointed at the world's own temp folder for the test
-    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+    let restoreTemp = (): void => {};
     try
     {
         const t = tempOf(w);
-        Object.assign(process.env, { TMPDIR: t.root, TEMP: t.root, TMP: t.root });
+        restoreTemp = pointProcessTemp(t.root);
         install(w, { picks: { sentry: { route: 'local', scope: 'local' }, serena: { scope: 'local' } } });
         // a live token in the sentry registration, as a user may have written it there
         const token = `sntryu_${crypto.randomBytes(16).toString('hex')}`;
@@ -498,7 +527,7 @@ test('update --apply keeps <tmp> while a fetch file is handed on, and apply() ca
     }
     finally
     {
-        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        restoreTemp();
         w.clean();
     }
 });
@@ -507,11 +536,11 @@ test('update --apply makes its temp folder as tmpdir.ts does, after sweeping thi
 {
     const w = world();
     // update runs in this process: its os.tmpdir() is pointed at the world's own temp folder for the test
-    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+    let restoreTemp = (): void => {};
     try
     {
         const t = tempOf(w);
-        Object.assign(process.env, { TMPDIR: t.root, TEMP: t.root, TMP: t.root });
+        restoreTemp = pointProcessTemp(t.root);
         const old = t.made();
         const day = new Date(Date.now() - 25 * 3600 * 1000);
         fs.utimesSync(old, day, day);
@@ -522,7 +551,7 @@ test('update --apply makes its temp folder as tmpdir.ts does, after sweeping thi
     }
     finally
     {
-        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        restoreTemp();
         w.clean();
     }
 });
@@ -750,13 +779,12 @@ test('update applies read-guard for another config dir and prints its own-plugin
         const rule = 'Read(//**/.mcps-secrets)';
         const current = w.env.CLAUDE_CONFIG_DIR!;
         const personal = path.join(w.home, '.claude-personal');
-        const plugins = (dir: string) => writeJson(path.join(dir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'alfred-tools@envoydev': [{ scope: 'user', version: '0.5.0' }] } });
         fs.mkdirSync(path.join(w.project, '.alfred-tools'), { recursive: true });
         fs.writeFileSync(path.join(w.project, '.alfred-tools', '.mcps-secrets'), '');
         writeJson(path.join(current, 'settings.json'), { permissions: { deny: [rule] } });
-        plugins(current);
+        recordInstallIn(current, '0.5.0');
         writeJson(path.join(personal, 'settings.json'), { theme: 'dark' });
-        plugins(personal);
+        recordInstallIn(personal, '0.5.0');
         const check = await run(w, ['--check', '--no-refresh']);
         assert.strictEqual(check.code, 0, check.text);
         const a = await run(w, ['--apply', `upgrade:read-guard:${path.join(personal, 'settings.json')}`]);

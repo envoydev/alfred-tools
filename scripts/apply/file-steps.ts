@@ -5,7 +5,7 @@ import path from 'node:path';
 import { stripBom } from '../core/json-file.ts';
 import { isRecord } from '../core/shapes.ts';
 import { replaceFile } from '../core/replace-file.ts';
-import { ALFRED_DATA } from '../core/constants.ts';
+import { ALFRED_DATA, GITIGNORE_FILE, PACKAGE_JSON } from '../core/constants.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import * as keys from '../keys/keys.ts';
 import * as catalogLib from '../catalog/catalog.ts';
@@ -14,7 +14,7 @@ import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import { readRegistration, rowOf } from './cli-steps.ts';
 import { writeMinimalConfig } from './serena-config.ts';
-import { GITIGNORE_ALL } from './constants.ts';
+import { COMMONJS_PACKAGE_JSON, GITIGNORE_ALL } from './constants.ts';
 import { SETTINGS_ENV_KEY } from '../plan/start-timeout-constants.ts';
 import { excludeToml } from '../entries/exclude.ts';
 import { HELPER_VERSION } from '../copied/mcp-headers.js';
@@ -30,11 +30,11 @@ const appendLines = (text: string, lines: string[]): string => { const lineEnd =
 
 // What the plugin itself writes in a root (R13): a folder holding anything else holds the user's files. package.json is the
 // one ensureCommonjs writes (0.4.0 Ruling 12).
-const PLUGIN_FILES = new Set(['.gitignore', 'package.json', ...Object.values(roots.FILES), ['.', 'secrets'].join(''), `${roots.FILES.record}.0.4.bak`, `${roots.FILES.list}.bak`]);
+const PLUGIN_FILES = new Set([GITIGNORE_FILE, PACKAGE_JSON, ...Object.values(roots.FILES), ['.', 'secrets'].join(''), `${roots.FILES.record}.0.4.bak`, `${roots.FILES.list}.bak`]);
 function pluginWritten(root: string, name: string): boolean
 {
     if (PLUGIN_FILES.has(name)) return true;
-    try { return fs.readFileSync(path.join(root, name, '.gitignore'), 'utf8').trim() === '*'; }
+    try { return fs.readFileSync(path.join(root, name, GITIGNORE_FILE), 'utf8').trim() === '*'; }
     catch { return false; }
 }
 
@@ -46,7 +46,7 @@ export function rootIgnoreLines(root: string): { file: string; text: string | nu
     try { names = fs.readdirSync(root); } catch { /* a new root */ }
     const mine = names.every((name) => pluginWritten(root, name));
     const want = mine ? roots.GITIGNORE.trim().split('\n') : [roots.FILES.secrets, roots.FILES.record, roots.FILES.list, `${roots.FILES.signIns}/`];
-    const file = path.join(root, '.gitignore');
+    const file = path.join(root, GITIGNORE_FILE);
     let text: string | null = null;
     try { text = fs.readFileSync(file, 'utf8'); } catch { /* absent */ }
     const have = new Set((text || '').split(/\r?\n/).map((line) => line.trim()));
@@ -86,13 +86,13 @@ export function rootIgnore(root: string): StepResult
 // there is never changed; a "module" one is named. -> { wrote, note }
 export function ensureCommonjs(root: string): { wrote: boolean; note: string | null }
 {
-    const file = path.join(root, 'package.json');
+    const file = path.join(root, PACKAGE_JSON);
     let text: string | null = null;
     try { text = fs.readFileSync(file, 'utf8'); } catch { /* absent */ }
     if (text === null)
     {
         fs.mkdirSync(root, { recursive: true });
-        fs.writeFileSync(file, '{"type":"commonjs"}\n');
+        fs.writeFileSync(file, COMMONJS_PACKAGE_JSON);
         return { wrote: true, note: null };
     }
     let type: unknown = null;
@@ -118,10 +118,10 @@ export function writeShipped(kind: ShippedKind, root: string): StepResult
     if (plain && !fs.existsSync(root))
     {
         fs.mkdirSync(root, { recursive: true });
-        fs.writeFileSync(path.join(root, '.gitignore'), GITIGNORE_ALL);
+        fs.writeFileSync(path.join(root, GITIGNORE_FILE), GITIGNORE_ALL);
     }
     const packageJsonResult = plain ? { wrote: false, note: null } : ensureCommonjs(root);
-    const withPkg = (detail: string): StepResult => ({ ok: true, detail: [detail, packageJsonResult.wrote ? `wrote ${path.join(root, 'package.json')} (type commonjs)` : null, packageJsonResult.note].filter(Boolean).join('; ') });
+    const withPkg = (detail: string): StepResult => ({ ok: true, detail: [detail, packageJsonResult.wrote ? `wrote ${path.join(root, PACKAGE_JSON)} (type commonjs)` : null, packageJsonResult.note].filter(Boolean).join('; ') });
     if (state === 'same') return withPkg(`${file} is up to date - left as it is`);
     if (state === 'higher') return withPkg(`${roots.FILES[kind]} in ${root} is newer than this plugin - update alfred-tools`);
     if (state === 'edited') return withPkg(`${file} changed since alfred-tools wrote it - left; /alfred-tools:fix rewrites it`);
@@ -138,13 +138,13 @@ export function serenaConfigInit(file: string, home: string): StepResult
         if (!fs.existsSync(home))
         {
             fs.mkdirSync(home, { recursive: true });
-            fs.writeFileSync(path.join(home, '.gitignore'), GITIGNORE_ALL);
+            fs.writeFileSync(path.join(home, GITIGNORE_FILE), GITIGNORE_ALL);
         }
         return { ok: true, detail: writeMinimalConfig(file, home).detail };
     }
     catch (error)
     {
-        return { ok: true, detail: `${file} not written (${error instanceof Error ? error.message : String(error)}) - the project folder key is set after serena's first start` };
+        return { ok: true, detail: `${file} not written (${errorMessage(error)}) - the project folder key is set after serena's first start` };
     }
 }
 export const writeHelper = (root: string): StepResult => writeShipped('helper', root);
@@ -271,18 +271,16 @@ export function denyRead(file: string, rules: string[]): StepResult
     const real = target.file;
     let text: string | null = null;
     try { text = fs.readFileSync(real, 'utf8'); } catch (caught) { const code = errorCode(caught); if (code !== 'ENOENT') return { ok: false, detail: `${file} cannot be read (${code}) - left as it is` }; }
-    let doc: { permissions?: { deny?: string[] } } | null = {};
-    if (text !== null)
-    {
-        try { doc = JSON.parse(stripBom(text)); } catch { doc = null; }
-        const isObject = isRecord;
-        if (!isObject(doc) || (doc.permissions !== undefined && !isObject(doc.permissions)) || (doc.permissions && doc.permissions.deny !== undefined && !Array.isArray(doc.permissions.deny)))
-            return { ok: false, detail: `${file} is not a settings object alfred-tools can read - left as it is; add ${rules.join(' and ')} to permissions.deny yourself` };
-    }
-    const deny = (doc.permissions && doc.permissions.deny) || [];
+    let doc: unknown = {};
+    if (text !== null) { try { doc = JSON.parse(stripBom(text)); } catch { doc = null; } }
+    const permissions = isRecord(doc) ? doc['permissions'] : undefined;
+    const held = isRecord(permissions) ? permissions['deny'] : undefined;
+    if (!isRecord(doc) || (permissions !== undefined && !isRecord(permissions)) || (held !== undefined && !Array.isArray(held)))
+        return { ok: false, detail: `${file} is not a settings object alfred-tools can read - left as it is; add ${rules.join(' and ')} to permissions.deny yourself` };
+    const deny: unknown[] = Array.isArray(held) ? held : [];
     const lack = rules.filter((rule) => !deny.includes(rule));
     if (!lack.length) return { ok: true, unchanged: true, detail: `${file} already denies ${rules.join(' and ')} - left as it is` };
-    const next = { ...doc, permissions: { ...(doc.permissions || {}), deny: [...deny, ...lack] } };
+    const next = { ...doc, permissions: { ...(isRecord(permissions) ? permissions : {}), deny: [...deny, ...lack] } };
     writeJson(real, next, null);
     return { ok: true, detail: `added ${lack.join(' and ')} to permissions.deny in ${file}` };
 }

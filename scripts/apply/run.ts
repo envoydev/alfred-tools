@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cli from '../core/claude-cli.ts';
+import { FETCH_FILE, GITIGNORE_FILE } from '../core/constants.ts';
 import { errorMessage } from '../core/guards.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
 import * as inventory from '../inventory/inventory.ts';
@@ -34,7 +35,7 @@ import { rootIgnore, writeHelper, writeShipped, moveRootFile, ensureKeyName, lis
 import { emptyBaseModes, setProjectFolder } from './serena-config.ts';
 import { inTreeLines, serenaFolderMove } from './serena-folder-move.ts';
 import { retireHelper } from './retire-helper.ts';
-import { GITIGNORE_ALL } from './constants.ts';
+import { GITIGNORE_ALL, ROLLBACK_FILE } from './constants.ts';
 import type { Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
 import type { ApplyCtx, ApplyOptions, ApplyPlan, ApplyReport, Call, StepResult, Status } from './types.ts';
 
@@ -46,7 +47,7 @@ function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
         case 'ensure-dir': {
             const existed = fs.existsSync(step.path);
             fs.mkdirSync(step.path, { recursive: true });
-            if (!existed) fs.writeFileSync(path.join(step.path, '.gitignore'), GITIGNORE_ALL);
+            if (!existed) fs.writeFileSync(path.join(step.path, GITIGNORE_FILE), GITIGNORE_ALL);
             return { ok: true, detail: existed ? `${step.path} exists - left as it is` : `created ${step.path} with a .gitignore holding *` };
         }
         case 'root-ignore': return rootIgnore(step.path);
@@ -73,7 +74,7 @@ function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
         case 'mcp-add': return addAndVerify(call, context, step.name, step.scope, step.entry, rowOf(context, step));
         case 'mcp-remove': return removeAndVerify(call, context, step.name, step.scope);
         case 'mcp-replace': {
-            const file = path.join(context.tmp, 'rollback.json');
+            const file = path.join(context.tmp, ROLLBACK_FILE);
             fs.mkdirSync(context.tmp, { recursive: true });
             fs.writeFileSync(file, JSON.stringify({ name: step.name, scope: step.scope, entry: kept.maskCredentials(step.old, rowOf(context, step)), project: context.project }, null, 2));
             const removeResult = removeAndVerify(call, context, step.name, step.scope);
@@ -179,7 +180,7 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
         if (now.size) statuses = serverStatus([...now], { cwd: project, env, runCli, log });
         if (fetchFile !== false)
         {
-            report.fetchFile = writeJob(fetchFile || path.join(context.tmp, 'fetch.json'), report.fetch);
+            report.fetchFile = writeJob(fetchFile || path.join(context.tmp, FETCH_FILE), report.fetch);
             log('', ...nextLines(report.fetchFile, report.fetch));
         }
     }

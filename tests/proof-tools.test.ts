@@ -52,22 +52,28 @@ test('keepWritten masks what changes from run to run: a generated key, the temp 
     const run = (suffix: string, hex: string) =>
     {
         const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-keep-'));
-        const root = path.join(base, `pt-ws-${suffix}`);
-        const ci = fs.realpathSync(base).split('').map((c) => (/[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c)).join('');
-        fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
-        fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify({ deny: [`Read(/${ci}/pt-ws-${suffix}/**)`], key: `mx-${hex}` }));
-        fs.mkdirSync(path.join(root, `update-${suffix.slice(0, 6)}`), { recursive: true });
-        fs.writeFileSync(path.join(root, `update-${suffix.slice(0, 6)}`, 'plan.json'), '{}');
-        fs.mkdirSync(path.join(root, '.cache', 'uv', 'archive-v0', suffix), { recursive: true });
-        fs.writeFileSync(path.join(root, '.cache', 'uv', 'archive-v0', suffix, 'package.json'), '{}');
         const keep = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-kept-'));
-        keepWritten(root, 'x', { PT_PROOF_DIR: keep });
-        const out: Record<string, string> = {};
-        const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else out[path.relative(keep, f)] = fs.readFileSync(f, 'utf8'); } };
-        walk(keep);
-        fs.rmSync(base, { recursive: true, force: true });
-        fs.rmSync(keep, { recursive: true, force: true });
-        return out;
+        try
+        {
+            const root = path.join(base, `pt-ws-${suffix}`);
+            const ci = fs.realpathSync(base).split('').map((c) => (/[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c)).join('');
+            fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+            fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify({ deny: [`Read(/${ci}/pt-ws-${suffix}/**)`], key: `mx-${hex}` }));
+            fs.mkdirSync(path.join(root, `update-${suffix.slice(0, 6)}`), { recursive: true });
+            fs.writeFileSync(path.join(root, `update-${suffix.slice(0, 6)}`, 'plan.json'), '{}');
+            fs.mkdirSync(path.join(root, '.cache', 'uv', 'archive-v0', suffix), { recursive: true });
+            fs.writeFileSync(path.join(root, '.cache', 'uv', 'archive-v0', suffix, 'package.json'), '{}');
+            keepWritten(root, 'x', { PT_PROOF_DIR: keep });
+            const out: Record<string, string> = {};
+            const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else out[path.relative(keep, f)] = fs.readFileSync(f, 'utf8'); } };
+            walk(keep);
+            return out;
+        }
+        finally
+        {
+            fs.rmSync(base, { recursive: true, force: true });
+            fs.rmSync(keep, { recursive: true, force: true });
+        }
     };
     const one = run('AbC123', '0123456789abcdef01234567');
     assert.deepStrictEqual(one, run('xYz789', 'fedcba9876543210fedcba98'));

@@ -10,8 +10,8 @@ import * as cli from '../scripts/core/claude-cli.ts';
 import * as account from '../scripts/core/account.ts';
 import { pythonRequest } from '../scripts/entries/platform.ts';
 import { Harness, isolationCheck } from './harness.ts';
+import { noMachine } from './fix-helpers.ts';
 import { makeCtx, detectAll, applyFixes } from '../scripts/fix/fix.ts';
-import type { RunResult } from '../scripts/fix/types.ts';
 import type { CatalogRoute } from '../scripts/catalog/types.ts';
 import type { ServerEntry, ServerMap } from '../scripts/core/types.ts';
 
@@ -63,7 +63,7 @@ test('the fix engine against the REAL CLI: detect, apply as one replace, read ba
     const own = { command: 'node', args: ['mine.js'] };
     for (const [name, entry] of [['serena', theirs], ['my-own-server', own]] as [string, ServerEntry][])
         assert.strictEqual(h.claude(project, ['mcp', 'add-json', name, JSON.stringify(entry), '-s', 'user']).status, 0);
-    const machine = { exists: () => false, realpath: () => null, which: () => null, run: () => ({ status: 1 } as RunResult), nodeVersion: process.versions.node };
+    const machine = noMachine({ nodeVersion: process.versions.node });
     const ctx = () => makeCtx({ inventory: h.inventory(project), env: h.env, machine });
     const found = detectAll(ctx()).found;
     // and the 0.4.x install moves onto the list
@@ -82,4 +82,14 @@ test('the fix engine against the REAL CLI: detect, apply as one replace, read ba
     const list = JSON.parse(fs.readFileSync(path.join(h.home, '.alfred-tools', 'mcps.json'), 'utf8'));
     assert.deepStrictEqual(list.servers.map((s: { name: string; scope: string; entry: ServerEntry }) => [s.name, s.scope, s.entry.args![0]]), [['serena', 'user', '--python']], 'the list holds the repaired entry, as the real CLI reads it back');
     assert.ok(h.realUntouched().ok);
+});
+
+test('a project whose git init fails stops the harness with the reason, never hands back a folder that is no repository', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'NOT RUN: a read-only folder needs POSIX and a user that is not root' }, () =>
+{
+    const h = new Harness({ root: root() });
+    const locked = path.join(h.projects, 'locked');
+    fs.mkdirSync(locked);
+    fs.chmodSync(locked, 0o555);
+    try { assert.throws(() => h.project('locked'), /harness: git init failed/); }
+    finally { fs.chmodSync(locked, 0o755); }
 });

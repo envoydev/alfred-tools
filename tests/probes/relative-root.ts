@@ -209,18 +209,23 @@ async function runRow(id: string, base: string, cache: string, opts: ReturnType<
     return { missing };
 }
 
-(async () =>
+async function main(): Promise<number>
 {
     const opts = args(process.argv.slice(2));
     const base = fs.realpathSync(fs.mkdtempSync(path.join(opts.scratch || os.tmpdir(), 'relative-root-')));
-    const cache = path.join(base, 'cache');
-    fs.mkdirSync(cache, { recursive: true });
-    console.log(`probe: node ${process.versions.node}, ${process.platform} ${process.arch}; rows ${opts.rows.join(', ')}`);
     let missing = false;
-    for (const id of opts.rows)
+    try
     {
-        missing = (await runRow(id, base, cache, opts)).missing || missing;
+        const cache = path.join(base, 'cache');
+        fs.mkdirSync(cache, { recursive: true });
+        console.log(`probe: node ${process.versions.node}, ${process.platform} ${process.arch}; rows ${opts.rows.join(', ')}`);
+        for (const id of opts.rows)
+        {
+            missing = (await runRow(id, base, cache, opts)).missing || missing;
+        }
     }
-    if (!opts.keep) fs.rmSync(base, { recursive: true, force: true });
-    process.exit(missing ? 1 : 0);
-})();
+    finally { if (!opts.keep) fs.rmSync(base, { recursive: true, force: true }); }
+    return missing ? 1 : 0;
+}
+
+if (import.meta.main) main().then((code) => process.exit(code), (error: unknown) => { console.error(`relative-root probe: ${error instanceof Error ? error.message : String(error)}`); process.exit(2); });

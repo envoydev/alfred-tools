@@ -5,7 +5,8 @@
 // ever printed.
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { catalogWith } from './fake-mcp-http.ts';
+import { answerRpc, catalogWith } from './fake-mcp-http.ts';
+import type { RpcMessage } from './fake-mcp-http.ts';
 
 export interface OauthStub
 {
@@ -14,13 +15,6 @@ export interface OauthStub
     hits: Record<string, number>;
     grants: (string | null)[];
     close: () => Promise<void>;
-}
-// the part of a JSON-RPC message the stub reads
-interface RpcMessage
-{
-    method?: string;
-    id?: unknown;
-    params?: { protocolVersion?: string };
 }
 
 export const MCP_PATH = '/v2/mcp';
@@ -102,11 +96,7 @@ export function oauthStub({ ttl = 5 } = {}): Promise<OauthStub>
                 if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
                 let m: RpcMessage = {};
                 try { m = JSON.parse(body); } catch { /* not JSON */ }
-                if (m.method && m.id === undefined) { res.writeHead(202); return res.end(); }
-                let result: Record<string, unknown> = {};
-                if (m.method === 'initialize') result = { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'oauth-probe', version: '0.0.1' } };
-                if (m.method === 'tools/list') result = { tools: [{ name: 'probe_tool', description: 'a stub tool', inputSchema: { type: 'object', properties: {} } }] };
-                return json(res, 200, { jsonrpc: '2.0', id: m.id, result });
+                return answerRpc(res, m, 'oauth-probe', [{ name: 'probe_tool', description: 'a stub tool', inputSchema: { type: 'object', properties: {} } }]);
             }
             res.writeHead(404);
             res.end();

@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { world, writeJson, accountKey } from './helpers.ts';
+import { world, writeJson, accountKey, accountWith } from './helpers.ts';
 import { makeTempDir } from '../scripts/core/tmpdir.ts';
 import * as inv from '../scripts/inventory/inventory.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
@@ -15,18 +15,13 @@ import * as roots from '../scripts/roots/roots.ts';
 import { signInFormOf } from '../scripts/entries/sign-in.ts';
 import type { World } from './types.ts';
 import type { BuildOptions, Inventory, InvRegistration, PluginRow } from '../scripts/inventory/types.ts';
-import type { ServerEntry, ServerMap } from '../scripts/core/types.ts';
+import type { ServerEntry } from '../scripts/core/types.ts';
 
 const catalog = catalogLib.load();
 const SERENA = { command: 'uvx', args: ['--python', '3.13', '--exclude-newer', '2026-10-20T23:59:59Z', '--from', 'serena-agent@2.1.0', 'serena', 'start-mcp-server'], env: { SERENA_HOME: '/x' } };
 const PW = (engine: string, ver = '0.0.83'): ServerEntry => ({ command: 'npx', args: ['-y', `@playwright/mcp@${ver}`, '--browser', engine, '--user-data-dir', `/p/${engine}`] });
 const URL_ = (u: string): ServerEntry => ({ type: 'http', url: u });
 const build = (w: World, extra: Partial<BuildOptions> = {}) => inv.buildInventory({ project: w.project, env: w.env, catalog, ...extra });
-
-function accountWith(w: World, { user = {}, local = {} }: { user?: ServerMap; local?: ServerMap } = {})
-{
-    writeJson(account.accountFile(w.env), { mcpServers: user, projects: { [accountKey(w.project)]: { mcpServers: local } } });
-}
 
 test('a registration is matched by what it launches, under any name', () => {
     const cases: [ServerEntry, string][] = [

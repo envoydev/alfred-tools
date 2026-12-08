@@ -19,7 +19,7 @@
   ],
   "structure_paths": "[\"scripts/**/*.ts\", \"tests/**/*.ts\"]",
   "structure_map": [
-    "- Source root `scripts/`. An entry is `scripts/<name>.ts`, five lines: `blockingStdio()` and one call of `scripts/<name>/command.ts`.",
+    "- Source root `scripts/`. An entry is `scripts/<name>.ts`, a few lines that only wire: `blockingStdio()` where its output goes through a pipe, then one call of the command function a feature folder exports (`scripts/<name>/command.ts`, or the command file of the feature that owns the work, such as `apply/fetch-command.ts`), its exit code handed to `process.exit` - or to `exitWhenSettled` (`scripts/core/exit.ts`) for an async command. sign-in.ts puts the effects file's signal handlers on first; tmpdir.ts prints the folder `core/tmpdir.ts` makes and exits on its own.",
     "- A feature folder is `scripts/<name>/`: `types.ts`, `constants.ts`, `command.ts` (reads the arguments and returns the exit code - it reaches the outside world only through `effects.ts`), logic files, `effects.ts`.",
     "- The outside world: `node:fs`, `node:child_process`, the network, `process.env`, `process.versions`, stdin and stdout, the clock - and the `claude` CLI, started only through `scripts/core/claude-cli.ts`.",
     "- Shared code: `scripts/core/`. `scripts/copied/` is outside the shape: CommonJS that a root runs outside the plugin, byte for byte.",

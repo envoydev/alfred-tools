@@ -1,7 +1,8 @@
 import { installedOf } from '../inventory/inventory.ts';
 import * as roots from '../roots/roots.ts';
-import { RECOMMENDED_SUFFIX } from './asks-keys.ts';
+import { markFirst } from './asks-keys.ts';
 import { PREFIX } from './record-constants.ts';
+import { ROOT_HEADER, ROOT_TEXT } from './constants.ts';
 import { scopeOrder } from './asks-tool.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Family } from '../roots/types.ts';
@@ -11,11 +12,6 @@ import type { AskCtx, Asked, Picks, Question } from './types.ts';
 // ---- the root questions (spec D2) ----------------------------------------------------------------------------------
 // One question per scope family a pick or a recorded answer needs, never per tool. 'A folder you name' is asked next, in
 // one plain line.
-const ROOT_HEADER: Record<Family, string> = { project: 'Project root', global: 'Global root' };
-const ROOT_TEXT: Record<Family, string> = {
-    project: "Which folder holds this project's keys, key helper and tool data (project and local scope)?",
-    global: 'Which folder holds the keys, key helper and tool data for every project (global scope)?',
-};
 
 // A pick needs a root when it has a data folder or a key: the key file and the helper live in the root.
 export function needsRoot(row: CatalogRow, routeId: string): boolean
@@ -43,10 +39,10 @@ function rootFamilies(inventory: Inventory, picks: Picks | null | undefined, cat
     return roots.FAMILIES.filter((family) => out.has(family));
 }
 
-// -> { question, answers: { <label as shown>: { family, id, root } } }
+// One family's root question; each label answers the family, the root's id and its folder.
 export function rootQuestion(inventory: Inventory, family: Family, context: AskCtx): Asked<{ family: Family; id: string; root: string | null }>
 {
-    const options = roots.options(inventory, family, context).map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
+    const options = markFirst(roots.options(inventory, family, context));
     // roots.options describes every option it gives
     const described = options.map((option) =>
     {

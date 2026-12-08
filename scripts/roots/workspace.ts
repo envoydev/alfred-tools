@@ -1,7 +1,7 @@
 // A WORKSPACE, AS ALFRED-CODE RECORDS IT (spec D4a, 0.5.0). Cursor never reads a parent folder's .cursor/mcp.json (F12),
 // so the project servers of a workspace folder are written into each member's file below it. Which folders form a
 // workspace is alfred-code's to say (ruling 10): this reads its record, read-only, the way alfred-code's own reader does
-// (stack/hooks/workspace-file.js) - `<folder>/.alfred/workspace.json`, and the old line file `<folder>/.alfred/workspace`
+// (stack/hooks/workspace-file.mts) - `<folder>/.alfred/workspace.json`, and the old line file `<folder>/.alfred/workspace`
 // beside or instead of it. With alfred-code absent there is no record, and no workspace. Nothing here is ever written.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,8 @@ import type { LineEntry, RawRecord, RecordRead, Role, Workspace, WorkspaceJson, 
 
 const JSON_NAME = 'workspace.json';
 const LEGACY_NAME = 'workspace';
+// what readRecord says of a workspace.json that is not a JSON object
+const NOT_JSON = 'not JSON';
 const PARENT_RE = /^\.\.(\/\.\.)*$/;
 const isRole = (value: unknown): value is Role => value === 'root' || value === 'standalone';
 const isPath = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
@@ -35,7 +37,7 @@ function parseLine(raw: string): LineEntry
 }
 
 // The old line file's text as a record: a BOM dropped, CRLF as LF, a duplicate keeping its first spelling.
-export function parseLegacy(text: unknown): RawRecord
+function parseLegacy(text: unknown): RawRecord
 {
     const record: RawRecord = { parent: null, role: null, children: [], ignoredChildren: [] };
     let parentSeen = false;
@@ -91,8 +93,8 @@ export function readRecord(folder: string): RecordRead | null
         if (body.trim() !== '')
         {
             let doc: unknown;
-            try { doc = JSON.parse(body); } catch { return { error: 'not JSON', file: jsonFile }; }
-            if (!isRecord(doc)) return { error: 'not JSON', file: jsonFile };
+            try { doc = JSON.parse(body); } catch { return { error: NOT_JSON, file: jsonFile }; }
+            if (!isRecord(doc)) return { error: NOT_JSON, file: jsonFile };
             parsed = doc;
         }
         const record = fromObject(parsed);
@@ -113,8 +115,9 @@ export function readRecord(folder: string): RecordRead | null
 const NONE = (notes: string[] = []): Workspace => ({ root: null, members: [], ancestors: [], notes });
 const inside = (child: string, root: string): boolean => isInside(path, root, child, { orSame: false });
 const at = (folder: string, relativePath: string): string => path.resolve(folder, relativePath.replace(/\\/g, '/'));
-// alfred-code's own rule (stack/hooks/docs.js dataRoot): an absolute ALFRED_CODE_DATA_PATH moves its data folder away
-const movedData = (env: Env | null | undefined): boolean => /^(?:\/|[A-Za-z]:[\\/])/.test(String((env || {}).ALFRED_CODE_DATA_PATH || '').trim());
+// alfred-code's own rule (its data-root-reader, meta/shared-rules.json): an absolute ALFRED_CODE_DATA_PATH moves its data
+// folder away
+const movedData = (env: Env | null | undefined): boolean => /^(?:[\\/]|[A-Za-z]:[\\/])/.test(String((env || {}).ALFRED_CODE_DATA_PATH || '').trim());
 
 function anyRecordAbove(folder: string): boolean
 {
@@ -141,7 +144,7 @@ export function workspaceOf(project: string, env: Env = process.env): Workspace
         seen.add(folder);
         const record = readRecord(folder);
         if (!record) return NONE();
-        if (record.error) return NONE([`${record.file} is not JSON - read as no workspace`]);
+        if (record.error) return NONE([`${record.file} ${record.error === NOT_JSON ? `is ${NOT_JSON}` : record.error} - read as no workspace`]);
         if (record.parent) { chain.push(folder); folder = at(folder, record.parent); continue; }
         if (record.role === 'root') { found = folder; break; }
         if (record.role === 'standalone') return NONE([`${folder} is standalone`]);

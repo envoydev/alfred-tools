@@ -2,17 +2,20 @@
 // Pure; the run mode itself is scripts/copied/mcp-bridge.js, which a root runs outside the plugin.
 import path from 'node:path';
 import { FILES } from '../core/constants.ts';
+import { slashes } from './platform.ts';
 import { RUN, RUN_PAIR, RUN_RESERVED_ENV } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { LauncherParts } from './types.ts';
 
-const isNode = (command: string): boolean => path.basename(command.replace(/\\/g, '/')).replace(/\.exe$/i, '').toLowerCase() === 'node';
-const isBridgePath = (argument: string): boolean => argument.replace(/\\/g, '/').split('/').pop() === FILES.bridge;
+// Whether a command starts node: its file name past any folder, without a Windows .exe, in any case.
+export const isNodeCommand = (command: string): boolean => path.basename(slashes(command)).replace(/\.exe$/i, '').toLowerCase() === 'node';
+// Whether an argument names this plugin's bridge file, in a path written with either slash.
+export const isBridgePath = (argument: string): boolean => slashes(argument).split('/').pop() === FILES.bridge;
 
 // -> the launcher's parts, or null for an entry that is not one (a URL bridge, a plain launch, a malformed run line).
 export function launcherParts(entry: ServerEntry | null | undefined): LauncherParts | null
 {
-    if (!entry || typeof entry !== 'object' || typeof entry.command !== 'string' || !Array.isArray(entry.args) || !isNode(entry.command)) return null;
+    if (!entry || typeof entry !== 'object' || typeof entry.command !== 'string' || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
     const args = entry.args.map(String);
     const at = args.findIndex(isBridgePath);
     const bridgePath = args[at];

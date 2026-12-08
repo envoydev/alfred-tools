@@ -10,7 +10,7 @@ import { serenaConfigInitStep } from '../scripts/plan/serena-init.ts';
 import { renderPlan, argvOf, reconnectLine } from '../scripts/plan/render.ts';
 import { makeCtx } from '../scripts/plan/context.ts';
 import { fileSteps } from '../scripts/plan/root-files.ts';
-import { MAC, POSIX_FIXTURE, inv, opts, pickOne, addStep, reg, changeOf, PFILE, OLD_ROOT, usedRoots } from './plan-helpers.ts';
+import { MAC, LINUX, WIN, POSIX_FIXTURE, inv, opts, pickOne, addStep, reg, changeOf, PFILE, GFILE, OLD_ROOT, usedRoots } from './plan-helpers.ts';
 import { scopeOfLabel, SCOPE_LABEL, PARENT_HELPER_IN_CHILD, keyNameQuestion, settingsQuestion, SCOPE_TEXT } from '../scripts/plan/asks-keys.ts';
 import { pickQuestions, packed, alsoProvided } from '../scripts/plan/asks-picks.ts';
 import { scopeQuestion, routeQuestion, changeQuestions, scopesFor, nameQuestion } from '../scripts/plan/asks-tool.ts';
@@ -21,6 +21,7 @@ import * as inventoryLib from '../scripts/inventory/inventory.ts';
 import { MARKER } from '../scripts/core/kept.ts';
 import { makeTempDir } from '../scripts/core/tmpdir.ts';
 import { world, writeJson, helperCmd } from './helpers.ts';
+import { noMachine, seed, localEntry } from './fix-helpers.ts';
 import { parseAskBlocks } from './ask-blocks.ts';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -37,11 +38,9 @@ import * as X from '../scripts/inventory/existing.ts';
 import { apply } from '../scripts/apply/run.ts';
 import * as keys from '../scripts/keys/keys.ts';
 import * as account from '../scripts/core/account.ts';
-import { readAccount } from '../scripts/core/account.ts';
 import * as fix from '../scripts/fix/fix.ts';
 import { BRIDGE_VERSION } from '../scripts/copied/mcp-bridge.js';
 import type { Catalog, CatalogRow } from '../scripts/catalog/types.ts';
-import type { MachineProbe } from '../scripts/fix/types.ts';
 import type { ServerEntry, ServerMap } from '../scripts/core/types.ts';
 import type { Root, Machine, Roots } from '../scripts/entries/types.ts';
 import type { Approval, Inventory, InvRegistration } from '../scripts/inventory/types.ts';
@@ -67,9 +66,7 @@ const withRelative = (...ids: string[]) => relativeAs(true, ids);
 const withoutRelative = (...ids: string[]) => relativeAs(false, ids);
 const flag = (e: ServerEntry, f: string) => e.args![e.args!.indexOf(f) + 1];
 
-const LINUX = { os: 'linux', arch: 'x64', project: '/work/shop' };
-const WIN = { os: 'win32', arch: 'x64', project: 'C:\\work\\shop' };
-const WINARM = { os: 'win32', arch: 'arm64', project: 'C:\\work\\shop' };
+const WINARM = { ...WIN, arch: 'arm64' };
 // the steps that change a registration, without the root's file steps and the records (spec D8)
 const FILE_OPS = ['root-ignore', 'write-helper', 'write-bridge', 'serena-config-init', 'ensure-key-name', 'deny-read', 'settings-env', 'list-write', 'record-root'];
 const regSteps = (p: Plan) => p.steps.filter((s) => !FILE_OPS.includes(s.op));
@@ -1646,6 +1643,18 @@ test('sentry: a key recommended, with Sentry-Bearer; OAuth when picked', () => {
     assert.deepStrictEqual(keyed.oauth, []);
 });
 
+test('context7 local: the key question says the launcher reads the key at Local and Global, and a plain entry keeps the apply\'s words', () => {
+    const ctx = { project: '/work/shop', platform: 'darwin', home: '/Users/me', env: {}, exists: () => false };
+    const useKey = (scope: string, current: { name: string; scope: string; route: string; token: boolean; entry: ServerEntry } | null) => toolAsk(catalog.byId.get('context7')!, inv(MAC), { route: 'local', scope, current, context: ctx, catalog }).questions.find((x) => x.id === 'token-context7')!.options.find((o) => o.label.startsWith('Use a key'))!.description;
+    for (const scope of ['local', 'user'])
+    {
+        assert.match(useKey(scope, null), /^mcp-bridge\.js reads it from \S+ each time the server starts - the registration holds its name, never the key$/, scope);
+        assert.notStrictEqual(launcherParts(addStep(plan(inv(MAC), pickOne('context7', { route: 'local', scope, token: true }), opts('/Users/me'))).entry), null, `the plan writes the launcher at ${scope}`);
+    }
+    const plain = { name: 'context7', scope: 'local', route: 'local', token: true, entry: { command: 'npx', args: ['-y', '@upstash/context7-mcp'], env: { CONTEXT7_API_KEY: 'ctx7-fake' } } };
+    assert.match(useKey('local', plain), /^the apply writes it into the registration from \S+, never printed$/, 'a plain entry that holds its key keeps it written in');
+});
+
 test('the plan notes an untrusted folder, a project-scope helper\'s child folders, and node once', () => {
     const p = plan(inv(MAC, { trusted: false }), { picks: { github: { route: 'remote', scope: 'project' }, context7: { route: 'remote', scope: 'local', token: true } } }, opts('/Users/me'));
     const count = (re: RegExp) => p.notes.filter((n) => re.test(n)).length;
@@ -1927,7 +1936,6 @@ test("configure: the 'On their own' group, and 'Let alfred-tools manage it' plan
 });
 
 // ---- 0.3.0: the servers left on their own (spec F4), in the list's own since 0.5.0 -------------------------------------
-const GFILE = '/Users/me/.alfred-tools/mcps.json';
 const GH_URL = { type: 'http', url: 'https://api.githubcopilot.com/mcp/' };
 const cleans = (p: Plan) => (p.steps.filter((s) => s.op === 'list-write' && s.own) as ListWriteStep[]).map((s) => [s.file, s.own!.entries, s.own!.keep]);
 
@@ -2120,9 +2128,8 @@ test('change the root: the old data and the old key file stay, the new key file 
         const v = `v-${Date.now()}-not-printed`;
         const install = plan(inventoryLib.buildInventory({ project: w.project, env: w.env, data }), pickOne('playwright-chrome', { scope: 'local' }), { home: w.home, env: w.env });
         assert.strictEqual(apply(install, { env: w.env, tmp: path.join(w.dir, 'tmp1'), data, log: () => {} }).failed, null);
-        const add = (name: string, scope: string, entry: ServerEntry) => assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(entry), '-s', scope], { cwd: w.project, env: w.env }).status, 0);
-        add('github', 'local', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: `node ${path.join(old, 'mcp-headers.js')} ${G} Bearer` });
-        add('context7', 'local', { command: 'npx', args: ['-y', '@upstash/context7-mcp@2.0.0'] });
+        seed(w, 'github', 'local', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: `node ${path.join(old, 'mcp-headers.js')} ${G} Bearer` });
+        seed(w, 'context7', 'local', { command: 'npx', args: ['-y', '@upstash/context7-mcp@2.0.0'] });
         mcpsAt(old, [`${G}=${v}`]);
         fs.writeFileSync(path.join(old, 'mcp-headers.js'), roots.helperSource());
         fs.writeFileSync(path.join(old, 'playwright-chrome', 'kept.txt'), 'old data\n');
@@ -2251,7 +2258,7 @@ test('configure: a 0.1.x project-scope github Docker registration keeps Project 
             assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'github', JSON.stringify(docker), '-s', 'project'], { cwd: w.project, env: w.env }).status, 0);
             mcpsAt(path.join(w.project, '.alfred-tools'), [filled ? `${G}=${v}` : `${G}=`]);
             const i = inventoryLib.buildInventory({ project: w.project, env: w.env });
-            const ctx = fix.makeCtx({ inventory: i, env: w.env, machine: { exists: () => false, realpath: () => null, which: () => null, run: () => ({ status: 1 }) } as unknown as MachineProbe });
+            const ctx = fix.makeCtx({ inventory: i, env: w.env, machine: noMachine() });
             assert.deepStrictEqual(fix.detectAll(ctx).found.filter((f) => f.name === 'github'), [], 'fix leaves it as it is');
             const p = plan(i, { change: { 'mcp:github~project': { scope: 'local' } } }, { home: w.home, env: w.env, machine: { docker: true } });
             assert.deepStrictEqual(p.errors, []);
@@ -2755,7 +2762,7 @@ function rootMoveWorld(t: TestContext, pick: Answers['picks'])
     assert.strictEqual(apply(install, { env: w.env, tmp: path.join(w.dir, 'tmp1'), data, log: () => {} }).failed, null);
     const change = () => plan(inv(), { rootChange: ['project'], roots: { project: { id: 'named', path: 'tools' } } }, { home: w.home, env: w.env });
     const run = (p: Plan, tmp: string) => { const lines: string[] = []; const r = apply(p, { env: w.env, tmp: path.join(w.dir, tmp), data, log: (...a) => lines.push(a.join(' ')) }); return { r, text: lines.join('\n') }; };
-    const local = (name: string) => readAccount(w.env, w.project).local[name];
+    const local = (name: string) => localEntry(w, name);
     const cursor = () => JSON.parse(fs.readFileSync(path.join(w.project, '.cursor', 'mcp.json'), 'utf8')).mcpServers;
     return { w, fs, old, fresh, change, run, local, cursor };
 }

@@ -9,14 +9,14 @@ import { projectsOf } from './serena-projects.ts';
 import type { SerenaFolderMoveStep } from '../plan/types.ts';
 import type { InTreeFolder, MoveOps, StepResult } from './types.ts';
 
-export const SERENA_FOLDER = '.serena';
-export const PROJECTS_FOLDER = 'projects';
+const SERENA_FOLDER = '.serena';
+const PROJECTS_FOLDER = 'projects';
 
 const isFolder = (folder: string): boolean => { try { return fs.statSync(folder).isDirectory(); } catch { return false; } };
 const exists = (target: string): boolean => { try { fs.lstatSync(target); return true; } catch { return false; } };
 
 // The folder a project's .serena goes to: <home>/projects/<the project's folder name>
-export function destinationOf(project: string, home: string): string
+function destinationOf(project: string, home: string): string
 {
     const name = project.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? '';
     return pathApiOf(home).join(home, PROJECTS_FOLDER, name);
@@ -24,7 +24,7 @@ export function destinationOf(project: string, home: string): string
 
 // Why a project's folder stays where it is, or null: the project holds no .git, the destination exists, git tracks a file
 // under the folder or could not be asked.
-export function stayReason(project: string, from: string, to: string): string | null
+function stayReason(project: string, from: string, to: string): string | null
 {
     if (!exists(pathApiOf(project).join(project, '.git'))) return 'the project has no .git, so serena would lose the project';
     if (exists(to)) return `${to} is there already`;

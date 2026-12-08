@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import { resolveSkipTarget, rewindPick, skipPick } from '../scripts/plan/record.ts';
 import { rewindQuestion } from '../scripts/plan/asks-other.ts';
 import { sendsToOther } from './ask-texts.ts';
-import { inv, MAC, record, start, stepOf } from './record-helpers.ts';
+import { advanceTo, inv, MAC, record, start } from './record-helpers.ts';
 import type { State } from './record-helpers.ts';
 import type { Answers, Picks, RecordResult } from '../scripts/plan/types.ts';
 
@@ -14,13 +14,7 @@ const I = inv(MAC);
 // the walk to its end, the first option of every question
 function walked(rows: string[], extra: Picks = {}, from: State = start(I, { rows, ...extra })): State
 {
-    let at = from;
-    for (let count = 0; count < 60; count++)
-    {
-        if (stepOf(at).step.id === 'done') return at;
-        at = record(at);
-    }
-    throw new Error('the walk did not end in 60 steps');
+    return advanceTo(from, 'done');
 }
 const eachWalk = (rows: string[], extra: Picks = {}) => walked(rows, { walk: 'each', done: ['clients', 'settings'], ...extra });
 // the whole walk from the first question, each tool set up in turn

@@ -6,15 +6,14 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { makeTempDir } from '../scripts/core/tmpdir.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { mapKey } from '../scripts/roots/roots.ts';
+import { makePlanRunner } from './plan-helpers.ts';
 import { inv, installed, MAC } from './record-helpers.ts';
 import type { Inventory } from '../scripts/inventory/types.ts';
 import type { Answers, Picks, Question } from '../scripts/plan/types.ts';
 
-const PLAN_ENTRY = path.join(import.meta.dirname, '..', 'scripts', 'plan.ts');
 const HOME = '/Users/me';
 
 interface Work
@@ -32,14 +31,11 @@ interface Work
 // a run's temp folder (or the folder given) holding the four files, and a runner for plan.ts under a temp home
 function work(t: TestContext, inventory: Inventory, picks: Picks, answers: Answers | null = null, dir = makeTempDir()): Work
 {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-home-'));
-    t.after(() => { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(home, { recursive: true, force: true }); });
+    const { home, run } = makePlanRunner(t, dir);
     const files = { inventory: path.join(dir, 'inventory.json'), picks: path.join(dir, 'picks.json'), answers: path.join(dir, 'answers.json'), step: path.join(dir, 'step.json') };
     fs.writeFileSync(files.inventory, JSON.stringify(inventory));
     fs.writeFileSync(files.picks, JSON.stringify(picks));
     if (answers) fs.writeFileSync(files.answers, JSON.stringify(answers));
-    const env = { ...process.env, HOME: home, USERPROFILE: home };
-    const run = (...args: string[]) => spawnSync(process.execPath, [PLAN_ENTRY, ...args], { encoding: 'utf8', env });
     return { dir, home, ...files, run, read: (file) => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 

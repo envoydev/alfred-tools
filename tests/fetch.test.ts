@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { world, writeJson, tempOf, serenaFolderLine } from './helpers.ts';
+import { world, writeJson, tempOf, serenaFolderLine, alive } from './helpers.ts';
 import { fetchStep } from '../scripts/entries/names.ts';
 import { writeJob, fetchJob, runFetchJob, realStart, fetchSpawnArgs } from '../scripts/apply/fetch.ts';
 import { cmdArg } from '../scripts/core/cmd-line.ts';
@@ -24,6 +24,12 @@ test('a fetch step fetches exactly what the registration launches, and nothing f
     assert.deepStrictEqual(fetchStep('pw', { command: 'cmd', args: ['/c', 'npx', ...NPX.args] })!.argv.slice(0, 4), ['cmd', '/c', 'npm', 'exec']);
     assert.strictEqual(fetchStep('c7', { type: 'http', url: 'https://mcp.context7.com/mcp' }), null, 'a hosted URL');
     assert.strictEqual(fetchStep('ls', { command: 'csharp-ls' }), null, 'a binary');
+});
+
+test('a uvx launch with no --from fetches the tool it names, and its step names that tool, not an option', () => {
+    const step = fetchStep('fetch', { command: 'uvx', args: ['--python', '3.13', 'mcp-server-fetch'] })!;
+    assert.deepStrictEqual(step.argv, ['uvx', '--python', '3.13', 'mcp-server-fetch', '--help']);
+    assert.strictEqual(step.what, 'mcp-server-fetch');
 });
 
 test('a change that keeps the package fetches nothing; a new pin, a new python or a new cut-off is fetched', () => {
@@ -125,6 +131,22 @@ test('the CLI form: a real first start is answered and stopped; a failed fetch o
     finally { w.clean(); }
 });
 
+test('the CLI form exits 2 on a fetch file that holds JSON but no fetch job object', () => {
+    const w = world();
+    try
+    {
+        for (const text of ['null', '7', '[]'])
+        {
+            const file = path.join(w.dir, 'odd.json');
+            fs.writeFileSync(file, `${text}\n`);
+            const r = spawnSync(process.execPath, [SCRIPT, file], { encoding: 'utf8', env: w.env });
+            assert.strictEqual(r.status, 2, `${text}: ${r.stderr}`);
+            assert.match(r.stderr, /is not a fetch file of version/, text);
+        }
+    }
+    finally { w.clean(); }
+});
+
 test('a first start that never answers is stopped at its limit, with everything it started', async () => {
     const w = world();
     try
@@ -136,9 +158,19 @@ test('a first start that never answers is stopped at its limit, with everything 
         assert.strictEqual(s.ok, false);
         assert.match(s.why!, /no answer in 1\.5s/);
         const pid = Number(fs.readFileSync(marker, 'utf8'));
-        const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-        for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 100));
-        assert.strictEqual(alive(), false, 'the server\'s own child is gone too');
+        for (let i = 0; i < 20 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+        assert.strictEqual(alive(pid), false, 'the server\'s own child is gone too');
+    }
+    finally { w.clean(); }
+});
+
+test('a first start that prints a JSON line that is no object reads on, and takes the answer after it', async () => {
+    const w = world();
+    try
+    {
+        const entry = { command: process.execPath, args: ['-e', `process.stdout.write('null\\n7\\n');process.stdin.once('data',()=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:1,result:{}})+'\\n'));setInterval(()=>{},1000)`] };
+        const s = await realStart(entry, { cwd: w.project, env: w.env, ms: 10000 });
+        assert.strictEqual(s.ok, true, s.why ?? '');
     }
     finally { w.clean(); }
 });

@@ -35,6 +35,12 @@ test('load refuses a fixes.json of another shape, naming the file', () => {
     assert.throws(() => load(dir), { message: `catalog: ${path.join(dir, 'fixes.json')} is not in the shape alfred-tools ships - reinstall the plugin` });
 });
 
+test('load names a catalog file that is not JSON', () => {
+    const dir = catalogWith('fixes.json', '{"fixes": [');
+    const named = `catalog: ${path.join(dir, 'fixes.json')} cannot be read (`;
+    assert.throws(() => load(dir), (error: unknown) => error instanceof Error && error.message.startsWith(named) && error.message.endsWith(') - reinstall the plugin'));
+});
+
 test('the shipped catalog passes every check', () => {
     assert.ok(load().byId.size > 0);
 });

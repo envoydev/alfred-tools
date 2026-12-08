@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { parseAskBlocks, problemsOf } from './ask-blocks.ts';
 import { sendsToOther, walkTexts } from './ask-texts.ts';
-import { CALL, FIRST_CALL, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES } from './lint-rules.ts';
+import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES } from './lint-rules.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const problems: string[] = [];
@@ -216,7 +216,7 @@ const scan = (rel: string): void => {
         if (!/\.(md|json|js|ts)$/.test(e.name)) continue;
         if (q === path.join('tests', 'lint.ts')) continue;
         const body = fs.readFileSync(path.join(root, q), 'utf8');
-        const m = body.match(/\/Users\/[a-z]+\/|C:\\Users\\[A-Za-z]+\\(?!<)/);
+        const m = body.match(LOCAL_PATH);
         if (m && !q.startsWith('tests' + path.sep) && !q.startsWith('docs' + path.sep) && !q.startsWith('.claude' + path.sep)) problems.push(`${q}: absolute local path ${m[0]}`);
     }
 };

@@ -1,5 +1,5 @@
 // Which servers a Cursor offer moves onto the shared mcp-remote sign-in (ruling 12), and the line that says so. Pure.
-import * as roots from '../roots/roots.ts';
+import { FILES } from '../core/constants.ts';
 import { pathFor } from '../entries/platform.ts';
 import { signInParts } from '../entries/sign-in.ts';
 import type { Catalog } from '../catalog/types.ts';
@@ -27,7 +27,7 @@ export function signInMoves(oauth: OAuthLine[], names: string[], os: string): Si
 {
     const pathApi = pathFor(os);
     return oauth.flatMap((line) => (line.signin && line.root && names.includes(line.name)
-        ? [{ name: line.name, scope: line.scope, folder: pathApi.join(line.root, roots.FILES.signIns), signedIn: false }]
+        ? [{ name: line.name, scope: line.scope, folder: pathApi.join(line.root, FILES.signIns), signedIn: false }]
         : []));
 }
 

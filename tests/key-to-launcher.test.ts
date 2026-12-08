@@ -5,7 +5,6 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import * as roots from '../scripts/roots/roots.ts';
 import * as cli from '../scripts/core/claude-cli.ts';
 import * as kept from '../scripts/core/kept.ts';
@@ -15,34 +14,25 @@ import { launcherParts } from '../scripts/entries/launcher.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { pinnedVersion } from '../scripts/fix/common.ts';
 import { world, readJson, writeJson, files } from './helpers.ts';
-import { reg, ctxFor, ctxOf, gitInit, localEntry, logged, put, seed, shownOf } from './fix-helpers.ts';
+import { reg, ctxFor, ctxOf, gitInit, localEntry, logged, ptRoot as projectRoot, put, seed, shownOf } from './fix-helpers.ts';
 import { run, fakeRegistry, ago, installPlain, localReg } from './update-helpers.ts';
+import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf } from './launcher-helpers.ts';
 import type { Finding } from '../scripts/fix/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
 
 const catalog = load();
-const GITHUB_KEY = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const SENTRY_KEY = 'SENTRY_ACCESS_TOKEN';
 const SENTRY_ENV = 'SENTRY_AUTH_TOKEN';
 const CONTEXT7_KEY = 'CONTEXT7_API_KEY';
 const SENTRY_CUTOFF = '2026-11-19T23:59:59Z';
-const GITHUB_IMAGE = 'ghcr.io/github/github-mcp-server:v2.1.0';
-const keyValue = (): string => ['k', crypto.randomBytes(12).toString('hex')].join('-');
-const projectRoot = (w: World): string => path.join(w.project, '.alfred-tools');
-const globalRoot = (w: World): string => path.join(w.home, '.alfred-tools');
-const secrets = (dir: string, pairs: Record<string, string>): void => put(path.join(dir, '.mcps-secrets'), Object.entries(pairs).map(([name, value]) => `${name}=${value}\n`).join(''));
-const plainGithub = (value: string, after: string[] = []): ServerEntry => ({ command: 'docker', args: ['run', '-i', '--rm', '-e', GITHUB_KEY, GITHUB_IMAGE, 'stdio', ...after], env: { [GITHUB_KEY]: value } });
 const plainSentry = (value: string, envName = SENTRY_ENV, version = '0.49.0'): ServerEntry => ({ command: 'npx', args: ['-y', `@sentry/mcp-server@${version}`], env: { npm_config_before: SENTRY_CUTOFF, [envName]: value } });
-const found = (w: World): Finding[] => detectAll(ctxOf(w)).found.filter((finding) => finding.id === 'key-to-launcher');
-const tmpOf = (w: World): string => path.join(w.dir, 'tmp');
 // the account file and the claude calls made since `from`: where a registration's key would show
 const showsAny = (w: World, from: number, ...values: string[]): boolean =>
 {
     const text = `${fs.readFileSync(accountFile(w.env), 'utf8')}${JSON.stringify(w.calls().slice(from))}`;
     return values.some((value) => text.includes(value));
 };
-const filesShowing = (w: World, value: string): string[] => files(w.dir).filter((file) => ![path.basename(file)].some((base) => base === '.mcps-secrets' || base === 'calls.jsonl') && fs.readFileSync(file, 'utf8').includes(value));
 
 test('moves a plain registration to the launcher when .mcps-secrets holds the same value', () =>
 {
@@ -220,13 +210,6 @@ test('restore from a 0.6.0 list entry builds the launcher and writes no value', 
     finally { w.clean(); }
 });
 
-// a 0.6.0 list holding plain github at Local, and a registration that drifted from it with an arg the list lacks
-function driftedGithub(w: World, key: string): void
-{
-    secrets(projectRoot(w), { [GITHUB_KEY]: key });
-    writeJson(path.join(projectRoot(w), 'mcps.json'), { version: 1, servers: [{ name: 'github', scope: 'local', row: 'github', route: 'local', clients: ['claude'], entry: kept.maskCredentials(plainGithub(key), catalog.byId.get('github')), key: GITHUB_KEY }], own: [] });
-    seed(w, 'github', 'local', plainGithub(key, ['--read-only']));
-}
 const afterRestore = (w: World): string[] => detectAll(ctxOf(w)).found.filter((finding) => (finding.id === 'helper-missing' || finding.id === 'client-drift') && /github/.test(`${finding.found} ${finding.name}`)).map((finding) => finding.id);
 
 test("blocked when Cursor's copy holds a key that differs from the file's, naming Cursor's file, and nothing is written", () =>

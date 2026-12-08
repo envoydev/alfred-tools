@@ -1,8 +1,9 @@
-// CURSOR'S FILES - <project>/.cursor/mcp.json and ~/.cursor/mcp.json, written from the lists (spec D2, 0.5.0). Cursor has
-// no CLI that adds a server, so this is the one writer of those files besides the user: it replaces only the names it
-// manages, keeps every other entry with its keys and values in their order, and refuses a file it does not recognise -
-// a symbolic link, text that is not JSON (comments and trailing commas included), or no mcpServers object - writing
-// nothing. A write goes through a temporary file and a rename, and is read back.
+// CURSOR'S FILES - <project>/.cursor/mcp.json and ~/.cursor/mcp.json, written from the lists (spec D2, 0.5.0). Cursor's
+// MCP page (cursor.com/docs/context/mcp, read 2026-12-08) names no command that writes them - its Terminal UI's
+// `mcp add` writes that app's own config.toml - so this is the one writer of those files besides the user: it replaces
+// only the names it manages, keeps every other entry with its keys and values in their order, and refuses a file it
+// does not recognise - a symbolic link, text that is not JSON (comments and trailing commas included), or no mcpServers
+// object - writing nothing. A write goes through a temporary file and a rename, and is read back.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as account from '../core/account.ts';

@@ -14,6 +14,7 @@ import { ALFRED_DATA, FILES, FORMER_ROOT_NAME, ROOT_NAME } from '../core/constan
 import { pluginRoot } from '../core/plugin-root.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { errorCode, isRecord } from '../core/guards.ts';
+import { existsOf } from '../core/machine.ts';
 import { rootOfEntry, alfredData } from '../entries/locations.ts';
 import { pathFor } from '../entries/platform.ts';
 import { helperParts, bridgeParts, bridgeFileOf, helperNameOf } from '../entries/entry.ts';
@@ -85,8 +86,8 @@ const MAP_VERSION = 1;
 
 // The scope family a scope belongs to: entries/locations.ts's, read here by plan/, update/ and fix/.
 export { familyOf } from '../entries/locations.ts';
-const SCOPES_OF: Record<Family, string[]> = { project: ['project', 'local'], global: ['user'] };
-const existsOf = (context: Machine) => context.exists || ((filePath: string) => fs.existsSync(filePath));
+// The scopes of each family, in the order a cursor-write step lists them; plan/, fix/ and update/ read it.
+export const SCOPES: Record<Family, string[]> = { project: ['local', 'project'], global: ['user'] };
 let loaded: Catalog | null = null;
 const catalogOf = (context: RootsCtx): Catalog => context.catalog || (loaded = loaded || load());
 
@@ -179,7 +180,7 @@ export function helperPathOf(command: unknown): string | null
     return parsed ? parsed.path : null;
 }
 
-const managed = (registration: RootReg, family: Family) => registration.rowId && !registration.alfredRetired && registration.choice !== 'own' && SCOPES_OF[family].includes(registration.scope);
+const managed = (registration: RootReg, family: Family) => registration.rowId && !registration.alfredRetired && registration.choice !== 'own' && SCOPES[family].includes(registration.scope);
 
 // The folder above a registration's data folder, which may be a root: null with no data folder, or with one under a
 // variable other than the home's.
@@ -338,7 +339,7 @@ export function pointsIntoRoot(registration: RootReg, inventory: InventoryView, 
     {
         const bridge = bridgeParts(registration.entry);
         const absolutePath = absOf(bridgeFile, context);
-        const { state, number } = shippedState('bridge', absolutePath, context.exists || ((filePath: string) => fs.existsSync(filePath)));
+        const { state, number } = shippedState('bridge', absolutePath, existsOf(context));
         const named = bridge ? Boolean(bridge.keyName && /^[A-Za-z_][A-Za-z0-9_]*$/.test(bridge.keyName)) : launcherParts(registration.entry) !== null;
         const ours = state === 'absent' ? named : number !== null;
         return ours ? pathApi.dirname(absolutePath) : null;
@@ -350,7 +351,7 @@ export function pointsIntoRoot(registration: RootReg, inventory: InventoryView, 
         // this plugin's helper: its number line in the file, or - no file yet - this plugin's `<NAME> <SCHEME>`; a helper
         // of the user's own under the same name is asked about
         const absolutePath = absOf(file, context);
-        const { state, number } = helperState(absolutePath, context.exists || ((filePath: string) => fs.existsSync(filePath)));
+        const { state, number } = helperState(absolutePath, existsOf(context));
         const ours = state === 'absent' ? Boolean(helperNameOf(command)) : number !== null;
         return ours ? pathApi.dirname(absolutePath) : null;
     }

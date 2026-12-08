@@ -39,8 +39,9 @@ import type { HarnessRun } from '../harness.ts';
 import { buildAlfred } from '../probes/alfred-workspace.ts';
 import type { AlfredWorld } from '../probes/alfred-workspace.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
+import { readJson } from '../helpers.ts';
+import { approveProjectServers, skipAll } from './matrix-helpers.ts';
 
-const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-ws-')));
 test.after(() => { keepWritten(root, 'workspace'); fs.rmSync(root, { recursive: true, force: true }); });
 const catalog = catalogLib.load();
@@ -53,7 +54,6 @@ type LocalServers = ServerMap & { context7?: ServerEntry; sentry?: ServerEntry; 
 
 const sha = (f: string) => (fs.existsSync(f) ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : 'missing');
 const gitDir = (dir: string) => { fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(path.join(dir, '.git'))) spawnSync('git', ['init', '-q', dir]); return fs.realpathSync(dir); };
-const readJson = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const accountDoc = (h: Harness) => readJson(account.accountFile(h.env));
 const localOf = (h: Harness, dir: string): LocalServers => (account.readAccount(h.env, dir).local || {});
 const ok = (r: HarnessRun) => assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`);
@@ -215,7 +215,7 @@ function helperOnly(entry: ServerEntry | undefined, key: string)
 test('W4 - keys without alfred-code: the root and its ignores, a stdio key behind the launcher, the helper at local and project scope, token-sync and key-to-launcher, a 0.1.x header moved to the helper', T, async () =>
 {
     const h = new Harness({ root: path.join(root, 'w4') });
-    fs.writeFileSync(path.join(h.account, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
+    approveProjectServers(h.account);
     const ws = gitDir(path.join(h.projects, 'ws'));
     const api = gitDir(path.join(ws, 'api'));
     fake.trust(h, api);
@@ -393,7 +393,7 @@ test('W5 - a stdio server inherits the environment Claude Code starts with: a pa
     const entry = { command: process.execPath, args: [FAKE, 'answer', '--log', log, '--tag', 'env'], env: { FAKE_MCP_LOG_ENV: 'ANDROID_HOME' } };
     assert.strictEqual(h.claude(ws, ['mcp', 'add-json', 'env-probe', JSON.stringify(entry), '-s', 'project']).status, 0);
     // approves every project server, a parent's included (M7, M8)
-    fs.writeFileSync(path.join(h.account, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
+    approveProjectServers(h.account);
     const env = Object.fromEntries(Object.entries(h.env).filter(([k]) => KEEP.has(k.toUpperCase())));
     Object.assign(env, {
         HOME: h.home, USERPROFILE: h.home, APPDATA: path.join(h.home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(h.home, 'AppData', 'Local'),

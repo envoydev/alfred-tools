@@ -1,11 +1,9 @@
 // The shape checks for the files plan.ts reads besides the inventory (inventory/table.ts checks that one): the picks
 // file, the answers file and step.json. Each checks the top level the readers use without a fallback of their own.
 import { isRecord, isTextList } from '../../core/shapes.ts';
+import { PICKS_LISTS, PICKS_MAPS } from '../constants.ts';
 import type { InvRegistration, PluginRow } from '../../inventory/types.ts';
 import type { Answers, LocationAnswer, Picks, StepFile } from './types.ts';
-
-const PICKS_LISTS = ['rows', 'targets', 'done', 'clients', 'skipped'];
-const PICKS_MAPS = ['routes', 'scopes', 'names', 'roots', 'existing', 'tokens', 'recorded'];
 
 // A picks file: an object whose lists, where present, hold names and whose maps, where present, are objects.
 export const isPicksFile = (value: unknown): value is Picks => isRecord(value)

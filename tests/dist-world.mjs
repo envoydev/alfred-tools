@@ -1,8 +1,8 @@
 // @ts-check
 // The throwaway world every bundle run happens in: a temp home, account folder, project and temp folder, a `claude` stub
 // that records each call, and a PATH that reaches no real claude. Plain JavaScript on purpose: tests/dist-smoke.mjs imports
-// it and runs with no install and no type stripping. It repeats the Windows PATH logic and the keychain stub of
-// tests/helpers.ts for that reason - keep the two in step.
+// it and runs with no install and no type stripping. It repeats the Windows .exe filter of tests/helpers.ts for that
+// reason - keep the two in step; tests/helpers.ts takes its keychain stub from here.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,7 @@ const FIXED_OS = 'linux';
 const FIXED_ARCH = 'x64';
 // What macOS `security` answers when a lookup finds nothing: under a throwaway HOME a save would open the system's
 // 'Keychain Not Found' dialog (2026-11-19).
-const KEYCHAIN_STUB = `#!/bin/sh
+export const KEYCHAIN_STUB = `#!/bin/sh
 case "$1" in find-*) echo 'security: The specified item could not be found in the keychain.' >&2; exit ${KEYCHAIN_NOT_FOUND_EXIT};; esac
 exit 1
 `;
@@ -194,6 +194,7 @@ export function chain(world, ext)
     const entry = (name) => (ext === 'ts' ? `scripts/${name}.ts` : `dist/${name}.mjs`);
     const made = runEntry(world, entry('tmpdir'), []);
     const tmpFolder = made.stdout.trim();
+    if (made.status !== 0 || tmpFolder === '') throw new Error(`dist-world: tmpdir made no folder (exit ${made.status}): ${made.stderr}`);
     /** @type {[string, string]} */
     const tmp = [tmpFolder, '<TMP>'];
     const inventoryFile = path.join(tmpFolder, 'inv.json');
@@ -211,7 +212,7 @@ export function chain(world, ext)
 }
 
 /** @param {string} text */
-export const sha256Of = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
+const sha256Of = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
 
 /**
  * The shape tests/dist-smoke.mjs keeps its expectation in: the short outputs whole, the long ones (the inventory file,

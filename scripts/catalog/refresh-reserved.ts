@@ -21,7 +21,7 @@ const isRetiredRow = (value: unknown): value is AlfredRetiredRow => isRecord(val
 
 // alfred-code's three files, each read and checked for the part used here, or the problem with the first that is not
 // what alfred-code writes - a checkout of another version, or a file cut short.
-export function readAlfredFiles(alfredDir: string): { files: AlfredFiles } | { problem: string }
+function readAlfredFiles(alfredDir: string): { files: AlfredFiles } | { problem: string }
 {
     const read = (rel: string): { value: unknown } | { problem: string } =>
     {
@@ -46,7 +46,7 @@ export function readAlfredFiles(alfredDir: string): { files: AlfredFiles } | { p
 }
 
 // The reserved names alfred-code's files give, sorted.
-export function reservedNamesOf(files: AlfredFiles): string[]
+function reservedNamesOf(files: AlfredFiles): string[]
 {
     const ids = new Set(files.rows.map((row) => row.id || row.name));
     const retiredIds = files.rows.filter((row) => row.retiredIn === '2.10.1').map((row) => row.id || row.name).filter(isText);

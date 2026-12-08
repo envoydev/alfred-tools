@@ -10,8 +10,9 @@ import * as sc from '../scripts/apply/serena-config.ts';
 import { projectsOf } from '../scripts/apply/serena-projects.ts';
 import { inTreeLines, moveFolder, serenaFolderMove } from '../scripts/apply/serena-folder-move.ts';
 import { plan } from '../scripts/plan/plan.ts';
+import { gitInit } from './fix-helpers.ts';
 import type { McpAddStep } from '../scripts/plan/types.ts';
-import type { Inventory } from '../scripts/inventory/types.ts';
+import { MAC, inv, opts } from './plan-helpers.ts';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-serena-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -80,8 +81,7 @@ test('a Windows <profile>\\.serena home is edited and the plan carries the share
 });
 
 test('install\'s plan carries the base_modes line for each serena home kind', () => {
-    const inv = { version: 1, os: 'darwin', arch: 'arm64', project: '/work/shop', cli: { ok: true }, unreadable: [], registrations: [], plugins: [], pluginServers: [], marketplaces: [], alfredCodeEnabled: false, sources: {} } as unknown as Inventory;
-    const p = plan(inv, { picks: { serena: { scope: 'project' } } }, { home: '/h', env: {}, exists: () => false, machine: { docker: true } });
+    const p = plan(inv(MAC, { pluginServers: [] }), { picks: { serena: { scope: 'project' } } }, opts('/h'));
     assert.deepStrictEqual(p.errors, []);
     const home = (p.steps.find((s) => s.op === 'mcp-add') as McpAddStep).entry.env!.SERENA_HOME;
     assert.ok(p.notes.includes(`serena's settings at ${home}/serena_config.yml: base_modes: [] after its first start, so its manual names only the tools it has; project_serena_folder_location puts each project's .serena folder under ${home}/projects`), p.notes.join('\n'));
@@ -188,7 +188,6 @@ test('inTreeLines names each listed project whose .serena folder stays in its tr
 });
 
 // ---- serena-folder-move ----------------------------------------------------------------------------------------------
-const gitInit = (dir: string) => { fs.mkdirSync(dir, { recursive: true }); assert.strictEqual(spawnSync('git', ['init', '-q', dir]).status, 0); };
 function movable(name: string)
 {
     const project = path.join(tmp, name);

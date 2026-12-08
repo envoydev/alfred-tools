@@ -5,24 +5,17 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { makeTempDir } from '../scripts/core/tmpdir.ts';
 import { plan } from '../scripts/plan/plan.ts';
+import { makePlanRunner } from './plan-helpers.ts';
 import { inv, MAC } from './record-helpers.ts';
 
-const PLAN_ENTRY = path.join(import.meta.dirname, '..', 'scripts', 'plan.ts');
-
 // The files written into a temp folder plan.ts may write in, and a runner for plan.ts under a temp home.
-function files(t: TestContext, contents: Record<string, unknown>): { paths: Record<string, string>; run: (...args: string[]) => { status: number | null; stdout: string; stderr: string } }
+function files(t: TestContext, contents: Record<string, unknown>): { paths: Record<string, string>; run: ReturnType<typeof makePlanRunner>['run'] }
 {
-    const dir = makeTempDir();
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shape-home-'));
-    t.after(() => { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(home, { recursive: true, force: true }); });
+    const { dir, run } = makePlanRunner(t);
     const paths = Object.fromEntries(Object.entries(contents).map(([name, value]) => { const file = path.join(dir, `${name}.json`); fs.writeFileSync(file, JSON.stringify(value)); return [name, file]; }));
-    const env = { ...process.env, HOME: home, USERPROFILE: home };
-    return { paths, run: (...args: string[]) => spawnSync(process.execPath, [PLAN_ENTRY, ...args], { encoding: 'utf8', env }) };
+    return { paths, run };
 }
 
 test('a picks file given where the inventory goes is refused in one line, exit 2', (t) =>
