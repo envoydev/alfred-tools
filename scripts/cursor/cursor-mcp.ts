@@ -19,7 +19,7 @@ import * as keys from '../keys/keys.ts';
 import { load } from '../catalog/catalog.ts';
 import { matchesFingerprint } from '../inventory/fingerprint.ts';
 import { FAMILIES, FILES } from '../roots/roots.ts';
-import { CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
+import { CLAUDE_ONLY_KEYS, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
 import type { Env, Outcome, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
@@ -77,9 +77,17 @@ export function managedSet(sources: ListSource[]): Map<string, Managed>
     {
         const rank = (server: ListServer) => (server.scope === 'local' ? 0 : 1);
         const mine = (src.servers || []).filter((server) => (server.clients || []).includes('cursor') && (src.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: server.cursorEntry || server.entry, scope: server.scope, list: src.file, row: server.row, route: server.route, key: server.key || null });
+        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: src.file, row: server.row, route: server.route, key: server.key || null });
     }
     return out;
+}
+
+// An entry as Cursor's file holds it: the keys only Claude Code reads (alwaysLoad) left out.
+export function forCursor(entry: ServerEntry): ServerEntry
+{
+    const copy: ServerEntry = { ...entry };
+    for (const key of CLAUDE_ONLY_KEYS) delete copy[key];
+    return copy;
 }
 
 // The file's document with the managed servers in place: a name in `before` the set no longer holds goes, a `skip` name

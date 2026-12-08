@@ -78,6 +78,12 @@ test('cursor-mcp writes the local entry over the project one for one name', () =
     assert.deepStrictEqual(two.get('serena')!.entry, { command: 'cursor-copy' }, 'cursorEntry wins over entry');
 });
 
+test('cursor-mcp keeps Claude Code\'s alwaysLoad out of Cursor\'s entry', () => {
+    const hosted = { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false };
+    const set = C.managedSet([{ file: 'own', scopes: ['local', 'project'], servers: [srv('context7', 'local', hosted)] }]);
+    assert.deepStrictEqual(set.get('context7')?.entry, { type: 'http', url: 'https://mcp.context7.com/mcp' });
+});
+
 test('cursor-mcp puts catalog.order first, then the user\'s', () => {
     const managed = new Map<string, Managed>([['serena', { entry: SERENA, row: 'serena' } as Managed], ['context7', { entry: C7, row: 'context7' } as Managed]]);
     const doc = C.compose({ mcpServers: { zz: { command: 'z' }, aa: { command: 'a' } } }, managed, { before: [], skip: [], order: catalog.order }) as { mcpServers: ServerMap };

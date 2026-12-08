@@ -385,9 +385,9 @@ test('a keyless OAuth entry for Claude Code only is the http form', { skip: POSI
 
 test('context7 with no key stays http in both apps', { skip: POSIX_FIXTURE }, () => {
     const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { context7: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
-    assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-add') as McpAddStep).entry, { type: 'http', url: 'https://mcp.context7.com/mcp' });
+    assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-add') as McpAddStep).entry, { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false }, 'Claude Code keeps the two marked tools behind tool search');
     const [u] = upsertsOf(p);
-    assert.deepStrictEqual([u!.server.clients, u!.server.form], [['claude', 'cursor'], null]);
+    assert.deepStrictEqual([u!.server.clients, u!.server.form], [['claude', 'cursor'], null], 'one entry: the Cursor write leaves alwaysLoad out (cursor-mcp forCursor)');
 });
 
 test('sentry\'s bridge route has no cursorEntry and both apps get the same entry', { skip: POSIX_FIXTURE }, () => {

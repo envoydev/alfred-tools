@@ -862,6 +862,7 @@ import path7 from "node:path";
 import path6 from "node:path";
 
 // scripts/entries/constants.ts
+var ALWAYS_LOAD_KEY = "alwaysLoad";
 var RUN = { flag: "--run", end: "--", optional: "?" };
 var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
 var RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
@@ -1702,6 +1703,7 @@ import path13 from "node:path";
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
+var CLAUDE_ONLY_KEYS = [ALWAYS_LOAD_KEY];
 
 // scripts/cursor/cursor-mcp.ts
 function fileFor(family, context) {
@@ -1748,9 +1750,14 @@ function managedSet(sources) {
   for (const src of sources) {
     const rank = (server) => server.scope === "local" ? 0 : 1;
     const mine = (src.servers || []).filter((server) => (server.clients || []).includes("cursor") && (src.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: server.cursorEntry || server.entry, scope: server.scope, list: src.file, row: server.row, route: server.route, key: server.key || null });
+    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: src.file, row: server.row, route: server.route, key: server.key || null });
   }
   return out;
+}
+function forCursor(entry) {
+  const copy = { ...entry };
+  for (const key of CLAUDE_ONLY_KEYS) delete copy[key];
+  return copy;
 }
 function compose(doc, managed2, { before = [], skip = [], order = [] } = {}) {
   const servers = doc && doc.mcpServers || {};
@@ -2605,14 +2612,14 @@ function listWrite(step, context, { failure = false } = {}) {
     if (failure && upsert.cursorFile && !cursorDone.has(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== "cursor");
     const { form } = server;
     delete server.form;
-    const forCursor = (server.clients || []).includes("cursor");
-    if (form === "two" && forCursor) {
+    const forCursor2 = (server.clients || []).includes("cursor");
+    if (form === "two" && forCursor2) {
       const listed = (base && base.servers || []).find((listServer) => serverKey(listServer) === serverKey(server));
       const prior = server.cursorEntry || listed && listed.cursorEntry || null;
       const copy = bridgeFormOf(server.entry, context.catalog || load(), prior);
       if (copy) server.cursorEntry = copy;
       else delete server.cursorEntry;
-    } else if (form !== void 0 || !forCursor) delete server.cursorEntry;
+    } else if (form !== void 0 || !forCursor2) delete server.cursorEntry;
     const { entry } = server;
     if (entry === null) continue;
     upserts.push({ ...server, entry });
