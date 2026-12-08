@@ -24,7 +24,7 @@ test('validate-plugin exits 2 with one line when its folder is no git repository
     finally { w.clean(); }
 });
 
-test('validate-plugin skips a git repository nested in the checkout, which git lists as a folder', () => {
+test('validate-plugin skips a git repository nested in the checkout, which git lists as a folder', (t) => {
     const w = world();
     try
     {
@@ -41,8 +41,10 @@ test('validate-plugin skips a git repository nested in the checkout, which git l
         fs.writeFileSync(path.join(copy, 'nested', 'file.txt'), 'x');
         // no claude on PATH: the copy finishes, then the validate step cannot start claude - a spawn error here, and
         // cmd.exe's 'not recognized' on Windows, where claude starts through cmd.exe
-        const noClaude = path.dirname(spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0] ?? '');
-        const run = spawnSync(process.execPath, [path.join(copy, 'tests', 'validate-plugin.ts')], { encoding: 'utf8', env: { ...w.env, PATH: noClaude, GIT_CEILING_DIRECTORIES: w.dir } });
+        const folderOf = (command: string) => path.dirname(spawnSync(process.platform === 'win32' ? 'where' : 'which', [command], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0] ?? '');
+        const gitOnly = folderOf('git');
+        if (fs.existsSync(path.join(gitOnly, process.platform === 'win32' ? 'claude.exe' : 'claude')) || fs.existsSync(path.join(gitOnly, 'claude.cmd'))) return t.skip(`NOT RUN: claude shares git's folder ${gitOnly}, so a PATH with git alone still runs the real validator`);
+        const run = spawnSync(process.execPath, [path.join(copy, 'tests', 'validate-plugin.ts')], { encoding: 'utf8', env: { ...w.env, PATH: gitOnly, GIT_CEILING_DIRECTORIES: w.dir } });
         assert.doesNotMatch(run.stderr, /copyfile/, 'the nested checkout is not copied');
         assert.match(run.stderr, /^validate: cannot run claude \(|not recognized as an internal or external command/, run.stderr);
         assert.notStrictEqual(run.status, 0);
