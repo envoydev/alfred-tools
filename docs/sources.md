@@ -1016,9 +1016,10 @@ key holding `%^"` failed 'Invalid JSON' on it.
 closing quote doubled, others kept
 (https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments, read 2026-10-29), written as a loop,
 linear in the argument - then caret-escapes each cmd.exe metacharacter ``()[]%!^"`<>&|;, *?`` twice, cross-spawn's
-`escapeArgument` for a shim (https://github.com/moxystudio/node-cross-spawn/blob/master/lib/util/escape.js, read
-2026-10-29). All 14 measured values - a JSON quote, `%VAR%`, carets, `&` and `|`, runs of backslashes before a quote and
-the end, an empty argument, Unicode - came back unchanged (`tests/claude-cli.test.js`).
+`escapeArgument` for a shim, in the 7.x line (the `cross-spawn@7.0.6` tarball, `lib/util/escape.js`, re-read 2026-12-08; the
+repo is `https://github.com/moxystudio/node-cross-spawn`, and `master` no longer has `lib/` - see 'cross-spawn 8.0.0' below).
+All 14 measured values - a JSON quote, `%VAR%`, carets, `&` and `|`, runs of backslashes before a quote and the end, an empty
+argument, Unicode - came back unchanged (`tests/claude-cli.test.js`).
 
 The command name is read once and stays bare (2026-11-18, from how Node builds the line, not a new measurement): with
 `shell: true` Node runs `cmd.exe /d /s /c "<line>"`, so cmd looks the program up from the first token and only the
@@ -1031,8 +1032,9 @@ through `%*`. A real `.exe` such as `uvx` or `docker` gets the one cmd.exe read,
 `^--help^` and every Windows `uvx` or `docker` fetch would fail. `spawnArgs` therefore uses `cmdArg` (two levels) when
 the command name is `npm`, `npx`, `pnpm` or `yarn` or ends in `.cmd` or `.bat`, and `cmdArgOnce` (one level) otherwise.
 Source: cross-spawn's `escapeArgument(arg, doubleEscapeMetaChars)` escapes the metacharacters once and again only when the
-flag is set, and `parse.js` sets it only for a cmd-shim, never for a `.com` or `.exe`
-(https://github.com/moxystudio/node-cross-spawn/blob/master/lib/util/escape.js and `lib/parse.js`, read 2026-11-18).
+flag is set, and `parse.js` sets it only for a cmd-shim, never for a `.com` or `.exe` (the `cross-spawn@7.0.6` tarball,
+`lib/util/escape.js` and `lib/parse.js`, read 2026-11-18, re-read 2026-12-08: `needsDoubleEscapeMetaChars` is true only for a
+resolved `node_modules/.bin/<name>.cmd`).
 The shim test now goes by the resolved file, as cross-spawn does (2026-11-18): a name that is `npm` but resolves to a
 Volta `npm.exe` is a real program and would break under two levels. `resolveOnPath` (`scripts/core/cmd-line.ts`) finds
 the file the way cmd.exe does - the PATH directories in order, each PATHEXT extension in turn (default
@@ -1040,6 +1042,17 @@ the file the way cmd.exe does - the PATH directories in order, each PATHEXT exte
 bare name, a relative name taken from that cwd, quotes on a PATH entry stripped - and fetch and sign-in pass `spawnArgs` its answer: a `.cmd` or `.bat` is a shim, any other file
 is not. The name rule (`npm`, `npx`, `pnpm`, `yarn`, `*.cmd`, `*.bat`) stays as the fallback when the name resolves to
 no file. NOT RUN: a real Windows run of a `uvx` or `docker` fetch through `cmdArgOnce`, and of a Volta `npm.exe`.
+
+**cross-spawn 8.0.0 (npm `latest` since 2026-11-29; read from the tarball and the registry, 2026-12-08).** `npm view cross-spawn`
+dist-tags: `latest` 8.0.0 (published 2026-11-29T05:12Z), `7x` 7.1.2 (2026-11-29T03:57Z), `6x` 6.0.10; the 7.0.6 this file read
+first is from 2024-11-18. The repository is still `https://github.com/moxystudio/node-cross-spawn` (the registry's
+`repository.url`), but the sources moved from `lib/` to `src/` (`src/parse.js`, `src/util/escape.js`, `src/util/validate.js`). The
+scheme changed: a `.bat` or `.cmd` (`/\.(?:bat|cmd)$/i`) gets `escapeBatchArgument` - each argument quoted, a quote doubled, `%`
+neutralised, and no caret escapes at all ('Instead of escaping meta chars with ^, we rely on double quotes ... the same
+approach taken by Rust after BatBadBut (CVE-2024-24576)'); any other command run through cmd.exe gets `escapeArgument`, the
+metacharacters caret-escaped once, never twice. So the two-level caret escape this plugin writes for a shim (`cmdArg`,
+`scripts/core/cmd-line.ts`) is cross-spawn 7.x's, and no longer what cross-spawn does. NOT CHANGED here: the code; whether a Windows
+`.cmd` shim reads a caret-escaped or a quoted line correctly was measured only for the 7.x form (2026-11-18, section above).
 
 ## Windows - 0.4.0 (measured 2026-11-12, Windows 11 on ARM64, Claude Code 2.1.309, node 22.23.3)
 
@@ -1391,9 +1404,21 @@ Windows 11 ARM64.
   forum reports linked in part B). They use their own format (`.cursor-plugin/plugin.json`). A command is a prompt
   file, with no documented way to run a script. Whether the CLI loads plugins is unclear. Nothing here depends on it;
   it is why part B is separate.
-- **F11 - Cursor CLI has no add** (read 2026-11-13, `https://cursor.com/docs/cli/mcp`). `agent mcp` offers `list`,
-  `list-tools`, `login`, `enable` and `disable`; there is no command that adds a server to `mcp.json`. The page
-  documents `list` as an interactive menu.
+- **F11 - Cursor CLI has no add** (read 2026-11-13, `https://cursor.com/docs/cli/mcp`; re-checked 2026-12-08). `agent mcp`
+  offers `list`, `list-tools`, `login`, `enable` and `disable`; there is no command that adds a server to `mcp.json`. The
+  page documented `list` as an interactive menu.
+  - **Re-checked 2026-12-08, measured:** `agent mcp --help` on Cursor CLI 2026.11.22-e9042b2 (macOS arm64) lists `login
+    <identifier>`, `list`, `list-tools <identifier>`, `enable <identifier>` and `disable <identifier>` - still no add.
+  - **The page moved:** `https://cursor.com/docs/cli/mcp` now answers `308` to `https://docs.grok.com/build/features/mcp-servers`
+    (`curl -I`, 2026-12-08), and `https://cursor.com/docs` to `https://docs.grok.com/build`. `https://cursor.com/cli` carries a banner
+    'Cursor is now Grok Build' and installs from `https://x.ai/cli/unified/install.sh`. So Cursor's own MCP pages cannot be read
+    at the old URL any more; the measured help above is the evidence for `agent`.
+  - **Not the same command:** the moved page documents `grok mcp add` (also `list`, `remove`, `doctor`) of the Grok Build
+    Terminal UI. With `--scope project` it 'writes `.grok/config.toml`'; its servers sit under `[mcp_servers.<name>]`, and Grok
+    'loads MCP configurations from `.cursor/mcp.json` and project `.mcp.json` files, plus `~/.claude.json`', merged below
+    `config.toml`. It writes no `.cursor/mcp.json` and is not Cursor's `agent` (the page does not name `agent` or
+    `cursor-agent`; the `grok` command was not installed here). The design stands: `scripts/cursor/cursor-mcp.ts` writes the two
+    `mcp.json` files, and Grok Build reads them too. Whether `agent` becomes `grok` is open: watch the Cursor changelog.
 - **F12 - Which project file the Cursor CLI reads** (measured 2026-11-13, Cursor CLI 2026.11.11-b912975, macOS arm64,
   a throwaway home). `agent mcp list` prints plain lines when no terminal is attached (`<name>: ready`, `<name>: not
   loaded (needs approval)`). A tree `ws/.cursor/mcp.json`, `ws/a/src` with none, `ws/b/.cursor/mcp.json`, and a global

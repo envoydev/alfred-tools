@@ -92,7 +92,8 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   `scripts/mcps-list/mcp-order.ts` rewrites `.mcp.json` with the same servers and values in `catalog.order`, the user's own after
   them, checks that nothing but the order changed, and writes through a temporary file.
 - **Cursor's two files are written by `scripts/cursor/cursor-mcp.ts`** (0.5.0, the user's ruling 2, 2026-11-12), a second
-  exception: Cursor has no CLI that adds a server (`docs/sources.md`, F11), so the `cursor-write` step writes
+  exception: Cursor has no CLI that adds a server (`docs/sources.md`, F11, re-checked 2026-12-08: `agent mcp` offers `login`, `list`,
+  `list-tools`, `enable`, `disable`), so the `cursor-write` step writes
   `<project>/.cursor/mcp.json` and `~/.cursor/mcp.json` from the list, through a temporary file, keeping every entry the
   user added and asking before it replaces a name the list does not mark for Cursor.
 - **Plain registrations, no launcher** (the user's ruling, 2026-10-27, made twice). Per-machine values are resolved
