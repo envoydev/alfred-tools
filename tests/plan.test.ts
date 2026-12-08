@@ -10,7 +10,7 @@ import { serenaConfigInitStep } from '../scripts/plan/serena-init.ts';
 import { renderPlan, argvOf, reconnectLine } from '../scripts/plan/render.ts';
 import { makeCtx } from '../scripts/plan/context.ts';
 import { fileSteps } from '../scripts/plan/root-files.ts';
-import { MAC, LINUX, WIN, POSIX_FIXTURE, inv, opts, pickOne, addStep, reg, changeOf, PFILE, GFILE, OLD_ROOT, usedRoots } from './plan-helpers.ts';
+import { MAC, LINUX, WIN, POSIX_FIXTURE, inv, pluginRow, opts, pickOne, addStep, reg, changeOf, PFILE, GFILE, OLD_ROOT, usedRoots } from './plan-helpers.ts';
 import { scopeOfLabel, SCOPE_LABEL, PARENT_HELPER_IN_CHILD, keyNameQuestion, settingsQuestion, SCOPE_TEXT } from '../scripts/plan/asks-keys.ts';
 import { pickQuestions, packed, alsoProvided } from '../scripts/plan/asks-picks.ts';
 import { scopeQuestion, routeQuestion, changeQuestions, scopesFor, nameQuestion } from '../scripts/plan/asks-tool.ts';
@@ -444,10 +444,10 @@ test('the name question offers the per-project name a prefixed answer writes, fo
 });
 
 test('an unreadable scope gets nothing written', () => {
-    const p = plan(inv(MAC, { unreadable: [{ scope: 'project', file: '/work/shop/.mcp.json', state: 'malformed' }] }), pickOne('context7', { route: 'remote', scope: 'project' }), opts('/h'));
+    const p = plan(inv(MAC, { unreadable: [{ scope: 'project', file: '/work/shop/.mcp.json', state: 'malformed', error: null }] }), pickOne('context7', { route: 'remote', scope: 'project' }), opts('/h'));
     assert.match(p.errors[0]!, /project scope is unreadable/);
     assert.strictEqual(p.steps.length, 0);
-    const acct = plan(inv(MAC, { unreadable: [{ scope: 'local', file: '/h/.claude.json', state: 'malformed' }, { scope: 'user', file: '/h/.claude.json', state: 'malformed' }] }), pickOne('serena', { scope: 'local' }), opts('/h'));
+    const acct = plan(inv(MAC, { unreadable: [{ scope: 'local', file: '/h/.claude.json', state: 'malformed', error: null }, { scope: 'user', file: '/h/.claude.json', state: 'malformed', error: null }] }), pickOne('serena', { scope: 'local' }), opts('/h'));
     assert.match(acct.errors[0]!, /unreadable/);
 });
 
@@ -652,7 +652,7 @@ test('the grouping: Code, Docs and forges, Browsers, Machine and monitoring; two
 test('install offers only what is not installed; configure offers what is, one option per registration', () => {
     const i = inv(MAC, {
         registrations: [reg('shop-serena', 'local', { command: 'uvx', args: ['--from', 'serena-agent@2.1.0'] }, 'serena', 'local'), reg('serena', 'user', { command: 'uvx', args: ['--from', 'serena-agent@2.1.0'] }, 'serena', 'local'), reg('mine', 'user', { command: 'my-server' })],
-        plugins: [{ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true, rowId: null, alfredRetired: false }],
+        plugins: [pluginRow({ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true })],
     });
     const offered = pickQuestions(i, catalog).flat().flatMap((q) => q.options.map((o) => o.label));
     assert.ok(!offered.includes('serena') && !offered.some((l) => l.startsWith('claude-hud')), 'installed rows are configure\'s; an old plugin is no row');
@@ -731,7 +731,7 @@ test('a hosted row installed for every project at its recommended Global scope i
     assert.ok(offered.includes('github (installed for every project as github)'), offered.join('\n'));
     assert.ok(offered.includes('context7 (installed for every project as context7)'), offered.join('\n'));
     // an old plugin is no row, so it is never offered
-    const hud = inv(MAC, { plugins: [{ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true, rowId: null, alfredRetired: false }] });
+    const hud = inv(MAC, { plugins: [pluginRow({ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true })] });
     assert.ok(!pickQuestions(hud, catalog).flat().flatMap((q) => q.options.map((o) => o.label)).some((l) => l.startsWith('claude-hud')));
 });
 
@@ -773,8 +773,8 @@ test('configure: one of two registrations of a row is changed by its key, the ot
 });
 
 test('configure: a plugin is not changed here, and an unknown key or a user\'s own server is refused', () => {
-    const known = [{ name: 'claude-plugins-official', source: '' }];
-    const old = { rowId: null, id: 'csharp-lsp@claude-plugins-official', scope: 'user', enabled: true, alfredRetired: false };
+    const known = [{ name: 'claude-plugins-official', source: '', installLocation: '' }];
+    const old = pluginRow({ id: 'csharp-lsp@claude-plugins-official', scope: 'user', enabled: true });
     const i = inv(MAC, { marketplaces: known, plugins: [old], registrations: [reg('mine', 'user', { command: 'my-server' })] });
     const p = plan(i, { change: { 'plugin:csharp-lsp@claude-plugins-official~user': { scope: 'project' } } }, opts('/h'));
     assert.deepStrictEqual(p.steps, []);
@@ -866,7 +866,7 @@ test('the remove asks carry what to remove in their descriptions, in a form the 
             { name: 'proj-serena', scope: 'local', entry: { command: 'uvx' }, rowId: 'serena', route: 'local', own: false, alfredRetired: false },
             { name: 'context7', scope: 'project', entry: { type: 'http' }, rowId: 'context7', route: 'remote', own: false, alfredRetired: false },
         ],
-        plugins: [{ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true, errors: [], rowId: null, alfredRetired: false }],
+        plugins: [pluginRow({ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true })],
     });
     const options = removeQuestions(i, catalog).flat().flatMap((q) => q.options);
     assert.strictEqual(options.length, 2, 'an old plugin is not removed here');
@@ -971,7 +971,7 @@ test('a local copy over an inherited one notes which Claude Code uses', () => {
 // ---- windows-mcp: keep one per desktop --------------------------------------------------------------------------------
 
 const WMCP = { command: 'uvx', args: ['--from', 'windows-mcp==0.8.8', 'windows-mcp', 'serve'] };
-const alfredWin = (scope = 'user') => ({ id: 'windows-control@envoydev', plugin: 'windows-control', marketplace: 'envoydev', scope, enabled: true, rowId: null, alfredRetired: true });
+const alfredWin = (scope = 'user') => pluginRow({ id: 'windows-control@envoydev', plugin: 'windows-control', marketplace: 'envoydev', scope, enabled: true, alfredRetired: true });
 const wdOption = (i: Inventory) => pickQuestions(i, catalog).flat().flatMap((q) => q.options).find((o) => o.label.startsWith(catalog.byId.get('windows-control')!.label));
 const wdNotes = (p: Plan) => p.notes.filter((n) => n.startsWith('windows-control: keep one windows-mcp per Windows desktop'));
 
@@ -1890,7 +1890,7 @@ test("a tool answered 'own' is not offered; 'add' is offered with the two-server
     assert.match(opt('atlassian')!.description, /two servers of atlassian then run - claude\.ai's and this one/);
     assert.doesNotMatch(opt('sentry')!.description, /two servers/);
     // the plan says it too, and lists no own entry: only a server left on its own is one
-    const enabled = inv(MAC, { registrations: [sentry], pluginServers: [c7], plugins: [{ id: 'docs@m', plugin: 'docs', scope: 'user', enabled: true, enabledHere: true }], lists: { project: null, global: null } });
+    const enabled = inv(MAC, { registrations: [sentry], pluginServers: [c7], plugins: [pluginRow({ id: 'docs@m', plugin: 'docs', scope: 'user', enabled: true })], lists: { project: null, global: null } });
     const p = plan(enabled, { picks: { context7: { route: 'remote', scope: 'project' } }, existing: { 'plugin-mcp:docs@m/c7': 'add' } }, opts('/Users/me'));
     assert.deepStrictEqual(p.errors, []);
     assert.ok(p.notes.includes("two servers of context7 then run - docs's and this one"), p.notes.join('\n'));
@@ -2070,7 +2070,7 @@ test('the pick list labels a row that a claude.ai connector or an enabled plugin
     assert.strictEqual(label(pickQuestions(inv(MAC), catalog, {}, ['GitLab']), 'gitlab'), 'gitlab (also connected through claude.ai)');
     assert.strictEqual(label(pickQuestions(inv(MAC), catalog), 'gitlab'), 'gitlab');
     const ps = { plugin: 'gitlab-tools@acme', server: 'gitlab', rowId: 'gitlab', route: 'remote', entry: { type: 'http', url: 'https://gitlab.com/api/v4/mcp' }, choice: null };
-    const plugin = (enabled: boolean) => ({ id: 'gitlab-tools@acme', plugin: 'gitlab-tools', scope: 'user', enabled, enabledHere: enabled });
+    const plugin = (enabled: boolean) => pluginRow({ id: 'gitlab-tools@acme', plugin: 'gitlab-tools', scope: 'user', enabled });
     const withPlugin = inv(MAC, { pluginServers: [ps], plugins: [plugin(true)] });
     assert.strictEqual(label(pickQuestions(withPlugin, catalog), 'gitlab'), 'gitlab (also provided by the gitlab-tools plugin)');
     assert.strictEqual(label(pickQuestions(inv(MAC, { pluginServers: [ps], plugins: [plugin(false)] }), catalog), 'gitlab'), 'gitlab', 'a disabled plugin provides nothing');

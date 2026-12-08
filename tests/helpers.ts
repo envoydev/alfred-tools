@@ -145,3 +145,6 @@ export function serenaFolderLine(home: string): string
     if ('error' in wanted) throw new Error(wanted.error);
     return `project_serena_folder_location: ${wanted.value}`;
 }
+// The launches tests/fetch*.test.ts fetch and start: a playwright npx route and a serena uvx route.
+export const FETCH_NPX = { command: 'npx', args: ['-y', '@playwright/mcp@0.0.83', '--browser', 'chrome', '--user-data-dir', '/p/a'] };
+export const FETCH_UVX = { command: 'uvx', args: ['--python', '3.13', '--exclude-newer', '2026-10-20', '--from', 'serena-agent@2.1.0', 'serena', 'start-mcp-server', '--context', 'claude-code'] };
