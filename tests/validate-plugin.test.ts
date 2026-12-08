@@ -39,11 +39,13 @@ test('validate-plugin skips a git repository nested in the checkout, which git l
         fs.mkdirSync(path.join(copy, 'nested'));
         assert.strictEqual(git(path.join(copy, 'nested'), 'init', '-q').status, 0);
         fs.writeFileSync(path.join(copy, 'nested', 'file.txt'), 'x');
-        // no claude on PATH: the copy finishes, then the validate step says it cannot run claude
+        // no claude on PATH: the copy finishes, then the validate step cannot start claude - a spawn error here, and
+        // cmd.exe's 'not recognized' on Windows, where claude starts through cmd.exe
         const noClaude = path.dirname(spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0] ?? '');
         const run = spawnSync(process.execPath, [path.join(copy, 'tests', 'validate-plugin.ts')], { encoding: 'utf8', env: { ...w.env, PATH: noClaude, GIT_CEILING_DIRECTORIES: w.dir } });
-        assert.match(run.stderr, /^validate: cannot run claude \(/, run.stderr);
-        assert.strictEqual(run.status, 2);
+        assert.doesNotMatch(run.stderr, /copyfile/, 'the nested checkout is not copied');
+        assert.match(run.stderr, /^validate: cannot run claude \(|not recognized as an internal or external command/, run.stderr);
+        assert.notStrictEqual(run.status, 0);
     }
     finally { w.clean(); }
 });
