@@ -1,7 +1,7 @@
 ---
 description: "Update what is behind - installed plugins and pinned MCP servers - to releases at least 7 days old, and move servers an older alfred-tools set up to the way it passes data now, after one confirmation"
 disable-model-invocation: true
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --check), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --check *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh *)
 ---
 
 Bring what is installed up to date: every plugin on this machine, the pinned MCP servers, the files copied into each
@@ -11,8 +11,10 @@ ask. It takes no argument: one typed after the command changes nothing - say so.
 
 ## Rules
 
-- **Nothing changes before one confirmation** (step 3). `--check` and `--questions` read; only `--apply` writes, and Claude
-  Code asks permission for that call itself - `--apply` is deliberately not in `allowed-tools`.
+- **Nothing changes before one confirmation** (step 3). `--questions --no-refresh` reads. `--check` reads too, after it
+  refreshes the installed plugins' marketplaces (`claude plugin marketplace update`) - the catalogs a plugin update is
+  compared against; it changes no install. Only `--apply` changes one, and Claude Code asks permission for that call
+  itself - `--apply` is deliberately not in `allowed-tools`.
 - **The `claude` CLI is the only writer** of `.mcp.json` and the account file; the script calls it. Never edit those files.
 - **Keys live in `.mcps-secrets` in the root folder**, filled by the user. Never ask for a key, and never read, print or
   edit a value or a sign-in token in `mcp-remote-v1/`: name the file and the name.
@@ -42,6 +44,9 @@ If a script fails to start with a `SyntaxError`, a `TypeError` that names a miss
 ```
 node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --check --data "${CLAUDE_PLUGIN_DATA}"
 ```
+
+Claude Code asks the user before it runs this call, because the call refreshes the marketplaces. If the user denies
+it, the command ends: say so and stop. Do not retry the call, and do not refresh a marketplace in another way.
 
 Paste the output verbatim in a fenced block. It refreshes the installed plugins' marketplaces, then lists, in
 tables: plugins, MCP servers as
