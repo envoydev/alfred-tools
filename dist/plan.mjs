@@ -3915,7 +3915,7 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
       const two = upsert.server.form === "two" || upsert.server.form === void 0 && upsert.server.cursorEntry;
       next = two ? bridgeFormOf(entry, catalog, upsert.server.cursorEntry || null) || entry : entry;
     }
-    if (next && !deepEqual(keepOf(catalog, copy, row), keepOf(catalog, next, row))) names.push(name);
+    if (next && !deepEqual(keepOf(catalog, copy, row), keepOf(catalog, forCursor(next), row))) names.push(name);
   }
   return names;
 }

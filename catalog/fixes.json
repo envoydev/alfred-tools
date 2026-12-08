@@ -281,7 +281,7 @@
       "detect": "context7AlwaysLoadDetect",
       "fix": "context7AlwaysLoadFix",
       "verifiedOn": "this build: tests/always-load.test.ts context7-always-load (2026-12-08)",
-      "source": "docs/sources.md 'Claude Code - alwaysLoad, and context7's marked tools (read and measured 2026-12-08'"
+      "source": "docs/sources.md 'Claude Code - alwaysLoad, and context7's marked tools (read and measured 2026-12-08, Claude Code docs, context7 hosted 4.9.8)'"
     },
     {
       "id": "key-to-launcher",

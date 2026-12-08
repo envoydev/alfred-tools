@@ -327,7 +327,8 @@ function changedCopies(file: string, before: Map<string, Managed>, after: Map<st
             const two = upsert.server.form === 'two' || (upsert.server.form === undefined && upsert.server.cursorEntry);
             next = two ? cursorMcp.bridgeFormOf(entry, catalog, upsert.server.cursorEntry || null) || entry : entry;
         }
-        if (next && !deepEqual(keepOf(catalog, copy, row), keepOf(catalog, next, row))) names.push(name);
+        // Cursor's file holds the entry without the keys only Claude Code reads (alwaysLoad), so compare it that way
+        if (next && !deepEqual(keepOf(catalog, copy, row), keepOf(catalog, cursorMcp.forCursor(next), row))) names.push(name);
     }
     return names;
 }

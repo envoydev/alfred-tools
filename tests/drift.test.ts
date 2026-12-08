@@ -49,7 +49,7 @@ function reAdd(w: World, name: string, entry: ServerEntry, scope = 'local')
     assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(entry), '-s', scope], { cwd: w.project, env: w.env }).status, 0);
 }
 // a Cursor copy as the tests edit it
-type Copy = { args: string[]; env: Record<string, string> & { SENTRY_AUTH_TOKEN?: string; MINE?: string }; headers: Record<string, string> };
+type Copy = { args: string[]; env: Record<string, string> & { SENTRY_AUTH_TOKEN?: string; MINE?: string }; headers: Record<string, string>; timeout?: number };
 function editCursor(file: string, name: string, change: ((copy: Copy) => unknown) | null)
 {
     const doc = readJson(file);
@@ -336,6 +336,25 @@ test('Keep the change in Cursor on a one-form entry ends with an mcp-replace', (
         assert.deepStrictEqual(writes, [['remove', 'serena'], ['add-json', 'serena']], 'Claude Code takes Cursor\'s copy');
         assert.ok((localReg(w, 'serena').entry.args ?? []).includes('--extra'));
         assert.ok(entryOf(listFile(w), 'serena').entry.args.includes('--extra'));
+        assert.deepStrictEqual(drifts(w), []);
+    }
+    finally { w.clean(); }
+});
+
+test('Keep in Cursor on keyless hosted context7 keeps Claude Code\'s alwaysLoad false, which Cursor\'s copy never holds', () =>
+{
+    const w = world();
+    try
+    {
+        install(w, { picks: { context7: { route: 'remote', scope: 'user', token: false } } });
+        editCursor(globalCursor(w), 'context7', (s) => { s.timeout = 30000; });
+        assert.deepStrictEqual(drifts(w).map(shape), [['cursor', 'differs', false, false, null]]);
+        const r = run(w, ['none'], { 'drift:cursor:context7~user': 'keep' });
+        assert.strictEqual(r.res.failed, null, r.text);
+        const reg = inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((x) => x.name === 'context7');
+        assert.deepStrictEqual([reg?.entry['timeout'], reg?.entry['alwaysLoad']], [30000, false], 'the kept change, and alwaysLoad still false');
+        assert.strictEqual(entryOf(globalList(w), 'context7').entry['alwaysLoad'], false);
+        assert.strictEqual(copyOf(globalCursor(w), 'context7').alwaysLoad, undefined);
         assert.deepStrictEqual(drifts(w), []);
     }
     finally { w.clean(); }

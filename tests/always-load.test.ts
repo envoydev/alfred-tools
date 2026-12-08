@@ -10,7 +10,12 @@ import * as F from '../scripts/fix/fix-functions.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { reg as fixReg, ctxFor, detect, seed, ctxOf, localEntry, logged } from './fix-helpers.ts';
 import { run, fakeRegistry, reAdd, localReg } from './update-helpers.ts';
+import path from 'node:path';
+import { buildInventory } from '../scripts/inventory/inventory.ts';
+import { apply } from '../scripts/apply/run.ts';
+import { repairTail } from '../scripts/plan/repair-tail.ts';
 import type { Finding } from '../scripts/fix/types.ts';
+import type { CursorWritePlanStep } from '../scripts/plan/types.ts';
 
 const catalog = catalogLib.load();
 const ROW = 'context7-always-load';
@@ -84,6 +89,25 @@ test('update offers context7-always-load under New ways to pass data and writes 
         assert.deepStrictEqual(localReg(w, 'context7').entry, { ...HOSTED, alwaysLoad: false });
         const again = await run(w, ['--check', '--no-refresh'], { registry });
         assert.ok(!again.text.includes(ROW), again.text);
+    }
+    finally { w.clean(); }
+});
+
+test('a repair of a keyless hosted context7 set up for both apps asks no new Cursor approval: alwaysLoad is Claude Code\'s alone', () => {
+    const w = world();
+    try
+    {
+        const first = plan(buildInventory({ project: w.project, env: w.env }), { clients: ['claude', 'cursor'], picks: { context7: { route: 'remote', scope: 'user', token: false } } }, { home: w.home, env: w.env });
+        assert.deepStrictEqual(first.errors, []);
+        assert.strictEqual(apply(first, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
+        const inventory = buildInventory({ project: w.project, env: w.env });
+        const registration = inventory.registrations.find((candidate) => candidate.name === 'context7');
+        assert.ok(registration, 'context7 is installed');
+        const notes: string[] = [];
+        const tail = repairTail(inventory, { platform: process.platform, project: w.project, home: w.home, env: w.env, notes }, [{ op: 'mcp-replace', name: 'context7', scope: 'user', old: registration.entry, entry: { ...registration.entry }, row: 'context7', route: 'remote', why: 'the alwaysLoad repair' }]);
+        const writes = tail.filter((step): step is CursorWritePlanStep => step.op === 'cursor-write');
+        assert.deepStrictEqual(writes.flatMap((step) => step.reapprove ?? []), [], 'Cursor\'s copy is the same with or without alwaysLoad');
+        assert.deepStrictEqual(notes.filter((note) => /approve/.test(note)), []);
     }
     finally { w.clean(); }
 });

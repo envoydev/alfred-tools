@@ -388,7 +388,8 @@ export function clientDriftSteps(finding: Finding, context: FixCtx, input: Recor
     // a one-form entry: Claude Code takes Cursor's copy, its key fields from the registration as read
     if (!copy) throw new Error(`${finding.name} (${finding.scope}): Cursor's copy is not in ${finding.file} any more - run fix again`);
     const back = registration ? kept.restore(kept.maskCredentials(copy, row), registration.entry, row) : { error: 'none' };
-    return [claudeStep(back.error === undefined ? back.entry : copy), listStep({ ...listServer, entry: kept.maskCredentials(copy, row) })];
+    const claudeOnly = (entry: ServerEntry) => cursorMcp.withClaudeOnly(entry, registration?.entry);
+    return [claudeStep(claudeOnly(back.error === undefined ? back.entry : copy)), listStep({ ...listServer, entry: claudeOnly(kept.maskCredentials(copy, row)) })];
 }
 
 // cursor-file (advice): a Cursor file alfred-tools will not write, with what to do.

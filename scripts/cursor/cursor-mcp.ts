@@ -92,6 +92,15 @@ export function forCursor(entry: ServerEntry): ServerEntry
     return copy;
 }
 
+// Claude Code's entry taken from Cursor's copy: the keys only Claude Code reads come back from `claudeEntry`, which
+// holds them as read, since Cursor's copy never does.
+export function withClaudeOnly(entry: ServerEntry, claudeEntry: ServerEntry | null | undefined): ServerEntry
+{
+    const out: ServerEntry = { ...entry };
+    for (const key of CLAUDE_ONLY_KEYS) if (claudeEntry && Object.hasOwn(claudeEntry, key)) out[key] = claudeEntry[key];
+    return out;
+}
+
 // The file's document with the managed servers in place: a name in `before` the set no longer holds goes, a `skip` name
 // keeps the file's own value (or stays out when the file lacks it), the managed names come first in catalog.order and
 // the user's after them in their order.

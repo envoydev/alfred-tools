@@ -2538,6 +2538,11 @@ function forCursor(entry) {
   for (const key of CLAUDE_ONLY_KEYS) delete copy[key];
   return copy;
 }
+function withClaudeOnly(entry, claudeEntry) {
+  const out = { ...entry };
+  for (const key of CLAUDE_ONLY_KEYS) if (claudeEntry && Object.hasOwn(claudeEntry, key)) out[key] = claudeEntry[key];
+  return out;
+}
 function compose(doc, managed, { before = [], skip = [], order = [] } = {}) {
   const servers = doc && doc.mcpServers || {};
   const at2 = ({ row }) => {
@@ -3448,7 +3453,7 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
       const two = upsert.server.form === "two" || upsert.server.form === void 0 && upsert.server.cursorEntry;
       next = two ? bridgeFormOf(entry, catalog, upsert.server.cursorEntry || null) || entry : entry;
     }
-    if (next && !deepEqual(keepOf(catalog, copy, row), keepOf(catalog, next, row))) names.push(name);
+    if (next && !deepEqual(keepOf(catalog, copy, row), keepOf(catalog, forCursor(next), row))) names.push(name);
   }
   return names;
 }
@@ -7058,7 +7063,8 @@ function clientDriftSteps(finding2, context, input = {}, notes = []) {
   }
   if (!copy) throw new Error(`${finding2.name} (${finding2.scope}): Cursor's copy is not in ${finding2.file} any more - run fix again`);
   const back = registration ? restore(maskCredentials(copy, row), registration.entry, row) : { error: "none" };
-  return [claudeStep(back.error === void 0 ? back.entry : copy), listStep({ ...listServer, entry: maskCredentials(copy, row) })];
+  const claudeOnly = (entry) => withClaudeOnly(entry, registration?.entry);
+  return [claudeStep(claudeOnly(back.error === void 0 ? back.entry : copy)), listStep({ ...listServer, entry: claudeOnly(maskCredentials(copy, row)) })];
 }
 function cursorFileDetect(context) {
   const cctx = cursorCtx(context);
