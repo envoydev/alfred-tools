@@ -403,9 +403,11 @@ Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
 - **Its npm package does not** (read from the `@upstash/context7-mcp@4.9.2` tarball, 2026-12-08): no `alwaysLoad` and no tool
   `_meta` in `dist`. The default there is already deferred, so only the hosted route carries `"alwaysLoad": false`
   (`catalog/tools.json`, 0.11.0; the audit's text said hosted and local).
-- **Not verified:** that `claude mcp add-json` and Cursor's `mcp.json` accept the field. The first run here was blocked
-  (a worktree guard on `HOME`). Cursor's and Grok Build's MCP pages, read the same day, say nothing about an unknown field in
-  a server entry. The keyless hosted entry reaches Cursor's file as written; a keyed one gets the bridge form, which holds none.
+- **`claude mcp add-json` keeps the field** (measured 2026-12-08, Claude Code 2.1.339, a throwaway `HOME` and
+  `CLAUDE_CONFIG_DIR`): `add-json -s project context7 '{"type":"http","url":"https://mcp.context7.com/mcp","alwaysLoad":false}'`
+  printed `Added http MCP server context7 to project config`, exit 0, and `.mcp.json` holds `"alwaysLoad": false` as given.
+- **Cursor never gets it:** Cursor's and Grok Build's MCP pages, read the same day, name no such field, so the Cursor
+  write leaves it out of every entry (`forCursor`, `scripts/cursor/cursor-mcp.ts`).
 - The 0.11.0 `context7-always-load` row adds the field to an installed hosted registration that lacks it, and leaves one
   that holds it, either value.
 
