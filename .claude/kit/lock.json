@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@a425c74",
+  "kit": "claude-kit@b4ddf60",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -91,7 +91,7 @@
     ".claude/skills/repo-audit-system/references/discovery.md": "c445df11879029d0c8328ec45d5b1520b918285b54ae0fa15249fe88a564bfa8",
     ".claude/skills/repo-audit-system/references/principles.md": "ad03545fcd5aff5a93eb95ff8ec4d2c48a77362f8e65834cf9c4853cd9da218d",
     ".claude/skills/repo-audit-system/references/remediation.md": "16da447404c925ddd7675b4730d38788e72bd93f9737a9111c7e091a686bbd17",
-    ".claude/skills/repo-audit-system/references/rubric.md": "d3554722b7b216bf805133f6698537a9462a2284d86fd4f8809f0ed7c67c6103",
+    ".claude/skills/repo-audit-system/references/rubric.md": "24f651ee52d096b9ae5ff5778937179645dd4e2394415f5225973f56ffef49a3",
     ".claude/skills/repo-audit-tools/SKILL.md": "aa2d875417915c9beffd9a013e6e9c828c6966a6220eb7bcd5f51c7ef24fb597",
     ".claude/skills/repo-audit-tools/references/currency.md": "aab65d83e0174e8d265685518dce0c09da5e1f7463781d0ba977fc72df39f56a",
     ".claude/skills/repo-audit-tools/references/discovery.md": "a2282666631ff5dccde8d1442dde11398108fe9460d3780d31c04de99b5cd25d",
