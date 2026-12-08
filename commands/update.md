@@ -27,13 +27,12 @@ ask. It takes no argument: one typed after the command changes nothing - say so.
   with a plugin release.
 - A rename, a move or a route change is not an update; that is `/alfred-tools:configure`. A change in how this plugin
   passes data to a server it set up is one (the user's ruling, 2026-11-12): the check runs every `/alfred-tools:fix`
-  row marked `upgrade` in `${CLAUDE_PLUGIN_ROOT}/catalog/fixes.json` - among them a key moved from an Authorization
-  header to `mcp-headers.js` once the user has put it in `.mcps-secrets`, absolute project paths, the root's
-  `.gitignore`, the `.mcp.json` order, the deny rules and the retired plugins; context7's key moved from `--api-key`
-  into its environment (`context7-key-env`); sentry's variable renamed where its pin reads `SENTRY_AUTH_TOKEN`
-  (`sentry-auth-env`); a stdio key moved out of its registration into `mcp-bridge.js --run` (`key-to-launcher`); and a managed server whose row was retired offered for removal (`retired-server`); and `MCP_TIMEOUT` in Claude Code's settings (`start-timeout`); a hand-built key helper file left in a root once nothing names it (`helper-foreign-file`) and a project's in-tree `.serena` folder that can move to serena's home (`serena-project-folder`, each removal or move checked again when it runs) - offers what
-  they find under 'New ways to pass data', and applies it with fix's own code. A finding that needs the user - a key
-  not filled yet, a folder to name - is a note naming `/alfred-tools:fix`, never an offer.
+  row marked `upgrade` in `${CLAUDE_PLUGIN_ROOT}/catalog/fixes.json` - among them a key moved to its helper, its
+  launcher or its environment, sentry's variable renamed, absolute project paths, the root's `.gitignore`, the
+  `.mcp.json` order, the deny rules, `MCP_TIMEOUT`, a retired plugin or server, and a left helper file or `.serena`
+  folder (each removal or move checked again when it runs) - offers what they find under 'New ways to pass data',
+  and applies it with fix's own code. A finding that needs the user - a key not filled yet, a folder to name - is a
+  note naming `/alfred-tools:fix`, never an offer.
 
 If a script fails to start with a `SyntaxError`, a `TypeError` that names a missing function, or an error naming a
 `node:` module, stop and tell the user: alfred-tools needs Node 26.13 or newer - `node --version` shows yours.

@@ -130,8 +130,9 @@ the fault. What each step is:
   and no key value, and names both.
 - **A registration**: its first question is 'Who looks after <name>?'. 'Leave it on its own' ends this pick: configure,
   update and fix skip it from now on. 'alfred-tools' goes on to its route, scope and name, location and extras, key name
-  and settings, then 'Set up <name> for which apps?'. macos-control's extras add 'Turn off the Shell tool' (your own `--config` file is not asked). A change of the apps alone makes no `claude` call: the plan
-  writes the list and Cursor's file.
+  and settings (for macos-control also 'Turn off the Shell tool', unless its `--config` names your own file), then
+  'Set up <name> for which apps?'. A change of the apps alone makes no `claude` call: the plan writes the list and
+  Cursor's file.
 
 <!-- shared:typed-values -->
 

@@ -53,6 +53,8 @@ line ends '<id> - alfred-code also installs it, and this removes it for both'.
 `lsp-binary` finds an enabled plugin whose LSP server cannot start - typescript-lsp without `typescript-language-server`,
 csharp-lsp without `csharp-ls`, or a server on PATH whose TypeScript has no `tsserver.js` - and installs it (`npm install
 -g typescript-language-server typescript@6`, `npm install -g typescript@6`, `dotnet tool install --global csharp-ls`).
+Its line names no install: before step 2's ask, say which of these each finding runs, and that `typescript@6` replaces
+a global TypeScript of another version.
 Where dotnet is missing, csharp-ls is off PATH or no install is recorded, the line is NOT APPLICABLE and says what to do.
 After an install, tell the user to run `/reload-plugins`, so Claude Code starts the server again.
 
