@@ -87,7 +87,7 @@ function trustNotes(context: FixCtx, only: string | undefined): string[]
 {
     if (context.inventory.trusted !== false) return [];
     return (context.inventory.registrations || [])
-        .filter((registration) => registration.rowId && isManaged(registration) && ['project', 'local'].includes(registration.scope) && registration.entry && registration.entry.headersHelper)
+        .filter((registration) => registration.rowId && isManaged(registration) && roots.SCOPES.project.includes(registration.scope) && registration.entry && registration.entry.headersHelper)
         .filter((registration) => !only || [registration.name, registration.rowId].includes(only))
         .map((registration) => `${registration.name} (${registration.scope}): accept the trust dialog the next time Claude Code starts in ${context.inventory.project} - until then the server connects without its key`);
 }

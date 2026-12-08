@@ -6687,7 +6687,7 @@ function reconnectOf(context, steps) {
 }
 function trustNotes(context, only) {
   if (context.inventory.trusted !== false) return [];
-  return (context.inventory.registrations || []).filter((registration) => registration.rowId && isManaged(registration) && ["project", "local"].includes(registration.scope) && registration.entry && registration.entry.headersHelper).filter((registration) => !only || [registration.name, registration.rowId].includes(only)).map((registration) => `${registration.name} (${registration.scope}): accept the trust dialog the next time Claude Code starts in ${context.inventory.project} - until then the server connects without its key`);
+  return (context.inventory.registrations || []).filter((registration) => registration.rowId && isManaged(registration) && SCOPES.project.includes(registration.scope) && registration.entry && registration.entry.headersHelper).filter((registration) => !only || [registration.name, registration.rowId].includes(only)).map((registration) => `${registration.name} (${registration.scope}): accept the trust dialog the next time Claude Code starts in ${context.inventory.project} - until then the server connects without its key`);
 }
 function detectAll(context, { only } = {}) {
   const own = (context.inventory.registrations || []).filter((registration) => registration.choice === "own" && (!only || [registration.name, registration.rowId].includes(only)));

@@ -19,6 +19,8 @@ import type { Family, RecordEntry } from '../scripts/roots/types.ts';
 import { BRIDGE_VERSION } from '../scripts/copied/mcp-bridge.js';
 // POSIX fixture paths (/work/shop): on a Windows host node's path module resolves them under a drive
 const POSIX_FIXTURE = process.platform === 'win32' && 'NOT RUN: POSIX fixture paths meet node\'s win32 path module on this host';
+// git is not on PATH: the tests that run it are skipped with this note
+const NO_GIT = spawnSync('git', ['--version']).status !== 0 && 'NOT RUN: git is not on PATH';
 
 const catalog = catalogLib.load();
 // alfred-code 3.9.2's pattern, cited where it lives
@@ -112,7 +114,7 @@ test('each option\'s description gives the exact folder on this machine; the glo
     assert.doesNotMatch(project[2]!.description!, /does not read keys/);
 });
 
-test('roots map: missing or malformed reads empty with a note; a second project goes beside the first; the key is the trust root', { skip: spawnSync('git', ['--version']).status !== 0 && 'NOT RUN: git is not on PATH' }, () => {
+test('roots map: missing or malformed reads empty with a note; a second project goes beside the first; the key is the trust root', { skip: NO_GIT }, () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-roots-')));
     try
     {
@@ -254,7 +256,7 @@ test('registrationRoots finds a root holding only mcps.json', { skip: POSIX_FIXT
     assert.strictEqual(roots.FILES.list, 'mcps.json');
 });
 
-test('ignoreGap names mcp-remote-v1/ when git would commit it, after the key file, and READ_GUARD holds the two rules', { skip: spawnSync('git', ['--version']).status !== 0 && 'NOT RUN: git is not on PATH' }, () => {
+test('ignoreGap names mcp-remote-v1/ when git would commit it, after the key file, and READ_GUARD holds the two rules', { skip: NO_GIT }, () => {
     assert.deepStrictEqual(roots.READ_GUARD, { signIns: 'Read(//**/mcp-remote-v1/**)', secrets: 'Read(//**/.mcps-secrets)' });
     assert.strictEqual(roots.FILES.signIns, 'mcp-remote-v1');
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-gap-')));

@@ -27,7 +27,8 @@ test('a fetch step fetches exactly what the registration launches, and nothing f
 });
 
 test('a uvx launch with no --from fetches the tool it names, and its step names that tool, not an option', () => {
-    const step = fetchStep('fetch', { command: 'uvx', args: ['--python', '3.13', 'mcp-server-fetch'] })!;
+    const step = fetchStep('fetch', { command: 'uvx', args: ['--python', '3.13', 'mcp-server-fetch'] });
+    assert.ok(step, 'a uvx launch has a fetch step');
     assert.deepStrictEqual(step.argv, ['uvx', '--python', '3.13', 'mcp-server-fetch', '--help']);
     assert.strictEqual(step.what, 'mcp-server-fetch');
 });

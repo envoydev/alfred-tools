@@ -1645,7 +1645,16 @@ test('sentry: a key recommended, with Sentry-Bearer; OAuth when picked', () => {
 
 test('context7 local: the key question says the launcher reads the key at Local and Global, and a plain entry keeps the apply\'s words', () => {
     const ctx = { project: '/work/shop', platform: 'darwin', home: '/Users/me', env: {}, exists: () => false };
-    const useKey = (scope: string, current: { name: string; scope: string; route: string; token: boolean; entry: ServerEntry } | null) => toolAsk(catalog.byId.get('context7')!, inv(MAC), { route: 'local', scope, current, context: ctx, catalog }).questions.find((x) => x.id === 'token-context7')!.options.find((o) => o.label.startsWith('Use a key'))!.description;
+    const useKey = (scope: string, current: { name: string; scope: string; route: string; token: boolean; entry: ServerEntry } | null) =>
+    {
+        const row = catalog.byId.get('context7');
+        assert.ok(row, 'context7 is a catalog row');
+        const token = toolAsk(row, inv(MAC), { route: 'local', scope, current, context: ctx, catalog }).questions.find((x) => x.id === 'token-context7');
+        assert.ok(token, 'the ask has a key question');
+        const useIt = token.options.find((o) => o.label.startsWith('Use a key'));
+        assert.ok(useIt, 'the key question offers a key');
+        return useIt.description;
+    };
     for (const scope of ['local', 'user'])
     {
         assert.match(useKey(scope, null), /^mcp-bridge\.js reads it from \S+ each time the server starts - the registration holds its name, never the key$/, scope);

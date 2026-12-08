@@ -5,7 +5,7 @@ import { allQuestions } from '../scripts/plan/asks-all.ts';
 import { ownStep } from '../scripts/plan/walk.ts';
 import * as existing from '../scripts/inventory/existing.ts';
 import { plan } from '../scripts/plan/plan.ts';
-import { MAC } from './plan-helpers.ts';
+import { MAC, inv as planInventory } from './plan-helpers.ts';
 import type { CatalogRow } from '../scripts/catalog/types.ts';
 import type { Inventory, InvRegistration, PluginServer } from '../scripts/inventory/types.ts';
 import type { Question } from '../scripts/plan/types.ts';
@@ -20,7 +20,7 @@ const WIN = { os: 'win32', arch: 'x64', project: 'C:\\my work\\shop' };
 const FIXTURES = [[MAC, '/Users/me', false], [MAC, '/Users/me', true], [WIN, 'C:\\Users\\Jo Doe', false], [WIN, 'C:\\Users\\Jo Doe', true]] as [{ os: string; arch: string; project: string }, string, boolean][];
 const CONNECTORS = ['Context7', 'GitHub', 'Sentry', 'Atlassian_Rovo', 'GitLab'];
 
-const inv = (base: { os: string; arch: string; project: string }, extra: Partial<Inventory> = {}): Inventory => ({ version: 1, ...base, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, ...extra } as Inventory);
+const inv = (base: { os: string; arch: string; project: string }, extra: Partial<Inventory> = {}): Inventory => planInventory(base, extra);
 const callsOf = (x: Question[][] | { calls: Question[][] } | null) => (Array.isArray(x) ? x : (x && x.calls) || []).flat();
 const qOf = (x: { question?: Question } | null | undefined): Question[] => (x && x.question ? [x.question] : []);
 
