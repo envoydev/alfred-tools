@@ -164,22 +164,22 @@ async function runRow(id: string, base: string, cache: string, opts: ReturnType<
     if (!row || !row.locations) throw new Error(`${id}: not a catalog row with a data folder`);
     const dir = fs.mkdtempSync(path.join(base, `${id}-`));
     const HOME = path.join(dir, 'home');
-    const R = path.join(dir, 'R');
-    const child = path.join(R, 'child');
+    const rootDir = path.join(dir, 'R');
+    const child = path.join(rootDir, 'child');
     for (const d of [HOME, child]) fs.mkdirSync(d, { recursive: true });
-    const ctx = { platform: process.platform, arch: process.arch, project: R, home: HOME, env: {}, machine: {} };
+    const ctx = { platform: process.platform, arch: process.arch, project: rootDir, home: HOME, env: {}, machine: {} };
     const entry = buildEntry(row, 'local', { rootStr: `.alfred-tools/${row.name}`, scope: 'project', params: {} }, ctx, catalog.rules);
     if (isBrowser(id)) entry.args = [...entry.args!, '--headless'];
     console.log(`LAUNCH ${id} ${entry.command} ${(entry.args || []).join(' ')} ${JSON.stringify(entry.env || {})}`);
     const env = {
         ...process.env, HOME, USERPROFILE: HOME,
-        // one cache for every row and run, outside HOME and R, so a package downloads once
+        // one cache for every row and run, outside HOME and rootDir, so a package downloads once
         XDG_CACHE_HOME: cache, npm_config_cache: path.join(cache, 'npm'), UV_CACHE_DIR: path.join(cache, 'uv'), UV_PYTHON_INSTALL_DIR: path.join(cache, 'uv-python'),
     };
     let missing = false;
-    for (const [where, cwd] of [['root', R], ['child', child]] as [string, string][])
+    for (const [where, cwd] of [['root', rootDir], ['child', child]] as [string, string][])
     {
-        const before = new Set([...copies(id, HOME), ...copies(id, R)]);
+        const before = new Set([...copies(id, HOME), ...copies(id, rootDir)]);
         const s = await session(entry, { cwd, env, calls: opts.list ? [] : callsOf(id).map((c) => ({ ...c })) });
         if (opts.list) { console.log(`TOOLS ${id} ${s.tools.join(' ')}`); break; }
         if (s.error && /^MISSING TOOL/.test(s.error)) { missing = true; console.log(`RESULT ${id} ${where} fail - ${s.error}`); break; }
@@ -188,7 +188,7 @@ async function runRow(id: string, base: string, cache: string, opts: ReturnType<
         let fresh: string[] = [];
         for (let t = 0; t < 30; t++)
         {
-            fresh = [...copies(id, HOME), ...copies(id, R)].filter((f) => !before.has(f));
+            fresh = [...copies(id, HOME), ...copies(id, rootDir)].filter((f) => !before.has(f));
             if (fresh.length) break;
             await sleep(500);
         }

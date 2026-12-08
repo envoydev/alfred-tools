@@ -80,7 +80,8 @@ test('Windows: every argument reaches a .cmd shim through cmd.exe as written', {
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-const withBins = (names: string[][], body: (dirs: string[]) => void) =>
+// one folder per list of file names, each holding those files; the body gets the folders in the same order
+const withBins = <const Names extends readonly (readonly string[])[]>(names: Names, body: (dirs: { [K in keyof Names]: string }) => void) =>
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-resolve-'));
     try
@@ -92,7 +93,8 @@ const withBins = (names: string[][], body: (dirs: string[]) => void) =>
             for (const file of files) fs.writeFileSync(path.join(dir, file), '');
             return dir;
         });
-        body(dirs);
+        // map keeps the length and order of `names`, which the mapped type states
+        body(dirs as { [K in keyof Names]: string });
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 };
@@ -102,16 +104,16 @@ test('resolveOnPath: a bare name finds the file its PATH directory holds, by PAT
 {
     withBins([['npm.EXE']], ([exe]) =>
     {
-        assert.strictEqual(resolveOnPath('npm', { PATH: exe! }, fs.existsSync), path.join(exe!, 'npm.EXE'));
+        assert.strictEqual(resolveOnPath('npm', { PATH: exe }, fs.existsSync), path.join(exe, 'npm.EXE'));
     });
     withBins([['npm.CMD']], ([cmd]) =>
     {
-        assert.strictEqual(resolveOnPath('npm', { PATH: cmd! }, fs.existsSync), path.join(cmd!, 'npm.CMD'));
+        assert.strictEqual(resolveOnPath('npm', { PATH: cmd }, fs.existsSync), path.join(cmd, 'npm.CMD'));
     });
     withBins([['tool.CMD', 'tool.EXE']], ([both]) =>
     {
-        assert.strictEqual(resolveOnPath('tool', { PATH: both! }, fs.existsSync), path.join(both!, 'tool.EXE'), 'the default PATHEXT puts .EXE before .CMD');
-        assert.strictEqual(resolveOnPath('tool', { PATH: both!, PATHEXT: '.CMD;.EXE' }, fs.existsSync), path.join(both!, 'tool.CMD'), 'PATHEXT in the environment sets the order');
+        assert.strictEqual(resolveOnPath('tool', { PATH: both }, fs.existsSync), path.join(both, 'tool.EXE'), 'the default PATHEXT puts .EXE before .CMD');
+        assert.strictEqual(resolveOnPath('tool', { PATH: both, PATHEXT: '.CMD;.EXE' }, fs.existsSync), path.join(both, 'tool.CMD'), 'PATHEXT in the environment sets the order');
     });
 });
 
@@ -119,10 +121,10 @@ test('resolveOnPath: the first PATH directory holding the name wins, Path is rea
 {
     withBins([['npm.CMD'], ['npm.EXE']], ([first, second]) =>
     {
-        assert.strictEqual(resolveOnPath('npm', { PATH: `${first!};${second!}` }, fs.existsSync), path.join(first!, 'npm.CMD'));
-        assert.strictEqual(resolveOnPath('npm', { PATH: `${second!};${first!}` }, fs.existsSync), path.join(second!, 'npm.EXE'));
-        assert.strictEqual(resolveOnPath('npm', { Path: `${second!};${first!}` }, fs.existsSync), path.join(second!, 'npm.EXE'));
-        assert.strictEqual(resolveOnPath('nothing', { PATH: `${first!};${second!}` }, fs.existsSync), null);
+        assert.strictEqual(resolveOnPath('npm', { PATH: `${first};${second}` }, fs.existsSync), path.join(first, 'npm.CMD'));
+        assert.strictEqual(resolveOnPath('npm', { PATH: `${second};${first}` }, fs.existsSync), path.join(second, 'npm.EXE'));
+        assert.strictEqual(resolveOnPath('npm', { Path: `${second};${first}` }, fs.existsSync), path.join(second, 'npm.EXE'));
+        assert.strictEqual(resolveOnPath('nothing', { PATH: `${first};${second}` }, fs.existsSync), null);
         assert.strictEqual(resolveOnPath('npm', {}, fs.existsSync), null);
     });
 });
@@ -131,10 +133,10 @@ test('resolveOnPath: a name with a path or an extension is looked up as written'
 {
     withBins([['npm.EXE', 'run.cmd']], ([dir]) =>
     {
-        const full = path.join(dir!, 'npm.EXE');
+        const full = path.join(dir, 'npm.EXE');
         assert.strictEqual(resolveOnPath(full, { PATH: '' }, fs.existsSync), full, 'a path that exists is itself');
-        assert.strictEqual(resolveOnPath(path.join(dir!, 'gone.EXE'), { PATH: dir! }, fs.existsSync), null, 'a path that does not exist is not searched on PATH');
-        assert.strictEqual(resolveOnPath('run.cmd', { PATH: dir! }, fs.existsSync), path.join(dir!, 'run.cmd'), 'an extension needs no PATHEXT');
+        assert.strictEqual(resolveOnPath(path.join(dir, 'gone.EXE'), { PATH: dir }, fs.existsSync), null, 'a path that does not exist is not searched on PATH');
+        assert.strictEqual(resolveOnPath('run.cmd', { PATH: dir }, fs.existsSync), path.join(dir, 'run.cmd'), 'an extension needs no PATHEXT');
     });
 });
 
@@ -142,7 +144,7 @@ test('shimOfLaunch: true for a .cmd or .bat the name resolves to, false for any 
 {
     withBins([['npm.EXE', 'npx.CMD', 'old.BAT']], ([dir]) =>
     {
-        const env = { PATH: dir! };
+        const env = { PATH: dir };
         assert.strictEqual(shimOfLaunch('npm', ['exec'], env, fs.existsSync), false);
         assert.strictEqual(shimOfLaunch('npx', ['-y'], env, fs.existsSync), true);
         assert.strictEqual(shimOfLaunch('old', [], env, fs.existsSync), true);
@@ -165,11 +167,11 @@ test('resolveOnPath: PATH and PATHEXT are found whatever their case, and the las
 {
     withBins([['tool.CMD', 'tool.EXE'], ['tool.CMD']], ([both, cmdOnly]) =>
     {
-        assert.strictEqual(resolveOnPath('tool', { path: both! }, fs.existsSync), path.join(both!, 'tool.EXE'), 'path');
-        assert.strictEqual(resolveOnPath('tool', { PATH: both!, pathext: '.CMD' }, fs.existsSync), path.join(both!, 'tool.CMD'), 'pathext');
-        assert.strictEqual(resolveOnPath('tool', { PATH: both!, Path: cmdOnly! }, fs.existsSync), path.join(cmdOnly!, 'tool.CMD'), 'the later of PATH and Path wins');
-        assert.strictEqual(resolveOnPath('tool', { Path: cmdOnly!, PATH: both! }, fs.existsSync), path.join(both!, 'tool.EXE'), 'and the later one again when the order is the other');
-        assert.strictEqual(resolveOnPath('tool', { PATH: both!, PATHEXT: '.CMD', Pathext: '.EXE' }, fs.existsSync), path.join(both!, 'tool.EXE'), 'PATHEXT too');
+        assert.strictEqual(resolveOnPath('tool', { path: both }, fs.existsSync), path.join(both, 'tool.EXE'), 'path');
+        assert.strictEqual(resolveOnPath('tool', { PATH: both, pathext: '.CMD' }, fs.existsSync), path.join(both, 'tool.CMD'), 'pathext');
+        assert.strictEqual(resolveOnPath('tool', { PATH: both, Path: cmdOnly }, fs.existsSync), path.join(cmdOnly, 'tool.CMD'), 'the later of PATH and Path wins');
+        assert.strictEqual(resolveOnPath('tool', { Path: cmdOnly, PATH: both }, fs.existsSync), path.join(both, 'tool.EXE'), 'and the later one again when the order is the other');
+        assert.strictEqual(resolveOnPath('tool', { PATH: both, PATHEXT: '.CMD', Pathext: '.EXE' }, fs.existsSync), path.join(both, 'tool.EXE'), 'PATHEXT too');
     });
 });
 
@@ -177,9 +179,9 @@ test('resolveOnPath: a bare name is looked for in the cwd first, as cmd.exe does
 {
     withBins([['npm.EXE'], ['npm.CMD']], ([onPath, here]) =>
     {
-        assert.strictEqual(resolveOnPath('npm', { PATH: onPath! }, fs.existsSync, here), path.join(here!, 'npm.CMD'));
-        assert.strictEqual(resolveOnPath('npm', { PATH: onPath! }, fs.existsSync, path.dirname(here!)), path.join(onPath!, 'npm.EXE'), 'a cwd without it falls through to PATH');
-        assert.strictEqual(resolveOnPath('npm', { PATH: onPath! }, fs.existsSync), path.join(onPath!, 'npm.EXE'), 'no cwd given: PATH alone');
+        assert.strictEqual(resolveOnPath('npm', { PATH: onPath }, fs.existsSync, here), path.join(here, 'npm.CMD'));
+        assert.strictEqual(resolveOnPath('npm', { PATH: onPath }, fs.existsSync, path.dirname(here)), path.join(onPath, 'npm.EXE'), 'a cwd without it falls through to PATH');
+        assert.strictEqual(resolveOnPath('npm', { PATH: onPath }, fs.existsSync), path.join(onPath, 'npm.EXE'), 'no cwd given: PATH alone');
     });
 });
 
@@ -187,11 +189,11 @@ test('resolveOnPath: a relative name with an extension or a path is resolved aga
 {
     withBins([['run.cmd', 'sub.CMD']], ([here]) =>
     {
-        assert.strictEqual(resolveOnPath('run.cmd', { PATH: '' }, fs.existsSync, here), path.join(here!, 'run.cmd'));
+        assert.strictEqual(resolveOnPath('run.cmd', { PATH: '' }, fs.existsSync, here), path.join(here, 'run.cmd'));
         assert.strictEqual(resolveOnPath('run.cmd', { PATH: '' }, fs.existsSync), null, 'the process cwd has no run.cmd');
-        const parent = path.dirname(here!);
-        assert.strictEqual(resolveOnPath(path.join(path.basename(here!), 'run.cmd'), { PATH: '' }, fs.existsSync, parent), path.join(parent, path.basename(here!), 'run.cmd'), 'a relative path with a folder');
-        assert.strictEqual(resolveOnPath(path.join(path.basename(here!), 'run.cmd'), { PATH: '' }, fs.existsSync, here), null, 'and not from another cwd');
+        const parent = path.dirname(here);
+        assert.strictEqual(resolveOnPath(path.join(path.basename(here), 'run.cmd'), { PATH: '' }, fs.existsSync, parent), path.join(parent, path.basename(here), 'run.cmd'), 'a relative path with a folder');
+        assert.strictEqual(resolveOnPath(path.join(path.basename(here), 'run.cmd'), { PATH: '' }, fs.existsSync, here), null, 'and not from another cwd');
     });
 });
 
@@ -199,8 +201,8 @@ test('resolveOnPath: surrounding quotes on a PATH entry are stripped', () =>
 {
     withBins([['npm.EXE']], ([dir]) =>
     {
-        assert.strictEqual(resolveOnPath('npm', { PATH: `"${dir!}"` }, fs.existsSync), path.join(dir!, 'npm.EXE'));
-        assert.strictEqual(resolveOnPath('npm', { PATH: `;"${dir!}";` }, fs.existsSync), path.join(dir!, 'npm.EXE'), 'empty entries are skipped');
+        assert.strictEqual(resolveOnPath('npm', { PATH: `"${dir}"` }, fs.existsSync), path.join(dir, 'npm.EXE'));
+        assert.strictEqual(resolveOnPath('npm', { PATH: `;"${dir}";` }, fs.existsSync), path.join(dir, 'npm.EXE'), 'empty entries are skipped');
     });
 });
 

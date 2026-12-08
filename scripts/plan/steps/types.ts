@@ -4,7 +4,7 @@ import type { ServerEntry } from '../../core/types.ts';
 import type { Catalog, DangerousTool } from '../../catalog/types.ts';
 import type { FetchStep, Roots } from '../../entries/types.ts';
 import type { Inventory } from '../../inventory/types.ts';
-import type { ShippedKind } from '../../roots/types.ts';
+import type { Family, ShippedKind } from '../../roots/types.ts';
 import type { ListServer, OrderStep, OwnEntry, Live } from '../../mcps-list/types.ts';
 import type { CursorWriteStep as CursorWriteFields } from '../../cursor/types.ts';
 import type { Endpoint } from '../files/types.ts';
@@ -81,7 +81,7 @@ export interface ListWriteStep
 {
     op: 'list-write'; // stored - do not rename
     file: string; // stored - do not rename
-    family: string; // stored - do not rename
+    family: Family; // stored - do not rename
     upserts: ListUpsert[]; // stored - do not rename
     drops: ListDrop[]; // stored - do not rename
     own: OwnPlan | null; // stored - do not rename
@@ -213,7 +213,7 @@ export interface SettingsEnvStep
 export interface RecordRootStep
 {
     op: 'record-root'; // stored - do not rename
-    family: string; // stored - do not rename
+    family: Family; // stored - do not rename
     project: string; // stored - do not rename
     root: string; // stored - do not rename
     why: string; // stored - do not rename
@@ -227,7 +227,7 @@ export interface KeyLine
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
     variable: string; // stored - do not rename
-    kind: string; // stored - do not rename
+    kind: 'helper' | 'stdio' | 'bridge'; // stored - do not rename
     files: string[]; // stored - do not rename
     filled: boolean; // stored - do not rename
     old: string | null; // stored - do not rename

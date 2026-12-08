@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import { plan } from '../scripts/plan/plan.ts';
-import { MAC, inv, opts, pickOne, addStep } from './plan-helpers.ts';
+import { MAC, inventoryFor, planOptions, pickOne, addStep } from './plan-helpers.ts';
 import { world } from './helpers.ts';
 import * as F from '../scripts/fix/fix-functions.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
@@ -29,14 +29,14 @@ test('only context7 hosted route sets alwaysLoad false in the catalog, and the r
 test('a fresh hosted context7 install writes alwaysLoad false, with or without a key, and its local route does not', () => {
     for (const token of [false, true])
     {
-        const p = plan(inv(MAC), pickOne('context7', { route: 'remote', scope: 'local', token }), opts('/Users/me'));
+        const p = plan(inventoryFor(MAC), pickOne('context7', { route: 'remote', scope: 'local', token }), planOptions('/Users/me'));
         assert.deepStrictEqual(p.errors, [], `token ${token}`);
         assert.strictEqual(addStep(p).entry['alwaysLoad'], false, `token ${token}`);
         assert.strictEqual(addStep(p).entry.url, HOSTED.url);
     }
-    const local = plan(inv(MAC), pickOne('context7', { route: 'local', scope: 'local', token: false }), opts('/Users/me'));
+    const local = plan(inventoryFor(MAC), pickOne('context7', { route: 'local', scope: 'local', token: false }), planOptions('/Users/me'));
     assert.ok(!('alwaysLoad' in addStep(local).entry));
-    const other = plan(inv(MAC), pickOne('gitlab', { route: 'remote', scope: 'local' }), opts('/Users/me'));
+    const other = plan(inventoryFor(MAC), pickOne('gitlab', { route: 'remote', scope: 'local' }), planOptions('/Users/me'));
     assert.ok(!('alwaysLoad' in addStep(other).entry), 'a hosted server of another row keeps the default');
 });
 

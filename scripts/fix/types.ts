@@ -4,7 +4,7 @@ import type { Env, MachineProbe, ServerEntry } from '../core/types.ts';
 import type { Catalog, CatalogRules } from '../catalog/types.ts';
 import type { Roots } from '../entries/types.ts';
 import type { Inventory, InvRegistration } from '../inventory/types.ts';
-import type { ShippedKind } from '../roots/types.ts';
+import type { Family, ShippedKind } from '../roots/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { FetchJob, JobStep } from '../apply/types.ts';
 import type { PlanStep, Question } from '../plan/types.ts';
@@ -79,7 +79,7 @@ export interface Finding
     path?: string; // stored - do not rename
     shipped?: string; // stored - do not rename
     bridged?: boolean; // stored - do not rename
-    family?: string; // stored - do not rename
+    family?: Family; // stored - do not rename
     servers?: ListServer[]; // stored - do not rename
     record?: string | null; // stored - do not rename
     rules?: string[]; // stored - do not rename
@@ -122,7 +122,7 @@ export interface PathChange
 export interface DriftWhere
 {
     list: string;
-    family: string;
+    family: Family;
     file?: string | null;
     inherited?: string | null;
     keyGuard?: boolean;

@@ -3,8 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { world, writeJson, tempOf, alive, FETCH_NPX as NPX, FETCH_UVX as UVX } from './helpers.ts';
-import { fetchStep } from '../scripts/entries/names.ts';
+import { world, writeJson, tempOf, alive, FETCH_NPX as NPX, FETCH_UVX as UVX, stepOf } from './helpers.ts';
 import { writeJob, fetchJob, realStart } from '../scripts/apply/fetch.ts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'fetch.ts');
@@ -15,8 +14,8 @@ test('the CLI form: a real first start is answered and stopped; a failed fetch o
     {
         const server = (mode: string) => ({ command: process.execPath, args: [path.join(import.meta.dirname, 'fake-mcp-server.ts'), mode] });
         writeJson(path.join(w.project, '.mcp.json'), { mcpServers: { pw: server('answer'), bad: server('exit') } });
-        const pw = { ...fetchStep('pw', NPX, 'playwright-chrome')!, scope: 'project' };
-        const bad = { ...fetchStep('bad', UVX, 'serena')!, name: 'bad', scope: 'project' };
+        const pw = { ...stepOf('pw', NPX, 'playwright-chrome'), scope: 'project' };
+        const bad = { ...stepOf('bad', UVX, 'serena'), name: 'bad', scope: 'project' };
         const okFile = writeJob(path.join(w.dir, 'ok.json'), fetchJob(w.project, [pw], ['pw']));
         const ok = spawnSync(process.execPath, [SCRIPT, okFile], { encoding: 'utf8', env: w.env, timeout: 60000 });
         assert.strictEqual(ok.status, 0, `${ok.stdout}${ok.stderr}`);
@@ -65,7 +64,7 @@ test('a first start that never answers is stopped at its limit, with everything 
         const entry = { command: process.execPath, args: ['-e', `const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});require('fs').writeFileSync(${JSON.stringify(marker)},String(c.pid));setInterval(()=>{},1000)`] };
         const s = await realStart(entry, { cwd: w.project, env: w.env, ms: 1500 });
         assert.strictEqual(s.ok, false);
-        assert.match(s.why!, /no answer in 1\.5s/);
+        assert.match(s.why ?? '', /no answer in 1\.5s/);
         const pid = Number(fs.readFileSync(marker, 'utf8'));
         for (let i = 0; i < 20 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
         assert.strictEqual(alive(pid), false, 'the server\'s own child is gone too');

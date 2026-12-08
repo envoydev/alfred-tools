@@ -7,7 +7,7 @@ import * as inventory from '../scripts/inventory/inventory.ts';
 import * as cli from '../scripts/core/claude-cli.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
-import { readJson, writeJson } from './helpers.ts';
+import { readJson, writeJson, present } from './helpers.ts';
 import { noMachine } from './fix-helpers.ts';
 import type { Catalog, Release } from '../scripts/catalog/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
@@ -34,8 +34,11 @@ export async function run(w: World, argv: string[], opts: MainOpts = {})
 }
 
 export const projectList = (w: World) => path.join(w.project, '.alfred-tools', 'mcps.json');
-export const listed0 = (w: World, name: string) => readJson(projectList(w)).servers.find((x: { name: string }) => x.name === name);
-export const localReg = (w: World, name: string) => inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((r) => r.name === name && r.scope === 'local')!;
+export const listEntryOf = (w: World, name: string) => readJson(projectList(w)).servers.find((x: { name: string }) => x.name === name);
+// the local registration `name` as the inventory reads it, or undefined
+export const findLocalReg = (w: World, name: string) => inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((r) => r.name === name && r.scope === 'local');
+// the same, for a test that expects it there
+export const localReg = (w: World, name: string) => present(findLocalReg(w, name), `the local registration ${name}`);
 export const reAdd = (w: World, name: string, entry: unknown) =>
 {
     cli.runClaude(['mcp', 'remove', name, '-s', 'local'], { cwd: w.project, env: w.env });

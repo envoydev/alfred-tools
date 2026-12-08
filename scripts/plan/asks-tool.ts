@@ -68,11 +68,11 @@ export { scopesFor };
 
 // The scopes offered, the recommended one first. `current` is the registration configure changes; for an install,
 // `copyOf` lists this row's registrations at other scopes (the copy for every project), whose scopes are not offered again.
-export function scopeOrder(row: CatalogRow, _inventory: Inventory | null, { route, current = null, copyOf = [], context: context = null }: ToolOpts = {}): string[]
+export function scopeOrder(row: CatalogRow, { route, current = null, copyOf = [] }: ToolOpts = {}): string[]
 {
     const routeId = route || (current && current.route) || row.recommendedRoute;
-    const all = scopesFor(row, routeId, context);
-    const stranded = strandedScope(row, routeId, current, context);
+    const all = scopesFor(row, routeId);
+    const stranded = strandedScope(row, routeId, current);
     // a registration read with no scope recommends none: the offered scopes in their order
     const recommended = current && !stranded ? current.scope : recommendedScope(row, routeId);
     const free = all.filter((scope) => !copyOf.some((copy) => copy.scope === scope));
@@ -83,7 +83,7 @@ export function scopeOrder(row: CatalogRow, _inventory: Inventory | null, { rout
 
 // The scope a registration has that is no longer offered for its route (0.1.x put a stdio keyed route at project scope,
 // its key a ${VAR} from the shell): configure lists it last, as the scope it has now, and recommends another.
-const strandedScope = (row: CatalogRow, routeId: string, current: Partial<Current> | null | undefined, context: AskCtx | null | undefined) => (current && current.scope && !scopesFor(row, routeId, context).includes(current.scope) ? current.scope : null);
+const strandedScope = (row: CatalogRow, routeId: string, current: Partial<Current> | null | undefined) => (current && current.scope && !scopesFor(row, routeId).includes(current.scope) ? current.scope : null);
 const STRANDED_TEXT = 'the scope it has now - it reads its key from the environment Claude Code starts with; a keyed local route is not offered here any more, as the committed .mcp.json carries no key';
 
 // The scope question, or null when one scope is left.
@@ -92,15 +92,15 @@ const STRANDED_TEXT = 'the scope it has now - it reads its key from the environm
 const CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? '' : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
 const hostedKeyed = (row: CatalogRow, routeId: string) => Boolean(row.routes && row.routes[routeId] && row.routes[routeId].helper && row.routes[routeId].runtime !== 'bridge');
 
-export function scopeQuestion(row: CatalogRow, inventory: Inventory, { route, current = null, copyOf = [], context: context = null }: ToolOpts = {}): Question | null
+export function scopeQuestion(row: CatalogRow, { route, current = null, copyOf = [], context: context = null }: ToolOpts = {}): Question | null
 {
     const routeId = route || (current && current.route) || row.recommendedRoute;
-    const order = scopeOrder(row, inventory, { route: routeId, current, copyOf, context: context });
+    const order = scopeOrder(row, { route: routeId, current, copyOf, context: context });
     if (order.length < 2) return null;
     return {
         id: `${PREFIX.scope}${row.id}`, header: 'Scope', multiSelect: false,
         question: current ? `${row.label}: which scope? Another one moves '${current.name || row.label}' there; /alfred-tools:install adds a second copy instead.` : `${row.label}: which scope?`,
-        options: order.slice(0, MAX_OPTIONS).map((scope, i) => ({ label: `${SCOPE_LABEL[scope]}${i === 0 ? RECOMMENDED_SUFFIX : ''}`, description: scope === strandedScope(row, routeId, current, context) ? STRANDED_TEXT : `${scopeText(scope)}${scope === 'project' && hostedKeyed(row, routeId) ? CHILD_NO_KEY : ''}` })),
+        options: order.slice(0, MAX_OPTIONS).map((scope, i) => ({ label: `${SCOPE_LABEL[scope]}${i === 0 ? RECOMMENDED_SUFFIX : ''}`, description: scope === strandedScope(row, routeId, current) ? STRANDED_TEXT : `${scopeText(scope)}${scope === 'project' && hostedKeyed(row, routeId) ? CHILD_NO_KEY : ''}` })),
     };
 }
 

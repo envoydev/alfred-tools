@@ -101,7 +101,7 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         if (!row || row.kind !== 'mcp') continue;
         const routeId = routes[id] || row.recommendedRoute;
         if (!row.routes[routeId]) continue;
-        const scope = scopes[id] || required(scopeOrder(row, inventory, { route: routeId, context: context, copyOf: installedOf(inventory, id) })[0], `${id}: its ${routeId} route offers no scope`);
+        const scope = scopes[id] || required(scopeOrder(row, { route: routeId, context: context, copyOf: installedOf(inventory, id) })[0], `${id}: its ${routeId} route offers no scope`);
         const keyNameAsk = keyNameQuestion(row, routeId, scope, context);
         if (keyNameAsk) out.keyNames[id] = keyNameAsk;
         const urlQuestions = urlNameQuestions(row, routeId, scope, context);
@@ -131,7 +131,7 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         if (same && !launch && !route.helper && route.tokenVar)
         {
             const held = heldKey(live(registration.name, registration.scope) || {}, route);
-            const keyState = keyStateOf(row, routeId, context, null, scope);
+            const keyState = keyStateOf(row, routeId, context, scope);
             name = held && keyState ? keys.nameOfValue(keyState.files, held) : null;
         }
         const keyNameAsk = keyNameQuestion(row, routeId, scope, context, { current: name });

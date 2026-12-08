@@ -1,14 +1,20 @@
 // The values sign-in/ shares: the client's bin and flag, the time it may wait, the scopes and the words it prints.
 export const CLIENT_BIN = 'mcp-remote-client';
+// npx with no prompt for a package it fetches, `-p` naming that package; cmd /c is the shell that runs npx on Windows
+export const NPX = 'npx';
+export const NPX_FLAGS = ['-y', '-p'] as const;
+export const CMD_RUN = ['cmd', '/c'] as const;
+// taskkill's flags that stop a process and everything it started
+export const TASKKILL_TREE = ['/T', '/F'] as const;
 export const AUTH_TIMEOUT_FLAG = '--auth-timeout';
 // the browser sign-in may take five minutes; the run is allowed that and the npx start on top, and ends before the Bash
 // tool's own 330000 (the commands) so the failure line is printed, never cut off with the harness's kill
 export const AUTH_TIMEOUT_SECONDS = 300;
 export const RUN_TIMEOUT_MS = 320000;
 export const TIMEOUT_ERROR_CODE = 'ETIMEDOUT';
-// mcp-remote 0.16.0 keeps a sign-in as <config dir>/mcp-remote-v1/<md5 of the server URL>_tokens.json (docs/sources.md)
+// mcp-remote keeps a sign-in as <config dir>/mcp-remote-v1/<md5 of the server URL>_tokens.json (docs/sources.md)
 export const TOKENS_SUFFIX = '_tokens.json';
-export const SCOPES = ['project', 'local', 'user'];
+export const SCOPES: readonly string[] = ['project', 'local', 'user'];
 export const USAGE = 'usage: sign-in.mjs <name> <project|local|user>';
 export const EXIT_CODE = { ok: 0, failed: 1, usage: 2 } as const;
 export const LINE = {
@@ -16,7 +22,7 @@ export const LINE = {
     notSharedForm: 'not the shared sign-in form (mcp-remote with its sign-in folder) - nothing to sign in',
     noTokens: 'the client finished but no sign-in was stored',
 } as const;
-// the lines mcp-remote 0.16.0 writes to stderr (docs/sources.md, mcp-remote-client): the authorize block, whose next line is
+// the lines mcp-remote writes to stderr (docs/sources.md, mcp-remote-client): the authorize block, whose next line is
 // the URL, and the one that follows when no browser could be opened; each is `[<pid>] <text>`
 export const AUTHORIZE_MARKER = 'Please authorize this client by visiting:';
 export const NO_BROWSER_MARKER = 'Could not open a browser automatically';

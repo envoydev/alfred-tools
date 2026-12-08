@@ -18,8 +18,8 @@ const keyOf = (file: string, tree: string) => path.relative(tree, file).split(pa
 // -> sorted unique `<file>\t<name > name>` keys from test:start events.
 function namesOf(events: TestEvent[], tree: string)
 {
-    const stacks = new Map();
-    const out = new Set();
+    const stacks = new Map<string, string[]>();
+    const out = new Set<string>();
     for (const e of events)
     {
         if (e.type !== 'test:start' || !e.data || !e.data.file) continue;
@@ -42,7 +42,7 @@ async function* reporter(source: AsyncIterable<TestEvent>)
 
 const unitFiles = (tree: string) => fs.readdirSync(path.join(tree, 'tests')).filter((f) => /\.test\.(?:js|ts)$/.test(f)).sort().map((f) => path.join('tests', f));
 
-// The unit suite run once in a tree: { code, names, log } - `log` the spec reporter's output file.
+// The unit suite run once in a tree, with the spec reporter's output kept in `dir`.
 function run(tree: string, { env = process.env }: { env?: NodeJS.ProcessEnv } = {}): Promise<{ code: number | null; names: string[]; log: string; dir: string }>
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-names-'));

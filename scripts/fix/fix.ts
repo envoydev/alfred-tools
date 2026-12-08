@@ -14,6 +14,7 @@
 // its detector again, and the restart line comes last - unless every fix applied was one a session does not need to restart
 // for (a data folder's .gitignore). A finding with `blocked` is shown and never applied; a row with
 // `hold` in the catalog is listed as held and never detected.
+import { CHOICE } from '../core/constants.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathFor } from '../entries/platform.ts';
@@ -96,7 +97,7 @@ function trustNotes(context: FixCtx, only: string | undefined): string[]
 // `own`: the registrations left on their own (spec D6), which no detector reads
 export function detectAll(context: FixCtx, { only }: { only?: string | undefined } = {}): Detected
 {
-    const own = (context.inventory.registrations || []).filter((registration) => registration.choice === 'own' && (!only || [registration.name, registration.rowId].includes(only)));
+    const own = (context.inventory.registrations || []).filter((registration) => registration.choice === CHOICE.own && (!only || [registration.name, registration.rowId].includes(only)));
     const gate: Finding[] = [];
     const out: Detected = { found: [], held: [], own: own.map((registration) => ({ name: registration.name, scope: registration.scope })), notes: trustNotes(context, only) };
     for (const fix of context.catalog.fixes)

@@ -12,8 +12,7 @@ import { pythonRequest } from '../scripts/entries/platform.ts';
 import { Harness, isolationCheck } from './harness.ts';
 import { noMachine } from './fix-helpers.ts';
 import { makeCtx, detectAll, applyFixes } from '../scripts/fix/fix.ts';
-import type { CatalogRoute } from '../scripts/catalog/types.ts';
-import type { ServerEntry, ServerMap } from '../scripts/core/types.ts';
+import type { ServerEntry } from '../scripts/core/types.ts';
 
 const skip = cli.available() ? false : 'no claude CLI on PATH';
 const roots: string[] = [];
@@ -71,17 +70,30 @@ test('the fix engine against the REAL CLI: detect, apply as one replace, read ba
     const lines: string[] = [];
     const res = applyFixes(ctx(), ['all'], { tmp: path.join(h.root, 'tmp'), log: (...a) => lines.push(a.join(' ')) });
     assert.strictEqual(res.failed, null, lines.join('\n'));
-    const now = account.readAccount(h.env, project).user as ServerMap & { serena: ServerEntry };
+    const now = account.readAccount(h.env, project).user;
+    const serena = now['serena'];
+    assert.ok(serena?.args && serena.env, 'serena is registered with its args and env');
     // the row's minor, as this machine takes it: on Windows ARM64 the x64 build (windows-arm-python)
     const c = ctx();
-    assert.deepStrictEqual(now.serena.args!.slice(0, 2), ['--python', pythonRequest({ python: '3.13' } as CatalogRoute, c, c.rules)]);
-    assert.ok(now.serena.args!.includes('serena-agent@2.0.0') && now.serena.args!.includes('--verbose'), 'the user\'s pin and arg survive the real CLI round trip');
-    assert.strictEqual(now.serena.env!.SERENA_USAGE_REPORTING, 'false');
+    const route = c.catalog.byId.get('serena')?.routes['local'];
+    assert.ok(route, 'serena has a local route');
+    assert.deepStrictEqual(serena.args.slice(0, 2), ['--python', pythonRequest(route, c, c.rules)]);
+    assert.ok(serena.args.includes('serena-agent@2.0.0') && serena.args.includes('--verbose'), 'the user\'s pin and arg survive the real CLI round trip');
+    assert.strictEqual(serena.env['SERENA_USAGE_REPORTING'], 'false');
     assert.deepStrictEqual(now['my-own-server'], own);
     assert.deepStrictEqual(detectAll(ctx()).found, []);
     const list = JSON.parse(fs.readFileSync(path.join(h.home, '.alfred-tools', 'mcps.json'), 'utf8'));
-    assert.deepStrictEqual(list.servers.map((s: { name: string; scope: string; entry: ServerEntry }) => [s.name, s.scope, s.entry.args![0]]), [['serena', 'user', '--python']], 'the list holds the repaired entry, as the real CLI reads it back');
+    assert.deepStrictEqual(list.servers.map((s: { name: string; scope: string; entry: ServerEntry }) => [s.name, s.scope, s.entry.args?.[0]]), [['serena', 'user', '--python']], 'the list holds the repaired entry, as the real CLI reads it back');
     assert.ok(h.realUntouched().ok);
+});
+
+test('realUntouched names a real file whose hash moved, so the isolation check can fail', () =>
+{
+    const h = new Harness({ root: root() });
+    const [first] = Object.keys(h.before);
+    assert.ok(first);
+    h.before = { ...h.before, [first]: 'not-this-hash' };
+    assert.deepStrictEqual(h.realUntouched(), { ok: false, changed: [first] });
 });
 
 test('a project whose git init fails stops the harness with the reason, never hands back a folder that is no repository', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'NOT RUN: a read-only folder needs POSIX and a user that is not root' }, () =>

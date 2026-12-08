@@ -2,18 +2,17 @@
 // key in a former place (D0), and update's pin move renaming the field in the same rewrite.
 import test from 'node:test';
 import assert from 'node:assert';
-import fs from 'node:fs';
 import path from 'node:path';
 import { load } from '../scripts/catalog/catalog.ts';
 import { readAccount } from '../scripts/core/account.ts';
 import { pinnedVersion } from '../scripts/fix/common.ts';
-import * as F from '../scripts/fix/fix-functions.ts';
-import { world, readJson } from './helpers.ts';
+import * as fixFunctions from '../scripts/fix/fix-functions.ts';
+import { world, readJson, put } from './helpers.ts';
+import type { World } from './types.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { reg, ctxFor, detect, shownOf, ctxOf, logged } from './fix-helpers.ts';
 import { run, fakeRegistry, ago, reAdd, localReg, installPlain } from './update-helpers.ts';
 import type { Catalog, CatalogRow } from '../scripts/catalog/types.ts';
-import type { Finding } from '../scripts/fix/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 
 const row = (id: string) => load().byId.get(id)!;
@@ -26,10 +25,10 @@ test('sentry-auth-env is offered at a pin that reads SENTRY_AUTH_TOKEN, never be
     assert.deepStrictEqual(offered('0.47.0'), []);
     assert.deepStrictEqual(offered('latest'), [], 'a pin that is not a version');
     const ctx = ctxFor({ registrations: [at('0.48.0')] });
-    const [f] = offered('0.48.0') as [Finding];
+    const [f] = offered('0.48.0');
     assert.ok(f);
     assert.ok(!shownOf(detect(ctx)).includes('test-key-not-real'));
-    assert.deepStrictEqual(F.sentryAuthEnvFix(at('0.48.0').entry, f, ctx).env, { npm_config_before: '2026-11-19T23:59:59Z', SENTRY_AUTH_TOKEN: 'test-key-not-real' });
+    assert.deepStrictEqual(fixFunctions.sentryAuthEnvFix(at('0.48.0').entry, f, ctx).env, { npm_config_before: '2026-11-19T23:59:59Z', SENTRY_AUTH_TOKEN: 'test-key-not-real' });
     assert.deepStrictEqual(detect(ctxFor({ registrations: [reg('sentry', { command: 'npx', args: ['-y', '@sentry/mcp-server@0.49.0'], env: { SENTRY_AUTH_TOKEN: 'k' } })] })).found.filter((x) => x.id === 'sentry-auth-env'), []);
 });
 
@@ -52,6 +51,11 @@ const catalog060 = (version = '0.42.0'): Catalog =>
     return { ...cat, tools, byId: new Map(tools.map((row) => [row.id, row])) };
 };
 
+// the SENTRY_ names an entry's env passes
+const sentryNames = (env: Record<string, string> | undefined) => Object.keys(env || {}).filter((key) => key.startsWith('SENTRY_'));
+// the global root's key file, holding a fake key that the tests check never leaks
+const writeSecrets = (w: World) => put(path.join(w.home, '.alfred-tools', '.mcps-secrets'), 'SENTRY_ACCESS_TOKEN=test-key-not-real\n');
+
 // sentry's registration as 0.6.0 wrote it: the key in the env under the name its pin reads, the value from the root's file
 const plainSentry = (version: string, name: string): ServerEntry => ({ command: 'npx', args: ['-y', `@sentry/mcp-server@${version}`], env: { npm_config_before: '2026-11-19T23:59:59Z', [name]: 'test-key-not-real' } });
 
@@ -62,9 +66,7 @@ test('update moving sentry local to 0.49.0 passes SENTRY_AUTH_TOKEN in the same 
         const w = world();
         try
         {
-            const root = path.join(w.home, '.alfred-tools');
-            fs.mkdirSync(root, { recursive: true });
-            fs.writeFileSync(path.join(root, '.mcps-secrets'), 'SENTRY_ACCESS_TOKEN=test-key-not-real\n');
+            writeSecrets(w);
             installPlain(w, 'sentry', 'user', plainSentry('0.42.0', 'SENTRY_ACCESS_TOKEN'), catalog060());
             const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
             assert.ok('SENTRY_ACCESS_TOKEN' in readJson(cursorFile).mcpServers.sentry.env, 'the 0.6.0 shape in Cursor before the update');
@@ -72,7 +74,6 @@ test('update moving sentry local to 0.49.0 passes SENTRY_AUTH_TOKEN in the same 
             assert.strictEqual(a.code, 0, a.text);
             assert.ok(!a.text.includes('test-key-not-real'));
             const entry = readAccount(w.env, w.project).user['sentry']!;
-            const sentryNames = (env: Record<string, string> | undefined) => Object.keys(env || {}).filter((key) => key.startsWith('SENTRY_'));
             assert.strictEqual(pinnedVersion(entry, '@sentry/mcp-server'), to);
             assert.deepStrictEqual(sentryNames(entry.env), [name], to);
             assert.strictEqual(entry.env![name], 'test-key-not-real', to);
@@ -87,9 +88,7 @@ test('sentry-auth-env renames SENTRY_ACCESS_TOKEN in the registration and in Cur
     const w = world();
     try
     {
-        const root = path.join(w.home, '.alfred-tools');
-        fs.mkdirSync(root, { recursive: true });
-        fs.writeFileSync(path.join(root, '.mcps-secrets'), 'SENTRY_ACCESS_TOKEN=test-key-not-real\n');
+        writeSecrets(w);
         // a 0.49.0 pin still passing the old name, in Claude Code and Cursor: what an alfred-tools before 0.7.0 left after a pin move by hand
         installPlain(w, 'sentry', 'user', plainSentry('0.49.0', 'SENTRY_ACCESS_TOKEN'), catalog060('0.49.0'));
         const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
@@ -99,11 +98,10 @@ test('sentry-auth-env renames SENTRY_ACCESS_TOKEN in the registration and in Cur
         assert.ok(!shownOf(detectAll(ctxOf(w))).includes('test-key-not-real'));
         const out = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['sentry-auth-env'], { tmp: path.join(w.dir, 'tmp'), log: out.log }).failed, null, out.text());
-        const names = (env: Record<string, string> | undefined) => Object.keys(env || {}).filter((key) => key.startsWith('SENTRY_'));
         const entry = readAccount(w.env, w.project).user['sentry']!;
-        assert.deepStrictEqual(names(entry.env), ['SENTRY_AUTH_TOKEN']);
+        assert.deepStrictEqual(sentryNames(entry.env), ['SENTRY_AUTH_TOKEN']);
         assert.strictEqual(entry.env!['SENTRY_AUTH_TOKEN'], 'test-key-not-real');
-        assert.deepStrictEqual(names(readJson(cursorFile).mcpServers.sentry.env), ['SENTRY_AUTH_TOKEN'], 'Cursor\'s copy follows');
+        assert.deepStrictEqual(sentryNames(readJson(cursorFile).mcpServers.sentry.env), ['SENTRY_AUTH_TOKEN'], 'Cursor\'s copy follows');
         assert.strictEqual(readJson(cursorFile).mcpServers.sentry.env.SENTRY_AUTH_TOKEN, 'test-key-not-real');
         assert.ok(!out.text().includes('test-key-not-real'));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'sentry-auth-env'), []);

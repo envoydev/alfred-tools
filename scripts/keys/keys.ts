@@ -33,8 +33,8 @@ export { readDotenv };
 // holds the row word (GITHUB, SENTRY, CONTEXT7) - a key kept under a name the catalog does not use; a webhook secret or a
 // client id is not one.
 const KEY_SHAPED = /(?:TOKEN|KEY|PAT)$/;
-const nearMiss = (candidate: string, name: string, word: string | null | undefined): boolean => candidate !== name && typeof word === 'string' && word !== '' && candidate.toUpperCase().includes(word) && KEY_SHAPED.test(candidate.toUpperCase());
-export const offeredName = (candidate: string, name: string, word: string | null | undefined): boolean => candidate === name || nearMiss(candidate, name, word);
+const isNearMiss = (candidate: string, name: string, word: string | null | undefined): boolean => candidate !== name && typeof word === 'string' && word !== '' && candidate.toUpperCase().includes(word) && KEY_SHAPED.test(candidate.toUpperCase());
+export const isOfferedName = (candidate: string, name: string, word: string | null | undefined): boolean => candidate === name || isNearMiss(candidate, name, word);
 
 // The token fields a form defines and an entry holds: its env pairs and optional env pair, then its optional args pair.
 function formFields(entry: ServerEntry, form: TokenForm, ref: string): TokenField[]
@@ -50,7 +50,7 @@ function formFields(entry: ServerEntry, form: TokenForm, ref: string): TokenFiel
     return out;
 }
 
-// The token fields a catalog route defines and an entry holds: [{ at: ['env', K] | ['headers', H] | ['args', i], template }].
+// The token fields a catalog route defines and an entry holds, each with where it sits and its template.
 // The route's own form first, then each place it kept the key before (`formerly`, spec D0), so every reader - Cursor's
 // refusal at Local, token-sync, fillKeys, the apply's held key, the list - sees a key wherever a registration keeps it.
 export function tokenFields(entry: ServerEntry | null | undefined, route: CatalogRoute | null | undefined): TokenField[]
@@ -111,7 +111,7 @@ export function moveArgKeyToEnv(entry: ServerEntry, route: CatalogRoute): Server
 // valueAt and PLACEHOLDER are core/kept.ts's, which masks by them too; plan, apply, cursor, fix and mcps-list read them here.
 export { PLACEHOLDER, valueAt };
 
-// fillKeys(entry, row, routeId, scope, found) -> a copy with each token field set by the target scope: at project scope
+// A copy with each token field set by the target scope: at project scope
 // the route's ${VAR} form, whatever the entry held; at local and user scope the found value in the route's form, or, when
 // the key is missing, what the entry holds.
 export function fillKeys(entry: ServerEntry, row: CatalogRow | null | undefined, routeId: string, scope: string, found: Record<string, string> = {}): ServerEntry
@@ -149,7 +149,7 @@ const pathApiOn = (platform?: string): PathApi => (platform ? pathFor(platform) 
 const secretsIn = (dir: string, platform?: string): string => pathApiOn(platform).join(dir, SECRETS);
 const uniq = <Item>(list: Item[]): Item[] => [...new Set(list)];
 
-// hostedChain({ scope, projectRoot, globalRoot, globalNamed, home, platform }) -> the files the helper reads, in order: the root
+// The files the helper reads, in order: the root
 // beside it (the project root at project and local scope, the global root at user scope); at local scope the global root
 // when it is a named folder (the helper's third argument); then ~/.alfred-tools, then ~/.alfred.
 export function hostedChain({ scope, projectRoot, globalRoot, globalNamed = false, home, platform }: KeyChain): string[]
@@ -160,7 +160,7 @@ export function hostedChain({ scope, projectRoot, globalRoot, globalNamed = fals
     return uniq([beside, named, pathApi.join(home, ROOT_NAME), pathApi.join(home, ALFRED_DATA)].filter((dir): dir is string => Boolean(dir)).map((dir) => secretsIn(dir, platform)));
 }
 
-// stdioChain({ scope, projectRoot, globalRoot, platform }) -> the files the apply reads a stdio key from: local scope the project
+// The files the apply reads a stdio key from: local scope the project
 // root's, then the global root's; user scope the global root's. Project scope takes no stdio key (spec D5).
 export function stdioChain({ scope, projectRoot, globalRoot, platform }: Omit<KeyChain, 'home'> & { home?: string | undefined }): string[]
 {
@@ -169,7 +169,7 @@ export function stdioChain({ scope, projectRoot, globalRoot, platform }: Omit<Ke
     return [];
 }
 
-// The first non-empty value of `name` in `files` -> { value, file } | null. An empty value counts as missing.
+// The first non-empty value of `name` in `files`, with its file. An empty value counts as missing.
 export function valueIn(files: string[], name: string): KeyHit | null
 {
     return helperValueIn(name, files);
@@ -177,7 +177,7 @@ export function valueIn(files: string[], name: string): KeyHit | null
 
 // The names a key file defines, filled or not - the values stay in this process. [] when the file cannot be read.
 export const namesIn = (file: string): string[] => Object.keys(readDotenv(file) || {});
-// The names each file holds with a value -> [{ file, names }]. Every value is dropped here.
+// The names each file holds with a value. Every value is dropped here.
 export const filledNames = (files: string[]): FileNames[] => files.map((file) => ({ file, names: Object.entries(readDotenv(file) || {}).filter(([, value]) => value !== '').map(([name]) => name) }));
 
 // The key files 0.1.x read, which 0.2.0 reads for names only: alfred-code's store in the project and in each parent folder
@@ -194,13 +194,13 @@ export function oldFiles(project: string, home: string): string[]
     return uniq([...stores, ...KEY_FILES.map((file) => path.join(project, file)), ...KEY_FILES.map((file) => path.join(home, file))]);
 }
 
-// The first old file holding `name` with a value -> its path | null. The value is never returned.
+// The first old file holding `name` with a value. The value is never returned.
 export function oldHolding(project: string, home: string, name: string): string | null
 {
     return oldFiles(project, home).find((file) => Boolean((readDotenv(file) || {})[name])) || null;
 }
 
-// The first name in `files` whose value equals `value` -> its name | null. Compared in this process; the value is never
+// The first name in `files` whose value equals `value`. Compared in this process; the value is never
 // returned or printed.
 export function nameOfValue(files: string[], value: unknown): string | null
 {
@@ -216,18 +216,25 @@ export function nameOfValue(files: string[], value: unknown): string | null
 // A name that looks like a credential (spec D9, the docs' own test): a key belongs in .mcps-secrets, never in a setting.
 export const credentialName = (name: unknown): boolean => /TOKEN|SECRET|PASSWORD|KEY|AUTH/i.test(String(name));
 
+// The env names whose `envSince` pin `to` has reached, each with the former names its template had (`formerly`), in order.
+function dueRenames(route: CatalogRoute, to: string): { name: string; formerNames: string[] }[]
+{
+    return Object.entries(route.envSince ?? {}).flatMap(([name, since]) =>
+    {
+        const order = compareVersions(to, since);
+        const template = route.env ? route.env[name] : undefined;
+        if (order === null || order < 0 || template === undefined) return [];
+        const formerNames = (route.formerly || []).flatMap((form) => Object.entries(form.env || {})).filter(([, formerTemplate]) => formerTemplate === template).map(([formerName]) => formerName);
+        return [{ name, formerNames }];
+    });
+}
+
 // The launcher with its ENV slot renamed to the route's current name once the pin `to` reads it; the same object when
 // the slot is not a former name.
 function renameLauncherEnv(entry: ServerEntry, parts: LauncherParts, route: CatalogRoute, to: string): ServerEntry
 {
-    for (const [name, since] of Object.entries(route.envSince ?? {}))
-    {
-        const order = compareVersions(to, since);
-        const template = route.env ? route.env[name] : undefined;
-        if (order === null || order < 0 || template === undefined || parts.envVar === name) continue;
-        const isFormer = (route.formerly || []).some((form) => Object.entries(form.env || {}).some(([formerName, formerTemplate]) => formerTemplate === template && formerName === parts.envVar));
-        if (isFormer) return { ...entry, args: relaunchedArgs(entry.args ?? [], { ...parts, envVar: name }) };
-    }
+    for (const { name, formerNames } of dueRenames(route, to))
+        if (parts.envVar !== name && formerNames.includes(parts.envVar)) return { ...entry, args: relaunchedArgs(entry.args ?? [], { ...parts, envVar: name }) };
     return entry;
 }
 
@@ -242,15 +249,12 @@ export function renameSinceEnv(entry: ServerEntry, route: CatalogRoute | null | 
     if (parts) return renameLauncherEnv(entry, parts, route, to);
     if (!entry.env) return entry;
     let env: Record<string, string> = entry.env;
-    for (const [name, since] of Object.entries(route.envSince))
+    for (const { name, formerNames } of dueRenames(route, to))
     {
-        const order = compareVersions(to, since);
-        const template = route.env ? route.env[name] : undefined;
-        if (order === null || order < 0 || template === undefined || Object.hasOwn(env, name)) continue;
+        if (Object.hasOwn(env, name)) continue;
         const held = env;
-        const former = (route.formerly || []).flatMap((form) => Object.entries(form.env || {})).find(([formerName, formerTemplate]) => formerTemplate === template && Object.hasOwn(held, formerName));
-        if (!former) continue;
-        const [formerName] = former;
+        const formerName = formerNames.find((candidate) => Object.hasOwn(held, candidate));
+        if (formerName === undefined) continue;
         env = Object.fromEntries(Object.entries(held).map(([key, value]): [string, string] => (key === formerName ? [name, value] : [key, value])));
     }
     return env === entry.env ? entry : { ...entry, env };

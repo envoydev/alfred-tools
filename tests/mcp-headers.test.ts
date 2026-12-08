@@ -6,15 +6,12 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import * as keys from '../scripts/keys/keys.ts';
 import * as helper from '../scripts/copied/mcp-headers.js';
 import { put } from './helpers.ts';
 
 const SOURCE = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js');
-// The copied files stay CommonJS: a test that loads one by its path loads it through a require.
-const requireCopied = createRequire(import.meta.url);
 const G = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
 
@@ -113,15 +110,20 @@ test('stdout always parses as JSON', () => {
         fs.mkdirSync(sec(w.root));
         assert.deepStrictEqual(w.run(G, 'Bearer').json, {}, 'a directory where the file should be');
         fs.rmdirSync(sec(w.root));
-        if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0)
-        {
-            put(sec(w.root), `${G}=fake-1\n`);
-            fs.chmodSync(sec(w.root), 0o000);
-            const r = w.run(G, 'Bearer');
-            assert.strictEqual(r.status, 0);
-            assert.deepStrictEqual(r.json, {}, 'an unreadable key file');
-            fs.chmodSync(sec(w.root), 0o600);
-        }
+    }
+    finally { w.clean(); }
+});
+
+test('stdout parses as JSON when the key file cannot be read', { skip: process.platform === 'win32' || process.getuid?.() === 0 ? 'NOT RUN: chmod 000 denies no read on Windows or to root' : false }, () => {
+    const w = world();
+    try
+    {
+        put(sec(w.root), `${G}=fake-1\n`);
+        fs.chmodSync(sec(w.root), 0o000);
+        const r = w.run(G, 'Bearer');
+        assert.strictEqual(r.status, 0);
+        assert.deepStrictEqual(r.json, {}, 'an unreadable key file');
+        fs.chmodSync(sec(w.root), 0o600);
     }
     finally { w.clean(); }
 });
@@ -158,7 +160,7 @@ test('it reads the grammar readDotenv reads', () => {
     finally { w.clean(); }
 });
 
-test('a note after the value is not part of the key, in the helper and in keys.js; inside quotes, or with no space before #, it is', () => {
+test('a note after the value is not part of the key, in the helper and in keys.ts; inside quotes, or with no space before #, it is', () => {
     const w = world();
     try
     {
@@ -173,7 +175,7 @@ test('a note after the value is not part of the key, in the helper and in keys.j
         for (const [text, want] of forms)
         {
             put(sec(w.root), Buffer.from(text));
-            assert.strictEqual(keys.readDotenv(sec(w.root))![G], want === null ? '' : want, `keys.js: ${JSON.stringify(text)}`);
+            assert.strictEqual(keys.readDotenv(sec(w.root))![G], want === null ? '' : want, `keys.ts: ${JSON.stringify(text)}`);
             assert.deepStrictEqual(w.run(G, 'Bearer').json, want === null ? {} : { Authorization: `Bearer ${want}` }, `helper: ${JSON.stringify(text)}`);
         }
     }
@@ -205,7 +207,6 @@ test('Bearer sends a value with a colon as it is', () => assert.deepStrictEqual(
 // ---- helper 4: the reader the bridge shares (0.4.0) -------------------------------------------------------------------
 
 test('valueIn takes the first non-empty value in chain order and names its file', () => {
-    const helper = requireCopied(SOURCE);
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-valueof-')));
     try
     {
@@ -222,7 +223,6 @@ test('valueIn takes the first non-empty value in chain order and names its file'
 });
 
 test('authValue is the scheme and the value, with the Basic base64 rule', () => {
-    const helper = requireCopied(SOURCE);
     assert.strictEqual(helper.authValue('Bearer', 'x:y'), 'Bearer x:y');
     assert.strictEqual(helper.authValue('Sentry-Bearer', 'pt-key'), 'Sentry-Bearer pt-key');
     assert.strictEqual(helper.authValue('Basic', 'a@b:t'), 'Basic YUBiOnQ=');
@@ -230,10 +230,9 @@ test('authValue is the scheme and the value, with the Basic base64 rule', () => 
 });
 
 test('helper 6 prints the same headers as helper 5 with no pairs, and exports its reader', () => {
-    const helper = requireCopied(SOURCE);
     assert.strictEqual(helper.HELPER_VERSION, 6);
     assert.match(fs.readFileSync(SOURCE, 'utf8').split('\n')[0]!, /^\/\/ alfred-tools mcp-headers 6$/);
-    for (const k of ['chainOf', 'digestOf', 'readDotenv', 'valueIn', 'authValue', 'parsePairs']) assert.strictEqual(typeof helper[k], 'function', k);
+    for (const k of ['chainOf', 'digestOf', 'readDotenv', 'valueIn', 'authValue', 'parsePairs'] as const) assert.strictEqual(typeof helper[k], 'function', k);
     assert.deepStrictEqual(schemeRun('fake-1', 'Bearer'), { Authorization: 'Bearer fake-1' });
     assert.deepStrictEqual(schemeRun('fake-1', 'Sentry-Bearer'), { Authorization: 'Sentry-Bearer fake-1' });
     assert.deepStrictEqual(schemeRun('a@b:t', 'Basic'), { Authorization: 'Basic YUBiOnQ=' });
@@ -310,7 +309,6 @@ test('Authorization as a pair is refused', () => {
 });
 
 test('parsePairs reads a root and pairs, and rejects a bad header name, a bad VAR and a fixed value outside [A-Za-z0-9_.,-]', () => {
-    const helper = requireCopied(SOURCE);
     assert.deepStrictEqual(helper.parsePairs([]), { root: null, pairs: [] });
     assert.deepStrictEqual(helper.parsePairs(['C:\\My Root', '--header', 'X-Org=ORG_VAR', '--header', 'X-Mode:read-only']), {
         root: 'C:\\My Root',

@@ -12,8 +12,8 @@ import { plan } from '../scripts/plan/plan.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
 import { apply } from '../scripts/apply/run.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
-import { world, readJson, files } from './helpers.ts';
-import { MAC, inv, opts, pickOne, addStep } from './plan-helpers.ts';
+import { world, readJson, files, present } from './helpers.ts';
+import { MAC, inventoryFor, planOptions, pickOne, addStep } from './plan-helpers.ts';
 import { detect, ctxOf, ptRoot as projectRoot, put } from './fix-helpers.ts';
 import { installPlain } from './update-helpers.ts';
 import { globalRoot, keyValue } from './launcher-helpers.ts';
@@ -23,8 +23,9 @@ import type { World } from './types.ts';
 const catalog = load();
 const NEW_CURSOR_NOTE = 'Cursor: not written - Cursor has no private per-project file, and .cursor/mcp.json may be committed; install at user scope for Cursor';
 const ROWS = ['github', 'sentry', 'context7'];
-const nameOf = (rowId: string): string => catalog.byId.get(rowId)!.name;
-const tokenVarOf = (rowId: string): string => catalog.byId.get(rowId)!.routes['local']!.tokenVar!;
+const rowOf = (rowId: string) => present(catalog.byId.get(rowId), `the catalog row ${rowId}`);
+const nameOf = (rowId: string): string => rowOf(rowId).name;
+const tokenVarOf = (rowId: string): string => present(rowOf(rowId).routes['local']?.tokenVar, `${rowId}'s local key variable`);
 const fillKeys = (w: World, value: string): void => put(path.join(globalRoot(w), '.mcps-secrets'), ROWS.map((rowId) => `${tokenVarOf(rowId)}=${value}\n`).join(''));
 
 // the plan as the commands build it, applied, with Claude Code and Cursor picked
@@ -80,7 +81,7 @@ test('a fresh install of the launcher form gives no key-to-launcher finding', ()
 
 test('write-helper and write-bridge come before the add', () =>
 {
-    const p = plan(inv(MAC), pickOne('github', { route: 'local', scope: 'local' }), opts('/h'));
+    const p = plan(inventoryFor(MAC), pickOne('github', { route: 'local', scope: 'local' }), planOptions('/h'));
     assert.deepStrictEqual(p.errors, []);
     const ops = p.steps.map((step) => step.op);
     assert.ok(ops.indexOf('write-helper') >= 0 && ops.indexOf('write-helper') < ops.indexOf('write-bridge') && ops.indexOf('write-bridge') < ops.indexOf('mcp-add'), ops.join(', '));
@@ -112,17 +113,19 @@ test("a server kept in its plain form keeps its key in Cursor's copy", () =>
         // a rename keeps the plain form: the Cursor copy is written again with the key, the residual of 'no key in a file'
         const p = plan(inventory.buildInventory({ project: w.project, env: w.env }), { change: { 'mcp:sentry~user': { name: 'sentry-2', clients: ['claude', 'cursor'] } } }, { home: w.home, env: w.env });
         assert.deepStrictEqual(p.errors, []);
-        assert.strictEqual(launcherParts(p.steps.find((step) => step.op === 'mcp-move' || step.op === 'mcp-replace')!.entry), null, 'a plain entry that holds its key stays plain');
+        const step = p.steps.find((candidate) => candidate.op === 'mcp-move' || candidate.op === 'mcp-replace');
+        assert.ok(step && 'entry' in step, 'a move or replace step with its entry');
+        assert.strictEqual(launcherParts(step.entry), null, 'a plain entry that holds its key stays plain');
         assert.strictEqual(apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
         assert.strictEqual(readJson(cursorFile).mcpServers['sentry-2'].env.SENTRY_AUTH_TOKEN, value);
-        assert.strictEqual(account.readAccount(w.env, w.project).user['sentry-2']!.env!['SENTRY_AUTH_TOKEN'], value);
+        assert.strictEqual(account.readAccount(w.env, w.project).user['sentry-2']?.env?.['SENTRY_AUTH_TOKEN'], value);
     }
     finally { w.clean(); }
 });
 
 test('context7 at Project scope is the plain keyless entry with no write-bridge', () =>
 {
-    const p = plan(inv(MAC), pickOne('context7', { route: 'local', scope: 'project' }), opts('/h'));
+    const p = plan(inventoryFor(MAC), pickOne('context7', { route: 'local', scope: 'project' }), planOptions('/h'));
     assert.deepStrictEqual(p.errors, []);
     const entry = addStep(p).entry;
     assert.strictEqual(entry.command, 'npx');
@@ -181,7 +184,7 @@ test("a launcher at Global writes Cursor's launcher copy to ~/.cursor/mcp.json",
 
 test('context7 with its key filled nowhere is the optional launcher, and its key line says so', () =>
 {
-    const p = plan(inv(MAC), pickOne('context7', { route: 'local', scope: 'local', token: true }), opts('/h'));
+    const p = plan(inventoryFor(MAC), pickOne('context7', { route: 'local', scope: 'local', token: true }), planOptions('/h'));
     assert.deepStrictEqual(p.errors, []);
     const parts = launcherParts(addStep(p).entry);
     assert.strictEqual(parts?.optional, true);

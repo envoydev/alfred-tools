@@ -52,8 +52,10 @@ test('CALL finds the entries that read the roots map and the flag after them', (
 {
     const found = [...'node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --questions x'.matchAll(CALL)];
     assert.strictEqual(found.length, 1);
-    assert.strictEqual(found[0]![1], 'plan');
-    assert.strictEqual(found[0]![2], '--questions x');
+    const [first] = found;
+    assert.ok(first);
+    assert.strictEqual(first[1], 'plan');
+    assert.strictEqual(first[2], '--questions x');
     assert.strictEqual([...'`fix.mjs` --detect'.matchAll(CALL)].length, 0);
     assert.strictEqual([...'node "${CLAUDE_PLUGIN_ROOT}/dist/table.mjs" x.json'.matchAll(CALL)].length, 0);
 });

@@ -1,11 +1,11 @@
 // The shapes of the update engine: the context it checks in, each kind of offer, the check's result (stored - do not
 // rename: --json and --questions print it) and the apply's result.
-import type { Env, ServerEntry } from '../core/types.ts';
+import type { Env, MachineProbe, ServerEntry } from '../core/types.ts';
 import type { Catalog, Release } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
+import type { Family } from '../roots/types.ts';
 import type { FetchJob, RunCli } from '../apply/types.ts';
-import type { MachineProbe } from '../core/types.ts';
 import type { Taken } from '../plan/types.ts';
 
 // Where a package's releases are read: npm or PyPI, which a test replaces.
@@ -55,7 +55,7 @@ interface OfferBase
     fixKind?: string | undefined; // stored - do not rename
     found?: string; // stored - do not rename
     alfred?: boolean | undefined; // stored - do not rename
-    family?: string | undefined; // stored - do not rename
+    family?: Family | undefined; // stored - do not rename
     listFile?: string; // stored - do not rename
     servers?: ListServer[] | undefined; // stored - do not rename
 }
@@ -91,7 +91,7 @@ export interface CursorPinOffer extends OfferBase
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
     row: string | null; // stored - do not rename
-    family: string; // stored - do not rename
+    family: Family; // stored - do not rename
     list: string; // stored - do not rename
     file: string; // stored - do not rename
     server: ListServer; // stored - do not rename
@@ -130,7 +130,7 @@ export type Offer = PluginOffer | McpOffer | CursorPinOffer | FileOffer | Upgrad
 export interface CursorOffer
 {
     id: string; // stored - do not rename
-    family: string; // stored - do not rename
+    family: Family; // stored - do not rename
     root: string; // stored - do not rename
     list: string; // stored - do not rename
     servers: { name: string; scope: string }[]; // stored - do not rename
@@ -173,7 +173,7 @@ export interface UpdateArgs
     project?: string;
     tmp?: string;
     data?: string;
-    [flag: string]: unknown;
+    'no-refresh'?: boolean;
 }
 
 // applyUpdates' result: the ids applied, failed and not offered, the fetch file, and the run's temporary folder.

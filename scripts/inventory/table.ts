@@ -10,7 +10,7 @@ import { LIST_UNREAD_NOTES } from './constants.ts';
 import { pinnedVersion, launchArgs } from './fingerprint.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
-import type { Inventory, Shadow } from './types.ts';
+import type { Inventory, Shadow, Unreadable } from './types.ts';
 
 // The pin a registration carries: the package version, the image tag, or null (a hosted URL, a binary).
 export function pinOf(row: CatalogRow, routeId: string | null, entry: ServerEntry): string | null | undefined
@@ -30,6 +30,11 @@ const cellOf = (items: string[]): string => (items.length ? items.join('; ') : '
 
 // Whether a parsed file has what renderTable reads unguarded: an object with the OS and a list of registrations.
 export const isInventoryFile = (value: unknown): value is Inventory => typeof value === 'object' && value !== null && 'os' in value && typeof value.os === 'string' && 'registrations' in value && Array.isArray(value.registrations);
+
+// A source the inventory could not read, as a note: its file, state and error, then `separator` and what follows - the
+// `inherited` words for a parent folder's file, a list's own note for a list scope, else `scopeWords` for its scope.
+export const unreadableNote = (unreadable: Unreadable, separator: string, inherited: string, scopeWords: (scope: string) => string): string =>
+    `${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ''}${separator}${unreadable.scope === 'inherited' ? inherited : LIST_UNREAD_NOTES.get(unreadable.scope) ?? scopeWords(unreadable.scope)}`;
 
 export function renderTable(inventory: Inventory, catalog: Catalog = catalogLib.load()): string
 {
@@ -70,7 +75,7 @@ export function renderTable(inventory: Inventory, catalog: Catalog = catalogLib.
     const other = catalog.tools.filter((row) => !row.os.includes(inventory.os));
     if (other.length) notes.push(`Not offered on this OS (${inventory.os}): ${other.map((row) => row.label).join(', ')}.`);
     for (const unreadable of inventory.unreadable || [])
-        notes.push(`${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ''}: ${unreadable.scope === 'inherited' ? "Claude Code skips that parent folder's servers; nothing here writes to it." : LIST_UNREAD_NOTES.get(unreadable.scope) ?? `the ${unreadable.scope} scope is unreadable here, and nothing will be written to it.`}`);
+        notes.push(unreadableNote(unreadable, ': ', "Claude Code skips that parent folder's servers; nothing here writes to it.", (scope) => `the ${scope} scope is unreadable here, and nothing will be written to it.`));
     return [...out, ...(notes.length ? ['', ...notes] : [])].join('\n');
 }
 

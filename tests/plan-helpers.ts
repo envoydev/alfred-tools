@@ -1,5 +1,6 @@
 // The builders tests/plan.test.ts shares with the flat plan test files: the fixtures, an inventory, the options and the
 // answers, and a runner for plan.ts under a temp home.
+import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,17 +20,22 @@ export const WIN = { os: 'win32', arch: 'x64', project: 'C:\\work\\shop' };
 export const POSIX_FIXTURE = process.platform === 'win32' && 'NOT RUN: a darwin fixture meets node\'s win32 path module on this host (the matrix covers Windows)';
 // The cast stands for the fields no plan test reads (pluginServers, cli.version): the builder fills only what the
 // planner reads, and `extra` is typed, so a test still cannot pass a wrong shape
-export const inv = (base: { os: string; arch: string; project: string }, extra: Partial<Inventory> = {}) => ({ version: 1, ...base, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, ...extra }) as unknown as Inventory;
+export const inventoryFor = (base: { os: string; arch: string; project: string }, extra: Partial<Inventory> = {}) => ({ version: 1, ...base, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], marketplaces: [], alfredCodeEnabled: false, sources: {}, ...extra }) as unknown as Inventory;
 // A plugin row as `claude plugin list --json` gives it, read here: what a test leaves out takes the value of a plain, enabled, unretired install (the plugin and marketplace from the id).
 export const pluginRow = (row: Partial<PluginRow> & Pick<PluginRow, 'id' | 'scope' | 'enabled'>): PluginRow => ({ plugin: row.id.split('@')[0] ?? row.id, marketplace: row.id.split('@')[1] ?? '', version: undefined, enabledFrom: 'list', enabledHere: row.enabled, errors: [], rowId: null, alfredRetired: false, installPath: null, ...row });
-export const opts = (home: string, extra: PlanOptions = {}) => ({ home, env: {}, exists: () => false, machine: { docker: true }, ...extra });
+export const planOptions = (home: string, extra: PlanOptions = {}) => ({ home, env: {}, exists: () => false, machine: { docker: true }, ...extra });
 export const pickOne = (id: string, pick: PickAnswer = {}): Answers => ({ picks: { [id]: pick } });
-export const addStep = (p: Plan, i = 0) => (p.steps.filter((s) => s.op === 'mcp-add') as McpAddStep[])[i] as McpAddStep;
-export const reg = (name: string, scope: string, entry: ServerEntry, rowId: string | null = null, route: string | null = null, flags: Partial<InvRegistration> = {}): InvRegistration => ({ name, scope, entry, rowId, route, own: !rowId, alfredRetired: false, ...flags });
+export const addStep = (p: Plan, i = 0): McpAddStep =>
+{
+    const step = p.steps.filter((s): s is McpAddStep => s.op === 'mcp-add')[i];
+    assert.ok(step, `no mcp-add step ${i}`);
+    return step;
+};
+export const registrationOf = (name: string, scope: string, entry: ServerEntry, rowId: string | null = null, route: string | null = null, flags: Partial<InvRegistration> = {}): InvRegistration => ({ name, scope, entry, rowId, route, own: !rowId, alfredRetired: false, ...flags });
 export const changeOf = (r: { name: string; scope: string }, answers: PickAnswer = {}): Answers => ({ change: { [`mcp:${r.name}~${r.scope}`]: answers } });
 
-export const PFILE = '/work/shop/.alfred-tools/mcps.json';
-export const GFILE = '/Users/me/.alfred-tools/mcps.json';
+export const PROJECT_LIST_FILE = '/work/shop/.alfred-tools/mcps.json';
+export const GLOBAL_LIST_FILE = '/Users/me/.alfred-tools/mcps.json';
 export const OLD_ROOT = '/work/shop/.alfred-tools';
 export const usedRoots = (project: string | null, global: string | null = null): NonNullable<Inventory['roots']> => ({ map: { version: 1, global: null, projects: {} }, project: project ? { path: project, from: 'registration' } : null, global: global ? { path: global, from: 'registration' } : null });
 

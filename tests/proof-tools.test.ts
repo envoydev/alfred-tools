@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as golden from './proof/golden.ts';
 import * as testNames from './proof/test-names.ts';
+import { sameCheck } from './proof/proof.ts';
 import os from 'node:os';
 import { keepWritten } from './proof/matrix-keep.ts';
 import type { Flow, FlowStep } from './proof/golden.ts';
@@ -115,7 +116,7 @@ test('every answers fixture plans cleanly', async () =>
 {
     const fixtures = path.join(import.meta.dirname, 'proof', 'fixtures');
     const read = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
-    const names = (answers: { picks?: Record<string, unknown>; change?: Record<string, { name?: string }>; remove?: { name: string }[] }) => [...Object.keys(answers.picks || {}), ...Object.values(answers.change || {}).map((c) => c.name).filter(Boolean) as string[], ...(answers.remove || []).map((r) => r.name)];
+    const names = (answers: { picks?: Record<string, unknown>; change?: Record<string, { name?: string }>; remove?: { name: string }[] }) => [...Object.keys(answers.picks || {}), ...Object.values(answers.change || {}).map((c) => c.name).filter((name): name is string => Boolean(name)), ...(answers.remove || []).map((r) => r.name)];
     const { registry, ctx } = await golden.openWorld();
     try
     {
@@ -162,4 +163,24 @@ test('the flows run every script call the commands name, with each of its flags'
         const required = (line.replace(/\[[^\]]*\]/g, '').match(/--[a-z-]+/g) || []);
         assert.ok(steps.some((s: FlowStep) => s.entry === entry && required.every((f) => s.argv!.includes(f))), `no flow step runs the form: ${line}`);
     }
+});
+
+test('a check passes the proof when it passes, or fails as the base did with the same output, and in no other case', () => {
+    assert.ok(sameCheck(undefined, { code: 0, out: 'ok' }));
+    assert.ok(sameCheck({ code: 1, out: 'a known failure' }, { code: 1, out: 'a known failure' }));
+    assert.ok(!sameCheck({ code: 1, out: 'a known failure' }, { code: 1, out: 'another failure' }));
+    assert.ok(!sameCheck(undefined, { code: 1, out: 'a failure the base did not record' }));
+});
+
+test('firstId takes the first option description that is an id, and none from text that is not a --questions JSON', () => {
+    const printed = { questions: [{ options: [{ description: 'a sentence' }, { description: 'mcp:serena~local' }, { description: 'cursor-pin:sentry~project' }] }] };
+    assert.strictEqual(golden.firstId(JSON.stringify(printed)), 'mcp:serena~local');
+    assert.strictEqual(golden.firstId('not JSON'), 'none');
+    assert.strictEqual(golden.firstId('{}'), 'none');
+});
+
+test('slower names each step whose start time grew by more than the budget, and none without times', () => {
+    const base = { flows: [], ms: { a: 100, b: 100, c: 100 } };
+    assert.deepStrictEqual(golden.slower(base, { flows: [], ms: { a: 150, b: 250, c: Number.NaN } }), ['b']);
+    assert.deepStrictEqual(golden.slower(base, { flows: [] }), []);
 });

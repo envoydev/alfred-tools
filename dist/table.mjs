@@ -47,11 +47,11 @@ var require_mcp_headers = __commonJS({
     "use strict";
     var fs6 = __require("node:fs");
     var os2 = __require("node:os");
-    var path8 = __require("node:path");
+    var path9 = __require("node:path");
     var crypto = __require("node:crypto");
     var HELPER_VERSION2 = 6;
     var SECRETS2 = ".mcps-secrets";
-    var NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
     var FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path8.join(home, ".alfred-tools"), path8.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path8.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path9.join(home, ".alfred-tools"), path9.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path9.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -97,7 +97,7 @@ var require_mcp_headers = __commonJS({
       const header = text.slice(0, at);
       const rest = text.slice(at + 1);
       if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
-      if (text[at] === "=") return NAME_RULE.test(rest) ? { header, var: rest } : null;
+      if (text[at] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
       return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
     }
     function parsePairs2(argv) {
@@ -118,12 +118,12 @@ var require_mcp_headers = __commonJS({
       if (!env.CLAUDE_CODE_MCP_SERVER_NAME)
         return { out: {}, note: "mcp-headers: prints a header only when Claude Code runs it as a headersHelper (CLAUDE_CODE_MCP_SERVER_NAME is unset) - no key file read" };
       const [name, scheme] = argv;
-      if (!name || !NAME_RULE.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE };
+      if (!name || !NAME_RULE2.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE };
       const parsed = parsePairs2(argv.slice(2));
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os2.homedir();
-      const files = chainOf(__dirname, extraRoot ? path8.resolve(extraRoot) : null, home);
+      const files = chainOf(__dirname, extraRoot ? path9.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -158,12 +158,12 @@ var require_mcp_bridge = __commonJS({
     "use strict";
     var fs6 = __require("node:fs");
     var os2 = __require("node:os");
-    var path8 = __require("node:path");
+    var path9 = __require("node:path");
     var { spawn } = __require("node:child_process");
     var BRIDGE_VERSION2 = 4;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
-    var NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
     var PACKAGE_RULE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@[0-9A-Za-z][0-9A-Za-z.+-]*$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
@@ -196,7 +196,7 @@ var require_mcp_bridge = __commonJS({
       for (const [i, s] of parts.segments.entries()) {
         const m = PLACEHOLDER2.exec(s);
         if (!m) continue;
-        if (!NAME_RULE.test(m[1])) return null;
+        if (!NAME_RULE2.test(m[1])) return null;
         if (m[2] && i !== parts.segments.length - 1) return null;
         if (names.some((n) => n.name === m[1])) return null;
         names.push({ name: m[1], optional: Boolean(m[2]) });
@@ -238,7 +238,7 @@ var require_mcp_bridge = __commonJS({
       const header = text.slice(0, at);
       const rest = text.slice(at + 1);
       if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
-      if (text[at] === "=") return NAME_RULE.test(rest) ? { header, var: rest } : null;
+      if (text[at] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
       return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
     }
     function parsePairs2(argv) {
@@ -257,7 +257,7 @@ var require_mcp_bridge = __commonJS({
     }
     function launch(argv, env, { dir, platform, helper: helper2 } = {}) {
       const [template, keyName, scheme, pkg, ...extra] = argv;
-      if (!template || !keyName || !NAME_RULE.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE };
+      if (!template || !keyName || !NAME_RULE2.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE };
       const parsed = parsePairs2(extra);
       if (!parsed) return { error: USAGE };
       const { root: globalRoot, pairs } = parsed;
@@ -270,7 +270,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os2.homedir();
-      const files = h.chainOf(dir, globalRoot ? path8.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path9.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -322,7 +322,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path8.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path9.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -336,17 +336,17 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists) {
-      const base = path8.win32.basename(command).toLowerCase();
+      const base = path9.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path8.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path9.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path8.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path9.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
       const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs6.existsSync) : { command: parsed.command, args: parsed.args };
@@ -453,6 +453,7 @@ var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
 var ROOT_NAME = ".alfred-tools";
 var FORMER_ROOT_NAME = ".preferred-tools";
+var CHOICE = { own: "own", manage: "manage", add: "add" };
 var MCP_JSON = ".mcp.json";
 var ALL_SCOPES = ["local", "project", "user"];
 var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
@@ -481,6 +482,11 @@ var isToolsFile = (value) => isRecord(value) && isRowList(value["tools"]) && isR
 var isReservedFile = (value) => isRecord(value) && isTextList(value["names"]);
 var isFixesFile = (value) => isRecord(value) && isRowList(value["fixes"]);
 
+// scripts/catalog/constants.ts
+var TOOLS_FILE = "tools.json";
+var RESERVED_FILE = "reserved-names.json";
+var FIXES_FILE = "fixes.json";
+
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path2.join(pluginRoot(), "catalog");
 function readChecked(file, isDoc) {
@@ -494,15 +500,15 @@ function readChecked(file, isDoc) {
   return value;
 }
 function load(dir = CATALOG_DIR) {
-  const tools = readChecked(path2.join(dir, "tools.json"), isToolsFile);
-  const reserved = new Set(readChecked(path2.join(dir, "reserved-names.json"), isReservedFile).names);
+  const tools = readChecked(path2.join(dir, TOOLS_FILE), isToolsFile);
+  const reserved = new Set(readChecked(path2.join(dir, RESERVED_FILE), isReservedFile).names);
   const byId = new Map(tools.tools.map((row) => [row.id, row]));
-  return { ...tools, reserved, byId, fixes: readChecked(path2.join(dir, "fixes.json"), isFixesFile).fixes };
+  return { ...tools, reserved, byId, fixes: readChecked(path2.join(dir, FIXES_FILE), isFixesFile).fixes };
 }
 
 // scripts/inventory/inventory.ts
 import fs4 from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // scripts/core/account.ts
 var account_exports = {};
@@ -590,6 +596,9 @@ function readRegistration(name, scope, project, env) {
   return (scope === "user" ? account.user : account.local)[name];
 }
 
+// scripts/roots/roots.ts
+import path6 from "node:path";
+
 // scripts/entries/platform.ts
 var slashes = (pathText) => pathText.replace(/\\/g, "/");
 
@@ -640,6 +649,7 @@ var helper = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge2 = __toESM(require_mcp_bridge(), 1);
 var ROOT_FILE_NAMES = [FILES.secrets, FILES.helper, FILES.bridge, FILES.list, FILES.record, FILES.serenaContext, ".secrets"];
 var READ_GUARD = { signIns: `Read(//**/${FILES.signIns}/**)`, secrets: `Read(//**/${FILES.secrets})` };
+var COPIED_FOLDER = path6.join("scripts", "copied");
 
 // scripts/inventory/constants.ts
 var REFUSED_EXIT_CODE = 2;
@@ -651,12 +661,12 @@ var LIST_UNREAD_NOTES = /* @__PURE__ */ new Map([
 ]);
 
 // scripts/inventory/fingerprint.ts
-import path6 from "node:path";
+import path7 from "node:path";
 function launchTokens(entry) {
   const launch = launchOf(entry);
   const command = String(launch.command || "");
   const args = Array.isArray(launch.args) ? launch.args.map(String) : [];
-  if (/^cmd(\.exe)?$/i.test(path6.basename(command))) {
+  if (/^cmd(\.exe)?$/i.test(path7.basename(command))) {
     const at = args.findIndex((argument) => /^\/c$/i.test(argument));
     if (at >= 0) return { command: args[at + 1] || "", args: args.slice(at + 2) };
   }
@@ -678,16 +688,19 @@ function pinnedVersion(entry, packageSpec) {
   return null;
 }
 
+// scripts/inventory/existing.ts
+var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
+
 // scripts/inventory/inventory.ts
 var { readState: readState2 } = account_exports;
 var realOf = (folderPath) => {
   try {
     return fs4.realpathSync.native(folderPath);
   } catch {
-    return path7.resolve(folderPath);
+    return path8.resolve(folderPath);
   }
 };
-var fromHere = (inventory, dir) => path7.relative(realOf(inventory.project), dir).split(path7.sep).join("/") || ".";
+var fromHere = (inventory, dir) => path8.relative(realOf(inventory.project), dir).split(path8.sep).join("/") || ".";
 
 // scripts/inventory/table.ts
 function pinOf(row, routeId, entry) {
@@ -702,6 +715,7 @@ function pinOf(row, routeId, entry) {
 }
 var cellOf = (items) => items.length ? items.join("; ") : "-";
 var isInventoryFile = (value) => typeof value === "object" && value !== null && "os" in value && typeof value.os === "string" && "registrations" in value && Array.isArray(value.registrations);
+var unreadableNote = (unreadable, separator, inherited, scopeWords) => `${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ""}${separator}${unreadable.scope === "inherited" ? inherited : LIST_UNREAD_NOTES.get(unreadable.scope) ?? scopeWords(unreadable.scope)}`;
 function renderTable(inventory, catalog = load()) {
   const known = new Set(catalog.groups.map((group) => group.id));
   const ordered = [...catalog.groups.flatMap((group) => catalog.tools.filter((row) => row.group === group.id)), ...catalog.tools.filter((row) => !known.has(row.group))];
@@ -735,7 +749,7 @@ function renderTable(inventory, catalog = load()) {
   const other = catalog.tools.filter((row) => !row.os.includes(inventory.os));
   if (other.length) notes.push(`Not offered on this OS (${inventory.os}): ${other.map((row) => row.label).join(", ")}.`);
   for (const unreadable of inventory.unreadable || [])
-    notes.push(`${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ""}: ${unreadable.scope === "inherited" ? "Claude Code skips that parent folder's servers; nothing here writes to it." : LIST_UNREAD_NOTES.get(unreadable.scope) ?? `the ${unreadable.scope} scope is unreadable here, and nothing will be written to it.`}`);
+    notes.push(unreadableNote(unreadable, ": ", "Claude Code skips that parent folder's servers; nothing here writes to it.", (scope) => `the ${scope} scope is unreadable here, and nothing will be written to it.`));
   return [...out, ...notes.length ? ["", ...notes] : []].join("\n");
 }
 

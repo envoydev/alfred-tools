@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as account from '../core/account.ts';
 import * as roots from '../roots/roots.ts';
-import { ALL_SCOPES, LSP_JSON, MCP_JSON, PLUGIN_MANIFEST, RECOMMENDED_SUFFIX } from '../core/constants.ts';
+import { ALL_SCOPES, LSP_JSON, MCP_JSON, PLUGIN_MANIFEST, RECOMMENDED_SUFFIX, CHOICE } from '../core/constants.ts';
 import { parseJson } from '../core/json-file.ts';
 import { isRecord, isServerEntry } from '../core/guards.ts';
 import { fingerprintKey } from '../catalog/catalog.ts';
@@ -20,13 +20,13 @@ import type { DeclaredPart, DeclaredServer, ExistingItem, Inventory, InvRegistra
 
 // the rows with a hosted route: the only ones a connector can be
 export const HOSTED_ROWS = ['context7', 'github', 'gitlab', 'atlassian', 'sentry'];
-export const CHOICES = { mcp: ['own', 'manage'], plugin: ['own', 'add'], connector: ['own', 'add'] };
+export const CHOICES: Record<'mcp' | 'plugin' | 'connector', readonly string[]> = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 
 // `--connectors <Name>,<Name>`: the names, trimmed, each once.
 export const parseConnectors = (arg: unknown): string[] => [...new Set(String(arg == null ? '' : arg).split(',').map((part) => part.trim()).filter(Boolean))];
 
 // A connector's row: its name lower-cased with all but letters and digits removed starts with the row id, so a suffixed
-// name ('Atlassian_Rovo') still matches. -> row id | null
+// name ('Atlassian_Rovo') still matches.
 export function matchConnector(name: unknown): string | null
 {
     const normalizedName = String(name == null ? '' : name).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -93,7 +93,7 @@ const lspServersIn = (doc: unknown): LspServer[] => (isRecord(doc)
     ? Object.entries(doc).flatMap(([server, entry]) => (isRecord(entry) && typeof entry['command'] === 'string' && entry['command'] !== '' ? [{ server, command: entry['command'] }] : []))
     : []);
 
-// The key of the catalog fingerprint a launch matches, in matchEntry's order. -> string | null
+// The key of the catalog fingerprint a launch matches, in matchEntry's order.
 export function fingerprintOf(entry: ServerEntry | null | undefined, catalog: Catalog): string | null
 {
     const match = catalogMatch(entry, catalog);
@@ -112,7 +112,7 @@ export function inheritedLeftOwn(inventory: Pick<Inventory, 'roots'>, registrati
     for (const file of listFiles({ roots: inventory.roots, registrations: [] }, 'project', { ...machine, project: registration.from }))
     {
         const list = readList(file);
-        if (list) return list.own.some((ownEntry) => ownEntry.name === registration.name && ownEntry.scope === INHERITED_OWN_SCOPE && ownEntry.choice === 'own' && ownEntry.fingerprint === fingerprint);
+        if (list) return list.own.some((ownEntry) => ownEntry.name === registration.name && ownEntry.scope === INHERITED_OWN_SCOPE && ownEntry.choice === CHOICE.own && ownEntry.fingerprint === fingerprint);
     }
     return false;
 }
@@ -135,16 +135,15 @@ function connectorItem(name: string, inventory: Inventory, catalog: Catalog): Ex
     const recorded = ((inventory.lists && inventory.lists.global && inventory.lists.global.own) || []).find((ownEntry) => ownEntry.connector === name);
     return { key: `connector:${name}`, kind: 'connector', rowId, label: labelOf(catalog, rowId), family: 'global', fingerprint: null, choice: (recorded && recorded.choice) || null, connector: name };
 }
-const asked = (registration: InvRegistration) => registration.rowId && !registration.alfredRetired && ALL_SCOPES.includes(registration.scope);
+const isAsked = (registration: InvRegistration): boolean => Boolean(registration.rowId) && !registration.alfredRetired && ALL_SCOPES.includes(registration.scope);
 
 // D6's three kinds, each with its recorded choice (null: never answered, or its launch changed since). A registration whose
 // helper or data folder points into a root of this plugin is 0.2.0's own - managed, never asked - and is left out.
-// -> [{ key, kind, rowId, label, family, fingerprint, choice, ... }]
 export function items(inventory: Inventory, connectors: string[] | null | undefined, catalog: Catalog, { home = account.homeDir(process.env), exists }: { home?: string; exists?: ((file: string) => boolean) | undefined } = {}): ExistingItem[]
 {
     const context = { project: inventory.project, home, platform: inventory.os, catalog, ...(exists ? { exists } : {}) };
     return [
-        ...(inventory.registrations || []).filter((registration) => asked(registration) && !roots.pointsIntoRoot(registration, inventory, context)).map((registration) => regItem(registration, catalog)),
+        ...(inventory.registrations || []).filter((registration) => isAsked(registration) && !roots.pointsIntoRoot(registration, inventory, context)).map((registration) => regItem(registration, catalog)),
         ...(inventory.pluginServers || []).filter((server) => server.rowId).map((server) => pluginItem(server, catalog)),
         ...(connectors || []).map((connectorName) => connectorItem(connectorName, inventory, catalog)).filter((item) => item !== null),
     ];
@@ -157,7 +156,7 @@ export function itemOf(inventory: Inventory, key: string, catalog: Catalog): Exi
     if (registrationKey)
     {
         const [, name, scope] = registrationKey;
-        const registration = (inventory.registrations || []).find((candidate) => candidate.name === name && candidate.scope === scope && asked(candidate));
+        const registration = (inventory.registrations || []).find((candidate) => candidate.name === name && candidate.scope === scope && isAsked(candidate));
         return registration ? regItem(registration, catalog) : null;
     }
     const pluginKey = /^plugin-mcp:([^/]+)\/(.+)$/.exec(key);
@@ -193,17 +192,17 @@ export function recordEntry(item: ExistingItem, choice: string): OwnEntry
 export function liveOf(inventory: Inventory, catalog: Catalog, connectors: string[] | null = null): Live
 {
     const servers: Record<string, string | null> = {};
-    for (const registration of (inventory.registrations || []).filter(asked)) servers[serverKey(registration)] = fingerprintOf(registration.entry, catalog);
+    for (const registration of (inventory.registrations || []).filter(isAsked)) servers[serverKey(registration)] = fingerprintOf(registration.entry, catalog);
     for (const server of (inventory.pluginServers || []).filter((candidate) => candidate.rowId)) servers[pluginServerKey(server)] = fingerprintOf(server.entry, catalog);
     return { servers, connectors: Array.isArray(connectors) ? connectors : null };
 }
 
 // The rows install does not offer, and the rows it offers beside another server, from the recorded choices and this
-// run's answers (an answer wins over the record). -> { own: Set<row id>, add: Map<row id, owner> }
+// run's answers (an answer wins over the record).
 export function offerRule(inventory: Inventory, catalog: Catalog, answers: Record<string, string> | null = {}): { own: Set<string | null>; add: Map<string | null, string> }
 {
     const byKey = new Map<string, string>();
-    for (const registration of (inventory.registrations || []).filter(asked)) if (registration.choice) byKey.set(serverKey(registration), registration.choice);
+    for (const registration of (inventory.registrations || []).filter(isAsked)) if (registration.choice) byKey.set(serverKey(registration), registration.choice);
     for (const server of (inventory.pluginServers || []).filter((candidate) => candidate.rowId)) if (server.choice) byKey.set(pluginServerKey(server), server.choice);
     for (const ownEntry of (inventory.lists && inventory.lists.global && inventory.lists.global.own) || []) if (typeof ownEntry.connector === 'string' && ownEntry.choice) byKey.set(`connector:${ownEntry.connector}`, ownEntry.choice);
     for (const [key, choice] of Object.entries(answers || {})) byKey.set(key, choice);
@@ -213,7 +212,7 @@ export function offerRule(inventory: Inventory, catalog: Catalog, answers: Recor
     {
         const item = itemOf(inventory, key, catalog);
         if (!item) continue;
-        if (choice === 'own') own.add(item.rowId);
+        if (choice === CHOICE.own) own.add(item.rowId);
         else if (choice === 'add' && item.kind !== 'mcp') add.set(item.rowId, ownerOf(item));
     }
     return { own, add };
@@ -224,10 +223,10 @@ export function offerRule(inventory: Inventory, catalog: Catalog, answers: Recor
 export function ownItems(inventory: Inventory, catalog: Catalog): ExistingItem[]
 {
     return [
-        ...(inventory.registrations || []).filter((registration) => asked(registration) && registration.choice === 'own').map((registration) => regItem(registration, catalog)),
-        ...(inventory.pluginServers || []).filter((server) => server.rowId && server.choice === 'own').map((server) => pluginItem(server, catalog)),
+        ...(inventory.registrations || []).filter((registration) => isAsked(registration) && registration.choice === CHOICE.own).map((registration) => regItem(registration, catalog)),
+        ...(inventory.pluginServers || []).filter((server) => server.rowId && server.choice === CHOICE.own).map((server) => pluginItem(server, catalog)),
         ...((inventory.lists && inventory.lists.global && inventory.lists.global.own) || [])
-            .flatMap((ownEntry) => (typeof ownEntry.connector === 'string' && ownEntry.choice === 'own' ? [connectorItem(ownEntry.connector, inventory, catalog)] : []))
+            .flatMap((ownEntry) => (typeof ownEntry.connector === 'string' && ownEntry.choice === CHOICE.own ? [connectorItem(ownEntry.connector, inventory, catalog)] : []))
             .filter((item) => item !== null),
     ];
 }
@@ -238,8 +237,8 @@ export function ownQuestion(item: ExistingItem)
 {
     const isRegistration = item.kind === 'mcp';
     const options = isRegistration
-        ? [{ label: 'Keep it on its own', choice: 'own', description: 'nothing in this plugin changes it' }, { label: 'Let alfred-tools manage it', choice: 'manage', description: 'configure, update and fix look after it from now on' }]
-        : [{ label: `Keep it with ${ownerOf(item)}`, choice: 'own', description: `install does not offer ${item.label} here` }, { label: "Let install offer alfred-tools' own as well", choice: 'add', description: `${item.label} is offered again - ${twoServers(item.label, ownerOf(item))}` }];
+        ? [{ label: 'Keep it on its own', choice: CHOICE.own, description: 'nothing in this plugin changes it' }, { label: 'Let alfred-tools manage it', choice: 'manage', description: 'configure, update and fix look after it from now on' }]
+        : [{ label: `Keep it with ${ownerOf(item)}`, choice: CHOICE.own, description: `install does not offer ${item.label} here` }, { label: "Let install offer alfred-tools' own as well", choice: 'add', description: `${item.label} is offered again - ${twoServers(item.label, ownerOf(item))}` }];
     const labeled = options.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ''}` }));
     const what = isRegistration ? `${item.name} (${scopeWord(item.scope)}) is on its own` : item.kind === 'plugin' ? `${item.label} is left with the ${ownerOf(item)} plugin` : `${item.label} is left with claude.ai (${item.connector})`;
     return {

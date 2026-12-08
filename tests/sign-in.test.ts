@@ -13,6 +13,7 @@ import { RUN_TIMEOUT_MS } from '../scripts/sign-in/constants.ts';
 import { cmdArg } from '../scripts/core/claude-cli.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { RunResult, SignInRun } from '../scripts/sign-in/types.ts';
+import type { World } from './types.ts';
 
 const URL_OF = 'https://mcp.atlassian.com/v1/mcp';
 const CUTOFF = '2026-11-11T23:59:59Z';
@@ -192,7 +193,7 @@ const feeding = (lines: string[], { root, url = URL_OF, result = OK }: { root?: 
     return result;
 };
 
-const withServer = async (body: (context: { w: ReturnType<typeof world>; root: string }) => Promise<void>) =>
+const withServer = async (body: (context: { w: World; root: string }) => Promise<void>) =>
 {
     const w = world();
     try
@@ -314,7 +315,8 @@ test('realRun stops a client that outlasts the timeout and says so with ETIMEDOU
     const result = await realRun(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: process.cwd(), env: process.env, timeoutMs: 300 }, () => {});
     assert.strictEqual(result.status, null);
     assert.strictEqual(result.signal, 'SIGTERM');
-    assert.strictEqual((result.error as NodeJS.ErrnoException).code, 'ETIMEDOUT');
+    assert.ok(result.error && 'code' in result.error);
+    assert.strictEqual(result.error.code, 'ETIMEDOUT');
 });
 
 test('realRun reports a client that cannot start', { skip: POSIX_ONLY }, async () =>
@@ -365,7 +367,8 @@ test('realRun stops the whole client, a grandchild too, when the timeout is reac
 {
     const lines: string[] = [];
     const result = await realRun(process.execPath, ['-e', `${GRANDCHILD} console.error(g.pid); setInterval(() => {}, 1000);`], { cwd: process.cwd(), env: process.env, timeoutMs: 1500 }, (line) => lines.push(line));
-    assert.strictEqual((result.error as NodeJS.ErrnoException).code, 'ETIMEDOUT');
+    assert.ok(result.error && 'code' in result.error);
+    assert.strictEqual(result.error.code, 'ETIMEDOUT');
     const grandchild = Number(lines[0]);
     assert.ok(grandchild > 0);
     await until(() => !alive(grandchild), 3000);
@@ -374,11 +377,12 @@ test('realRun stops the whole client, a grandchild too, when the timeout is reac
 
 test('stopRunningClients stops a client that is running', { skip: POSIX }, async () =>
 {
+    // realRun adds the client to the running set as it spawns it, so the stop needs no wait
     const running = realRun(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: process.cwd(), env: process.env, timeoutMs: 30000 }, () => {});
-    await new Promise((resolve) => setTimeout(resolve, 300));
     stopRunningClients();
     const result = await running;
     assert.strictEqual(result.signal, 'SIGTERM');
+    assert.strictEqual(result.error, null, 'stopped by stopRunningClients, not by the timeout');
 });
 
 test('an interrupt or a terminate stops the client and exits non-zero', async () =>

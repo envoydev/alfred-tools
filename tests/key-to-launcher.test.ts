@@ -16,8 +16,7 @@ import { pinnedVersion } from '../scripts/fix/common.ts';
 import { world, readJson, writeJson, files } from './helpers.ts';
 import { reg, ctxFor, ctxOf, gitInit, localEntry, logged, ptRoot as projectRoot, put, seed, shownOf } from './fix-helpers.ts';
 import { run, fakeRegistry, ago, installPlain, localReg } from './update-helpers.ts';
-import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf } from './launcher-helpers.ts';
-import type { Finding } from '../scripts/fix/types.ts';
+import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf, firstFinding } from './launcher-helpers.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
 
@@ -42,7 +41,8 @@ test('moves a plain registration to the launcher when .mcps-secrets holds the sa
         const key = keyValue();
         secrets(projectRoot(w), { [GITHUB_KEY]: key });
         seed(w, 'github', 'local', plainGithub(key));
-        const [finding, ...rest] = found(w) as [Finding];
+        const [finding, ...rest] = found(w);
+        assert.ok(finding, 'a key-to-launcher finding');
         assert.deepStrictEqual([rest.length, finding.name, finding.scope, finding.keyName, finding.blocked], [0, 'github', 'local', GITHUB_KEY, undefined]);
         assert.match(finding.found, /^the registration holds its key - it moves to the launcher, which reads GITHUB_PERSONAL_ACCESS_TOKEN from .*\.mcps-secrets each time the server starts$/);
         assert.ok(!shownOf(detectAll(ctxOf(w))).includes(key));
@@ -67,7 +67,7 @@ test('blocks the move when the file holds a different value', () =>
         const [held, newer] = [keyValue(), keyValue()];
         secrets(projectRoot(w), { [GITHUB_KEY]: newer });
         seed(w, 'github', 'local', plainGithub(held));
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding.blocked, 'blocked');
         assert.match(finding.blocked, /^github holds a key that differs from the one in .*\.mcps-secrets - put the key that works in .*\.mcps-secrets as GITHUB_PERSONAL_ACCESS_TOKEN \(or run fix, whose token-sync takes the file's\), then run fix again$/);
         for (const value of [held, newer]) assert.ok(!`${finding.blocked}${finding.found}${shownOf(detectAll(ctxOf(w)))}`.includes(value));
@@ -93,8 +93,8 @@ test('moves after token-sync took the file value', () =>
         const out = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['token-sync', 'key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
         assert.strictEqual(launcherParts(localEntry(w, 'github')), null, 'the first run syncs and leaves the move blocked');
-        assert.strictEqual(localEntry(w, 'github')!.env![GITHUB_KEY], newer, 'the file value is in the registration');
-        const [after] = found(w) as [Finding];
+        assert.strictEqual(localEntry(w, 'github')?.env?.[GITHUB_KEY], newer, 'the file value is in the registration');
+        const after = firstFinding(w);
         assert.ok(after && !after.blocked, 'unblocked once the values agree');
         const before = w.calls().length;
         assert.strictEqual(applyFixes(ctxOf(w), ['token-sync', 'key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
@@ -111,9 +111,9 @@ test('blocked when no .mcps-secrets holds the name', () =>
     {
         const key = keyValue();
         seed(w, 'github', 'local', plainGithub(key));
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding, 'found');
-        assert.strictEqual(finding.blocked, `github holds a key no .mcps-secrets holds - put it in ${finding.chain![0]} as ${GITHUB_KEY}, then run fix again`);
+        assert.strictEqual(finding.blocked, `github holds a key no .mcps-secrets holds - put it in ${finding.chain?.[0]} as ${GITHUB_KEY}, then run fix again`);
         assert.ok(!`${finding.blocked}${shownOf(detectAll(ctxOf(w)))}`.includes(key));
     }
     finally { w.clean(); }
@@ -153,7 +153,7 @@ test('blocked over an edited bridge', () =>
         secrets(projectRoot(w), { [GITHUB_KEY]: key });
         seed(w, 'github', 'local', plainGithub(key));
         put(path.join(projectRoot(w), 'mcp-bridge.js'), `${roots.shippedSource('bridge')}// mine\n`);
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.strictEqual(finding.blocked, `mcp-bridge.js in ${projectRoot(w)} changed since alfred-tools wrote it - /alfred-tools:fix (helper-stale) rewrites it, or delete it, then run fix again`);
         const entry = localEntry(w, 'github');
         assert.deepStrictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: () => {} }).skipped.map((skipped) => skipped.id), ['key-to-launcher']);
@@ -224,7 +224,7 @@ test("blocked when Cursor's copy holds a key that differs from the file's, namin
         const doc = readJson(cursorFile);
         doc.mcpServers.github.env[GITHUB_KEY] = other;
         writeJson(cursorFile, doc);
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding && finding.blocked, 'blocked');
         assert.match(finding.blocked, new RegExp(`^github: Cursor's copy in ${cursorFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} holds a key that differs from the one in .*\\.mcps-secrets - put the key that works`));
         for (const value of [key, other]) assert.ok(!`${finding.blocked}${finding.found}${shownOf(detectAll(ctxOf(w)))}`.includes(value), 'no value shown');
@@ -399,7 +399,7 @@ test('a literal key holding a placeholder-like text that differs from the file i
         const [held, newer] = [[keyValue(), '$', '{tail}'].join(''), keyValue()];
         secrets(projectRoot(w), { [GITHUB_KEY]: newer });
         seed(w, 'github', 'local', plainGithub(held));
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding && finding.blocked, 'blocked');
         assert.match(finding.blocked, /^github holds a key that differs from the one in .*\.mcps-secrets - put the key that works/);
         for (const value of [held, newer]) assert.ok(!`${finding.blocked}${finding.found}${shownOf(detectAll(ctxOf(w)))}`.includes(value));
@@ -413,9 +413,9 @@ test('an empty key field is worded as no key, not as a key no file holds', () =>
     try
     {
         seed(w, 'github', 'local', plainGithub(''));
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding, 'found');
-        assert.strictEqual(finding.blocked, `github has no key - put it in ${finding.chain![0]} as ${GITHUB_KEY}, then run fix again`);
+        assert.strictEqual(finding.blocked, `github has no key - put it in ${finding.chain?.[0]} as ${GITHUB_KEY}, then run fix again`);
     }
     finally { w.clean(); }
 });
@@ -453,12 +453,12 @@ test('a plain sentry with a stale literal composes in two runs: token-sync first
         const [held, newer] = [keyValue(), keyValue()];
         secrets(projectRoot(w), { [SENTRY_KEY]: newer });
         seed(w, 'sentry', 'local', plainSentry(held));
-        const [blocked] = found(w) as [Finding];
+        const blocked = firstFinding(w);
         assert.ok(blocked && blocked.blocked, 'the stale literal blocks the move');
         const out = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['token-sync', 'key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
         assert.strictEqual(launcherParts(localEntry(w, 'sentry')), null, 'the first run syncs and leaves the move blocked');
-        const [after] = found(w) as [Finding];
+        const after = firstFinding(w);
         assert.ok(after && !after.blocked, 'unblocked once the values agree');
         const before = w.calls().length;
         assert.strictEqual(applyFixes(ctxOf(w), ['token-sync', 'key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());

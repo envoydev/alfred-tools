@@ -6,6 +6,7 @@
 // servers the user left on their own (`own`), with this run's answers applied - the 0.4.x record's rules (spec F4).
 // The first plan that writes a family with no list yet imports it, as list-import does: every managed registration of
 // the family joins the list as read, and the 0.4.x record's own entries move into it, the record itself moved aside.
+import { CHOICE } from '../core/constants.ts';
 import { pathFor } from '../entries/platform.ts';
 import * as catalogLib from '../catalog/catalog.ts';
 import * as roots from '../roots/roots.ts';
@@ -64,7 +65,7 @@ export function importUnlisted(inventory: Inventory, family: Family, catalog: Ca
         {
             const key = lists.serverKey(registration);
             const answer = answers[key];
-            return !listed.has(key) && (answer ? answer !== 'own' : registration.choice !== 'own');
+            return !listed.has(key) && (answer ? answer !== CHOICE.own : registration.choice !== CHOICE.own);
         })
         .map((registration) => lists.fromRegistration(registration, registration.rowId === null ? undefined : catalog.byId.get(registration.rowId), clients, keys.stdioChain({ scope: registration.scope, projectRoot: rootFolders.project, globalRoot: rootFolders.global, platform })));
 }
@@ -88,7 +89,7 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
     const map = (inventory.roots && inventory.roots.map) || null;
     const mapped = map && map.projects ? map.projects[roots.mapKey(context.project)] : null;
     const inUse = inventory.roots && inventory.roots.project ? inventory.roots.project.path : null;
-    const mine = new Set([mapped, inUse, context.roots && context.roots.project, ...roots.standard('project', context).map((standardRoot) => standardRoot.root)].filter((root): root is string => Boolean(root)).map(fileIn));
+    const mine = new Set([mapped, inUse, context.roots && context.roots.project, ...roots.standardRoots('project', context).map((standardRoot) => standardRoot.root)].filter((root): root is string => Boolean(root)).map(fileIn));
     const targets: Record<Family, string | null> = { project: null, global: null };
     for (const family of roots.FAMILIES)
     {
@@ -201,7 +202,7 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
             for (const ownEntry of (context.recordEntries && context.recordEntries[family]) || [])
             {
                 const key = roots.recordKey(ownEntry);
-                if (ownEntry.choice === 'own') entries.set(key, { ownEntry: ownEntry, from: null });
+                if (ownEntry.choice === CHOICE.own) entries.set(key, { ownEntry: ownEntry, from: null });
                 else entries.delete(key);
             }
         const planned = new Map([...found.keys()].map((file): [string, { entries: OwnEntry[]; keep: OwnEntry[] }] => [file, { entries: [], keep: keep.get(file) || [] }]));

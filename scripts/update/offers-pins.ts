@@ -1,4 +1,5 @@
 // The pin offers: each pinned MCP server behind a release at least 7 days old.
+import { CHOICE } from '../core/constants.ts';
 import * as inventory from '../inventory/inventory.ts';
 import * as registryLib from '../catalog/registry.ts';
 import { mcpRemotePackage, signInParts } from '../entries/sign-in.ts';
@@ -28,7 +29,7 @@ export async function mcpOffers(context: UpdateCtx, out: UpdateCheck): Promise<v
     for (const registration of context.inventory.registrations)
     {
         if (registration.own || registration.alfredRetired) continue;
-        if (registration.choice === 'own') { out.skipped.push(`${registration.name} (${registration.scope}): on its own - not checked`); continue; }
+        if (registration.choice === CHOICE.own) { out.skipped.push(`${registration.name} (${registration.scope}): on its own - not checked`); continue; }
         if (registration.scope === 'inherited') { out.skipped.push(`${registration.name} (inherited): inherited from ${registration.from ? inventory.fromHere(context.inventory, registration.from) : 'a parent folder'} - update it there`); continue; }
         // a registration not left on its own matched a catalog row and one of its routes (inventory.ts matchEntry)
         const row = registration.rowId ? context.catalog.byId.get(registration.rowId) : undefined;

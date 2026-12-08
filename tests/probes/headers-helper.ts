@@ -79,16 +79,16 @@ async function main()
     const a = args(process.argv.slice(2));
     if (a.scratch) fs.mkdirSync(a.scratch, { recursive: true });
     const base = fs.realpathSync(a.scratch || os.tmpdir());
-    const P = fs.mkdtempSync(path.join(base, 'pt-headers-helper-'));
-    const home = path.join(P, 'home');
-    const account = path.join(P, 'account');
-    const proj = path.join(P, 'proj');
+    const probeDir = fs.mkdtempSync(path.join(base, 'pt-headers-helper-'));
+    const home = path.join(probeDir, 'home');
+    const account = path.join(probeDir, 'account');
+    const proj = path.join(probeDir, 'proj');
     const child = path.join(proj, 'child');
-    const proj2 = path.join(P, 'proj2');
+    const proj2 = path.join(probeDir, 'proj2');
     for (const d of [home, account, child, proj2]) fs.mkdirSync(d, { recursive: true });
-    const env = withKeychainStub(P, { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: account });
+    const env = withKeychainStub(probeDir, { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: account });
     // nothing below may reach the real account
-    if (![env.HOME, env.CLAUDE_CONFIG_DIR].every((d) => d?.startsWith(P + path.sep) === true)) throw new Error('HOME and CLAUDE_CONFIG_DIR must lie under the scratch folder');
+    if (![env.HOME, env.CLAUDE_CONFIG_DIR].every((d) => d?.startsWith(probeDir + path.sep) === true)) throw new Error('HOME and CLAUDE_CONFIG_DIR must lie under the scratch folder');
     for (const d of [proj, proj2])
     {
         const root = path.join(d, '.alfred-tools');
@@ -132,7 +132,7 @@ async function main()
         for (const s of ['project', 'local', 'user'])
         {
             const want = regs.find((r) => r.name === `hh-${s}`)!.entry.headersHelper;
-            const got = stored[s] && stored[s]!.headersHelper;
+            const got = stored[s] && stored[s].headersHelper;
             report(`stored-${s}`, got === want, got === undefined ? 'not stored' : got === want ? 'headersHelper unchanged' : 'headersHelper changed');
         }
         const runsFile = (d: string) => path.join(d, '.alfred-tools', 'helper-runs.log');
@@ -154,7 +154,7 @@ async function main()
             report(`header-${s}`, g.auth === 'expected', `initialize auth: ${g.auth}`);
             const want = s === 'user' ? real(account) : real(proj);
             const ran = g.runs.map((x) => real(x.cwd));
-            report(`cwd-${s}`, ran.length > 0 && ran.every((d) => d === want), ran.length ? `ran in ${path.relative(P, ran[0]!) || '.'}` : 'helper did not run');
+            report(`cwd-${s}`, ran.length > 0 && ran.every((d) => d === want), ran.length ? `ran in ${path.relative(probeDir, ran[0]!) || '.'}` : 'helper did not run');
         }
         const missing = await get(proj, 'hh-missing', proj);
         report('missing-helper', missing.auth === 'none', `initialize auth: ${missing.auth}; ${missing.status || 'no status line'}`);
@@ -178,8 +178,8 @@ async function main()
     finally
     {
         server.close();
-        if (!a.keep) fs.rmSync(P, { recursive: true, force: true });
-        else console.log(`kept: ${P}`);
+        if (!a.keep) fs.rmSync(probeDir, { recursive: true, force: true });
+        else console.log(`kept: ${probeDir}`);
     }
     return results.every(Boolean) ? 0 : 1;
 }

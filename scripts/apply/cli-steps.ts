@@ -64,7 +64,7 @@ export function removeAndVerify(call: Call, context: Pick<ApplyCtx, 'project' | 
 const isWriteStep = (step: PlanStep): step is WriteStep => step.op === 'mcp-add' || step.op === 'mcp-replace' || step.op === 'mcp-move';
 
 // A replace or a move read from a kept plan gets its real values back from the registration it was read from: the old
-// name and scope for a move, its own for a replace. -> { step } | { error }
+// name and scope for a move, its own for a replace.
 export function restoreStep(step: PlanStep, context: ApplyCtx): { step: PlanStep; error?: undefined } | { error: string; step?: undefined }
 {
     if (!isWriteStep(step) || !(kept.holdsKept(step.entry) || kept.holdsKept('old' in step ? step.old : undefined))) return { step };

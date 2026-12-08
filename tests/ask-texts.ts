@@ -5,7 +5,8 @@ import { allQuestions } from '../scripts/plan/asks-all.ts';
 import { ownStep } from '../scripts/plan/walk.ts';
 import * as existing from '../scripts/inventory/existing.ts';
 import { plan } from '../scripts/plan/plan.ts';
-import { MAC, inv as planInventory } from './plan-helpers.ts';
+import { MAC, inventoryFor as planInventory } from './plan-helpers.ts';
+import { present } from './helpers.ts';
 import type { CatalogRow } from '../scripts/catalog/types.ts';
 import type { Inventory, InvRegistration, PluginServer } from '../scripts/inventory/types.ts';
 import type { Question } from '../scripts/plan/types.ts';
@@ -40,8 +41,9 @@ function walkQuestions(): { where: string; question: Question }[]
         {
             const p = plan(inv(base), { picks: { [r.id]: {} } }, { home, env: {}, exists: () => false, machine: { docker: true } });
             const s = p.steps.find((x) => x.op === 'mcp-add');
-            return s && { name: s.name, scope: s.scope, entry: s.entry, rowId: r.id, route: s.route, own: false, alfredRetired: false };
-        }).filter(Boolean) as InvRegistration[];
+            const registration: InvRegistration | undefined = s && { name: s.name, scope: s.scope, entry: s.entry, rowId: r.id, route: s.route, own: false, alfredRetired: false };
+            return registration;
+        }).filter((registration): registration is InvRegistration => registration !== undefined);
         const pluginServers = [{ plugin: 'other-plugin@market', server: 'context7', rowId: 'context7', entry: { type: 'http', url: 'https://mcp.context7.com/mcp' } }] as PluginServer[];
         const i = inv(base, { alfredCodeEnabled: alfred, registrations: regs, pluginServers });
         const q = allQuestions(i, { rows: catalog.tools.map((r) => r.id), targets: regs.map((r) => `mcp:${r.name}~${r.scope}`) }, catalog, { env: {}, home });
@@ -50,12 +52,12 @@ function walkQuestions(): { where: string; question: Question }[]
         const bridged = rows.filter((r) => Object.values(r.routes).some((x) => x.runtime === 'bridge'));
         const qb = allQuestions(i, { rows: bridged.map((r) => r.id), routes: Object.fromEntries(bridged.map((r) => [r.id, Object.keys(r.routes).find((k) => r.routes[k]!.runtime === 'bridge')])) as Record<string, string> }, catalog, { env: {}, home });
         const list = [
-            ...(Object.values(q.static) as Question[]).filter((x) => x.options), ...callsOf(q.pick), ...callsOf(q.change), ...callsOf(q.remove), ...q.roots!.questions,
+            ...(Object.values(q.static) as Question[]).filter((x) => x.options), ...callsOf(q.pick), ...callsOf(q.change), ...callsOf(q.remove), ...present(q.roots, 'the roots questions').questions,
             ...Object.values(q.tools).flatMap((t) => [...(t.first || []), ...(t.questions || []), ...(t.route ? [t.route] : [])]),
             ...Object.values(q.targets).flatMap((t) => [...(t.first || []), ...(t.questions || []), ...(t.route ? [t.route] : [])]),
-            ...Object.values(q.keyNames!).flatMap(qOf), ...Object.values(q.settings!).flatMap(qOf),
-            ...Object.values(qb.tools).flatMap((t) => [...(t.first || []), ...(t.questions || [])]), ...Object.values(qb.keyNames!).flatMap(qOf),
-            ...Object.values(qb.urlNames!).flatMap((m) => Object.values(m).flatMap(qOf)),
+            ...Object.values(present(q.keyNames, 'the key-name questions')).flatMap(qOf), ...Object.values(present(q.settings, 'the settings questions')).flatMap(qOf),
+            ...Object.values(qb.tools).flatMap((t) => [...(t.first || []), ...(t.questions || [])]), ...Object.values(present(qb.keyNames, 'the bridge key-name questions')).flatMap(qOf),
+            ...Object.values(present(qb.urlNames, 'the URL-name questions')).flatMap((m) => Object.values(m).flatMap(qOf)),
             ...items.flatMap((it) => qOf(existing.ownQuestion(it))),
             // the walk's own question for each registration target (spec F4)
             ...regs.map((r) => ownStep({ key: `mcp:${r.name}~${r.scope}`, name: r.name, scope: r.scope }, `${base.project}${base.os === 'win32' ? '\\' : '/'}.alfred-tools`).question),

@@ -11,11 +11,12 @@ import { keyOf } from '../../inventory/inventory.ts';
 import { deepEqual } from '../../core/json-file.ts';
 import { useRoots } from '../root-files.ts';
 import { serenaConfigInitStep } from '../serena-init.ts';
+import { leaveUnchanged } from './stop.ts';
 import type { ServerEntry } from '../../core/types.ts';
-import type { PickBase, PickCursor, PickEntry, PickKeyUse, Plan, PlanCtx, RootUses } from '../types.ts';
+import type { PickBase, PickCursor, PickEntry, PickKeyUse, Plan, PlanCtx, RootUses, Stop } from '../types.ts';
 
-// -> undefined, or the length of the unchanged list when nothing but the line is planned (planMcp's return)
-export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, keyUse: PickKeyUse, entry: ServerEntry, keyName: string | undefined, context: PlanCtx, out: Plan): number | undefined
+// Undefined, or the stop when nothing but the unchanged line is planned (planMcp's return).
+export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, keyUse: PickKeyUse, entry: ServerEntry, keyName: string | undefined, context: PlanCtx, out: Plan): Stop | undefined
 {
     const { row, route, current, listedClients, routeId, scope, name } = base;
     const { fresh, rootStr, ensure, dataAbs } = built;
@@ -55,7 +56,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
         // the apps alone changed (D3): the list entry and Cursor's file, no claude call; a two-form entry's bridge is
         // written into the root for Cursor's copy
         const sameApps = [...clients].sort().join() === [...listedClients].sort().join();
-        if (sameApps || !context.clientsOnly) return out.unchanged.push(`${row.id}: '${name}' at ${scope} scope already as answered`);
+        if (sameApps || !context.clientsOnly) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
         context.clientsOnly.push({ key: keyOf('mcp', name, scope), clients, form });
         if (form === 'two') useRoots(context, scope, { helper: true, bridge: true });
         return undefined;

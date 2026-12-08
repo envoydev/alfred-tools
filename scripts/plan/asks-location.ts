@@ -43,7 +43,7 @@ function placeText(root: Root, context: AskCtx): string
 // after it). `context.roots` holds the roots answered so far (roots.resolveRoots); none - the recommended ones. -> { question (or
 // null when one place is left), answers: { <label as shown>: <location entry> }, only: the one location left when no
 // question is asked }.
-export function locationQuestion(row: CatalogRow, inventory: Inventory, { scope, name = null, current = null, copyOf: _copyOf = [], context: context }: ToolOpts & { scope: string; context: AskCtx }): { question: Question | null; answers: Record<string, LocationAnswer>; only: LocationAnswer | null }
+export function locationQuestion(row: CatalogRow, inventory: Inventory, { scope, name = null, current = null, context: context }: ToolOpts & { scope: string; context: AskCtx }): { question: Question | null; answers: Record<string, LocationAnswer>; only: LocationAnswer | null }
 {
     if (!context.roots) context = { ...context, roots: roots.resolveRoots(inventory, null, context).roots };
     const locations = locationsOf(row);

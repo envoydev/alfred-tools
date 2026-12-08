@@ -2,8 +2,9 @@
 //
 //   node inventory.ts --project <dir> --json <out> [--data <plugin data dir>]   (--data: the roots map, spec D2)
 import { checkedTarget, writeJsonNoFollow } from '../core/temp-write.ts';
-import { CLI_MISSING_EXIT_CODE, JSON_FILE_REFUSAL, LIST_UNREAD_NOTES, REFUSED_EXIT_CODE } from './constants.ts';
+import { CLI_MISSING_EXIT_CODE, JSON_FILE_REFUSAL, REFUSED_EXIT_CODE } from './constants.ts';
 import { buildInventory, keptOf } from './inventory.ts';
+import { unreadableNote } from './table.ts';
 
 export function runInventoryCommand(argv: string[]): number
 {
@@ -22,7 +23,7 @@ export function runInventoryCommand(argv: string[]): number
     if (outFile) writeJsonNoFollow(outFile, keptOf(inventory));
     else console.log(JSON.stringify(keptOf(inventory), null, 2));
     for (const unreadable of inventory.unreadable)
-        console.error(`alfred-tools: ${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ''} - ${unreadable.scope === 'inherited' ? "Claude Code skips that parent folder's servers too; nothing here writes to it." : LIST_UNREAD_NOTES.get(unreadable.scope) ?? `the ${unreadable.scope} scope is treated as unreadable and nothing will be written there.`}`);
+        console.error(`alfred-tools: ${unreadableNote(unreadable, ' - ', "Claude Code skips that parent folder's servers too; nothing here writes to it.", (scope) => `the ${scope} scope is treated as unreadable and nothing will be written there.`)}`);
     const own = inventory.registrations.filter((registration) => registration.own).length;
     console.log(`inventory: ${inventory.registrations.length} registrations (${inventory.registrations.length - own} match a catalog row, ${own} are your own), ${inventory.plugins.length} plugins${outFile ? ` -> ${outFile}` : ''}`);
     return 0;

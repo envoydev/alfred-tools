@@ -10,7 +10,7 @@ import * as roots from '../scripts/roots/roots.ts';
 import * as asks from '../scripts/plan/asks-all.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import { OTHER_RE } from './ask-texts.ts';
-import { MAC, inv as inventoryOf, reg } from './plan-helpers.ts';
+import { MAC, inventoryFor as inventoryOf, registrationOf } from './plan-helpers.ts';
 import * as lists from '../scripts/mcps-list/mcps-list.ts';
 import type { Inventory } from '../scripts/inventory/types.ts';
 import type { Machine } from '../scripts/entries/types.ts';
@@ -23,62 +23,64 @@ const POSIX_FIXTURE = process.platform === 'win32' && 'NOT RUN: POSIX fixture pa
 const NO_GIT = spawnSync('git', ['--version']).status !== 0 && 'NOT RUN: git is not on PATH';
 
 const catalog = catalogLib.load();
-// alfred-code 3.9.2's pattern, cited where it lives
-const inv = (extra: Partial<Inventory> = {}) => inventoryOf(MAC, { ...extra });
+const shopInventory = (extra: Partial<Inventory> = {}) => inventoryOf(MAC, { ...extra });
 const ctxOf = (present: string[] = [], extra: Partial<Machine> = {}): Machine => ({ project: '/work/shop', home: '/Users/me', platform: 'darwin', catalog, exists: (p: string) => present.includes(p), ...extra });
-const ids = (list: { id: string }[]) => list.map((o) => o.id);
+// a github registration whose key helper sits in /work/shop/kit
+const HELPER_GH = registrationOf('gh', 'local', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: 'node "/work/shop/kit/mcp-headers.js" GITHUB_PERSONAL_ACCESS_TOKEN Bearer' }, 'github', 'remote');
+const idsOf = (list: { id: string }[]) => list.map((o) => o.id);
 const ALFRED_SET_UP = '/work/shop/.alfred/.gitignore';
 
 test('project root options: .alfred first where alfred-code is set up, else .alfred-tools; \'A folder you name\' last', () => {
-    const set = roots.options(inv({ alfredCodeEnabled: true }), 'project', ctxOf([ALFRED_SET_UP]));
-    assert.deepStrictEqual(ids(set), ['alfred', 'alfred-tools', 'named']);
+    const set = roots.rootOptions(shopInventory({ alfredCodeEnabled: true }), 'project', ctxOf([ALFRED_SET_UP]));
+    assert.deepStrictEqual(idsOf(set), ['alfred', 'alfred-tools', 'named']);
     assert.deepStrictEqual(set.map((o) => o.root), ['/work/shop/.alfred', '/work/shop/.alfred-tools', null]);
     assert.strictEqual(set[2]!.label, 'A folder you name');
-    assert.deepStrictEqual(ids(roots.options(inv({ alfredCodeEnabled: false }), 'project', ctxOf([ALFRED_SET_UP]))), ['alfred-tools', 'named'], 'alfred-code not enabled');
-    assert.deepStrictEqual(ids(roots.options(inv({ alfredCodeEnabled: true }), 'project', ctxOf([]))), ['alfred-tools', 'named'], 'no .alfred/.gitignore');
+    assert.deepStrictEqual(idsOf(roots.rootOptions(shopInventory({ alfredCodeEnabled: false }), 'project', ctxOf([ALFRED_SET_UP]))), ['alfred-tools', 'named'], 'alfred-code not enabled');
+    assert.deepStrictEqual(idsOf(roots.rootOptions(shopInventory({ alfredCodeEnabled: true }), 'project', ctxOf([]))), ['alfred-tools', 'named'], 'no .alfred/.gitignore');
 });
 
 test('global root options: ~/.alfred-tools first; ~/.alfred only when it exists', () => {
-    assert.deepStrictEqual(ids(roots.options(inv(), 'global', ctxOf([]))), ['alfred-tools', 'named']);
-    const both = roots.options(inv(), 'global', ctxOf(['/Users/me/.alfred']));
-    assert.deepStrictEqual(ids(both), ['alfred-tools', 'home-alfred', 'named']);
+    assert.deepStrictEqual(idsOf(roots.rootOptions(shopInventory(), 'global', ctxOf([]))), ['alfred-tools', 'named']);
+    const both = roots.rootOptions(shopInventory(), 'global', ctxOf(['/Users/me/.alfred']));
+    assert.deepStrictEqual(idsOf(both), ['alfred-tools', 'home-alfred', 'named']);
     assert.deepStrictEqual(both.map((o) => o.root), ['/Users/me/.alfred-tools', '/Users/me/.alfred', null]);
     assert.deepStrictEqual(both.map((o) => o.label).slice(0, 2), ['~/.alfred-tools', '~/.alfred']);
 });
 
 test('a root in use is listed first and recommended: the map, else a managed registration\'s helper or data folder, else the root holding .mcps-secrets', { skip: POSIX_FIXTURE }, () => {
     const named = '/work/shop/tools/keys';
-    const helper = reg('gh', 'local', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: 'node "/work/shop/kit/mcp-headers.js" GITHUB_PERSONAL_ACCESS_TOKEN Bearer' }, 'github', 'remote');
-    const data = reg('pw', 'local', { command: 'npx', args: ['-y', '@playwright/mcp@0.0.83', '--browser', 'chrome', '--user-data-dir', '/work/shop/.alfred-tools/playwright-chrome'] }, 'playwright-chrome', 'local');
+    const helper = HELPER_GH;
+    const data = registrationOf('pw', 'local', { command: 'npx', args: ['-y', '@playwright/mcp@0.0.83', '--browser', 'chrome', '--user-data-dir', '/work/shop/.alfred-tools/playwright-chrome'] }, 'playwright-chrome', 'local');
     const secrets = '/work/shop/.alfred-tools/.mcps-secrets';
     const map = { version: 1, global: '/k', projects: { '/work/shop': named } };
     const on = [ALFRED_SET_UP, named, '/k', secrets];
     const base = { alfredCodeEnabled: true };
 
-    assert.deepStrictEqual(roots.inUse(inv({ ...base, roots: { map }, registrations: [helper, data] }), 'project', ctxOf(on)), { path: named, from: 'map' });
-    assert.deepStrictEqual(roots.inUse(inv({ ...base, roots: { map }, registrations: [helper] }), 'global', ctxOf(on)), { path: '/k', from: 'map' });
-    assert.deepStrictEqual(roots.inUse(inv({ ...base, registrations: [data, helper] }), 'project', ctxOf(on)), { path: '/work/shop/kit', from: 'registration' }, 'a helper before a data folder');
-    assert.deepStrictEqual(roots.inUse(inv({ ...base, registrations: [data] }), 'project', ctxOf(on)), { path: '/work/shop/.alfred-tools', from: 'registration' });
-    assert.deepStrictEqual(roots.inUse(inv(base), 'project', ctxOf(on)), { path: '/work/shop/.alfred-tools', from: 'secrets' });
-    assert.strictEqual(roots.inUse(inv(base), 'project', ctxOf([ALFRED_SET_UP])), null);
-    assert.strictEqual(roots.inUse(inv({ ...base, roots: { map } }), 'project', ctxOf([])), null, 'a mapped folder that is gone is not in use');
+    assert.deepStrictEqual(roots.inUse(shopInventory({ ...base, roots: { map }, registrations: [helper, data] }), 'project', ctxOf(on)), { path: named, from: 'map' });
+    assert.deepStrictEqual(roots.inUse(shopInventory({ ...base, roots: { map }, registrations: [helper] }), 'global', ctxOf(on)), { path: '/k', from: 'map' });
+    assert.deepStrictEqual(roots.inUse(shopInventory({ ...base, registrations: [data, helper] }), 'project', ctxOf(on)), { path: '/work/shop/kit', from: 'registration' }, 'a helper before a data folder');
+    assert.deepStrictEqual(roots.inUse(shopInventory({ ...base, registrations: [data] }), 'project', ctxOf(on)), { path: '/work/shop/.alfred-tools', from: 'registration' });
+    assert.deepStrictEqual(roots.inUse(shopInventory(base), 'project', ctxOf(on)), { path: '/work/shop/.alfred-tools', from: 'secrets' });
+    assert.strictEqual(roots.inUse(shopInventory(base), 'project', ctxOf([ALFRED_SET_UP])), null);
+    assert.strictEqual(roots.inUse(shopInventory({ ...base, roots: { map } }), 'project', ctxOf([])), null, 'a mapped folder that is gone is not in use');
     const own = { ...helper, rowId: null, own: true };
-    assert.strictEqual(roots.inUse(inv({ ...base, registrations: [own] }), 'project', ctxOf([ALFRED_SET_UP])), null, 'the user\'s own server is not read');
+    assert.strictEqual(roots.inUse(shopInventory({ ...base, registrations: [own] }), 'project', ctxOf([ALFRED_SET_UP])), null, 'the user\'s own server is not read');
     const user = { ...helper, scope: 'user' };
-    assert.strictEqual(roots.inUse(inv({ ...base, registrations: [user] }), 'project', ctxOf([ALFRED_SET_UP])), null, 'a user registration is the global family\'s');
-    assert.deepStrictEqual(roots.inUse(inv({ ...base, registrations: [user] }), 'global', ctxOf([])), { path: '/work/shop/kit', from: 'registration' });
+    assert.strictEqual(roots.inUse(shopInventory({ ...base, registrations: [user] }), 'project', ctxOf([ALFRED_SET_UP])), null, 'a user registration is the global family\'s');
+    assert.deepStrictEqual(roots.inUse(shopInventory({ ...base, registrations: [user] }), 'global', ctxOf([])), { path: '/work/shop/kit', from: 'registration' });
 
     // listed first and recommended in its place
-    const mapped = roots.options(inv({ ...base, roots: { map } }), 'project', ctxOf(on));
-    assert.deepStrictEqual(ids(mapped), ['in-use', 'alfred', 'alfred-tools', 'named']);
+    const mapped = roots.rootOptions(shopInventory({ ...base, roots: { map } }), 'project', ctxOf(on));
+    assert.deepStrictEqual(idsOf(mapped), ['in-use', 'alfred', 'alfred-tools', 'named']);
     assert.strictEqual(mapped[0]!.root, named);
-    const standard = roots.options(inv({ ...base, registrations: [data] }), 'project', ctxOf(on));
-    assert.deepStrictEqual(ids(standard), ['alfred-tools', 'alfred', 'named'], 'a standard folder in use moves first');
+    const standard = roots.rootOptions(shopInventory({ ...base, registrations: [data] }), 'project', ctxOf(on));
+    assert.deepStrictEqual(idsOf(standard), ['alfred-tools', 'alfred', 'named'], 'a standard folder in use moves first');
 });
 
 test('a named project root must lie inside the project', () => {
     const ctx = ctxOf();
-    for (const [text, rule] of [['../x', /\.\./], ['/abs', /inside the project/], ['.git', /\.git/], ['.claude', /\.claude/], ['.claude/keys', /\.claude/], ['tools/../../x', /\.\./], ['', /folder/], ['.', /inside the project/]] as [string, RegExp][])
+    const cases: [string, RegExp][] = [['../x', /\.\./], ['/abs', /inside the project/], ['.git', /\.git/], ['.claude', /\.claude/], ['.claude/keys', /\.claude/], ['tools/../../x', /\.\./], ['', /folder/], ['.', /inside the project/]];
+    for (const [text, rule] of cases)
     {
         const r = roots.resolveNamed('project', text, ctx);
         assert.ok(r.error && !r.root, `${text}: ${JSON.stringify(r)}`);
@@ -102,11 +104,11 @@ test('a named global root takes ~ and any absolute folder', () => {
 
 test('each option\'s description gives the exact folder on this machine; the global \'A folder you name\' adds that a project-scope helper does not read keys there', () => {
     const win = { project: 'C:\\ws', home: 'C:\\Users\\mac', platform: 'win32', catalog, exists: (p: string) => ['C:\\ws\\.alfred\\.gitignore', 'C:\\Users\\mac\\.alfred'].includes(p) };
-    const project = roots.options(inv({ project: 'C:\\ws', os: 'win32', alfredCodeEnabled: true }), 'project', win);
+    const project = roots.rootOptions(shopInventory({ project: 'C:\\ws', os: 'win32', alfredCodeEnabled: true }), 'project', win);
     assert.match(project[0]!.description!, /^C:\\ws\\\.alfred - kept out of git by alfred-code/);
     assert.match(project[1]!.description!, /^C:\\ws\\\.alfred-tools - /);
     assert.match(project[2]!.description!, /asked next/);
-    const global = roots.options(inv({ project: 'C:\\ws', os: 'win32' }), 'global', win);
+    const global = roots.rootOptions(shopInventory({ project: 'C:\\ws', os: 'win32' }), 'global', win);
     assert.match(global[0]!.description!, /^C:\\Users\\mac\\\.alfred-tools - one folder for every project on this machine/);
     assert.match(global[1]!.description!, /^C:\\Users\\mac\\\.alfred - /);
     assert.match(global[2]!.description!, /asked next/);
@@ -164,10 +166,10 @@ test('a 0.4.x record file: missing is null, malformed or another version reads e
         fs.writeFileSync(file, JSON.stringify(good));
         assert.deepStrictEqual(lists.readOldRecord(file), good);
         // where the commands look: the mapped root, the two standard folders, every root a managed registration points into
-        const helper = reg('gh', 'local', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: 'node "/work/shop/kit/mcp-headers.js" GITHUB_PERSONAL_ACCESS_TOKEN Bearer' }, 'github', 'remote');
-        const files = lists.oldRecordFiles(inv({ roots: { map: { version: 1, global: null, projects: { '/work/shop': '/work/shop/tools/keys' } } }, registrations: [helper] }), 'project', ctxOf(['/work/shop/tools/keys']));
+        const helper = HELPER_GH;
+        const files = lists.oldRecordFiles(shopInventory({ roots: { map: { version: 1, global: null, projects: { '/work/shop': '/work/shop/tools/keys' } } }, registrations: [helper] }), 'project', ctxOf(['/work/shop/tools/keys']));
         assert.deepStrictEqual(files, ['/work/shop/tools/keys', '/work/shop/.alfred-tools', '/work/shop/.alfred', '/work/shop/kit'].map((d) => `${d}/preferred-tools.json`));
-        assert.deepStrictEqual(lists.oldRecordFiles(inv(), 'global', ctxOf()), ['/Users/me/.alfred-tools/preferred-tools.json', '/Users/me/.alfred/preferred-tools.json']);
+        assert.deepStrictEqual(lists.oldRecordFiles(shopInventory(), 'global', ctxOf()), ['/Users/me/.alfred-tools/preferred-tools.json', '/Users/me/.alfred/preferred-tools.json']);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -187,8 +189,9 @@ test('a 0.4.x record saved with a BOM reads its servers, as the list does', () =
 test('no option text mentions Other', () => {
     const on = [ALFRED_SET_UP, '/Users/me/.alfred', '/work/shop/tools/keys'];
     const map = { version: 1, global: null, projects: { '/work/shop': '/work/shop/tools/keys' } };
-    const all = (['project', 'global'] as Family[]).flatMap((f) => [...roots.options(inv({ alfredCodeEnabled: true }), f, ctxOf(on)), ...roots.options(inv({ alfredCodeEnabled: true, roots: { map } }), f, ctxOf(on))]);
-    const q = asks.allQuestions(inv({ alfredCodeEnabled: true }), { rows: ['playwright-chrome', 'github'], scopes: { github: 'user' } }, catalog, { home: '/Users/me' });
+    const families: Family[] = ['project', 'global'];
+    const all = families.flatMap((f) => [...roots.rootOptions(shopInventory({ alfredCodeEnabled: true }), f, ctxOf(on)), ...roots.rootOptions(shopInventory({ alfredCodeEnabled: true, roots: { map } }), f, ctxOf(on))]);
+    const q = asks.allQuestions(shopInventory({ alfredCodeEnabled: true }), { rows: ['playwright-chrome', 'github'], scopes: { github: 'user' } }, catalog, { home: '/Users/me' });
     assert.deepStrictEqual(q.roots!.questions.map((x) => x.id), ['root-project', 'root-global']);
     for (const text of [...all.flatMap((o) => [o.label, o.description]), ...q.roots!.questions.flatMap((x) => [x.question, x.header, ...x.options.flatMap((o) => [o.label, o.description])])])
     {
@@ -198,7 +201,7 @@ test('no option text mentions Other', () => {
 });
 
 test('a root is asked for a family only a pick records into', () => {
-    const qs = (picks: Picks | null) => asks.allQuestions(inv(), picks, catalog, { home: '/Users/me' }).roots;
+    const qs = (picks: Picks | null) => asks.allQuestions(shopInventory(), picks, catalog, { home: '/Users/me' }).roots;
     // an answer about a server already set up asks no root: a server left on its own goes to the root in use (Ruling 3)
     assert.deepStrictEqual(qs({ existing: { 'mcp:atlassian~user': 'own', 'connector:Atlassian': 'own', 'plugin-mcp:x@m/srv': 'add' } })!.questions, []);
     assert.deepStrictEqual(qs({ rows: ['playwright-chrome'] })!.questions.map((x) => x.id), ['root-project'], 'a local route: local scope, the project family');
@@ -223,6 +226,7 @@ test('recordFamily: user scope and a connector are global; project, local and a 
     assert.strictEqual(roots.recordFamily({ name: 'gh', scope: 'local', choice: 'own' }), 'project');
     assert.strictEqual(roots.recordFamily({ plugin: 'docs@m', server: 'c7', choice: 'own' }), 'project');
     const own = { name: 'a', scope: 'local', choice: 'own' };
+    // a malformed record the reader skips holds a null, which RecordEntry does not allow
     assert.deepStrictEqual(roots.ownOnly([own, { ...own, name: 'b', choice: 'manage' }, { connector: 'X', choice: 'add' }, null] as unknown as RecordEntry[]), [own]);
 });
 
@@ -250,9 +254,9 @@ test('shippedState reads the bridge like the helper: absent, lower, same, edited
 });
 
 test('registrationRoots finds a root holding only mcps.json', { skip: POSIX_FIXTURE }, () => {
-    const serena = reg('serena', 'project', { type: 'stdio', command: 'uvx', args: ['serena'], env: { SERENA_HOME: '/data/x/serena' } }, 'serena', 'local');
-    assert.deepStrictEqual(roots.registrationRoots(inv({ registrations: [serena] }), 'project', ctxOf(['/data/x/mcps.json'])), ['/data/x']);
-    assert.deepStrictEqual(roots.registrationRoots(inv({ registrations: [serena] }), 'project', ctxOf([])), [], 'no root file there: not a root');
+    const serena = registrationOf('serena', 'project', { type: 'stdio', command: 'uvx', args: ['serena'], env: { SERENA_HOME: '/data/x/serena' } }, 'serena', 'local');
+    assert.deepStrictEqual(roots.registrationRoots(shopInventory({ registrations: [serena] }), 'project', ctxOf(['/data/x/mcps.json'])), ['/data/x']);
+    assert.deepStrictEqual(roots.registrationRoots(shopInventory({ registrations: [serena] }), 'project', ctxOf([])), [], 'no root file there: not a root');
     assert.strictEqual(roots.FILES.list, 'mcps.json');
 });
 

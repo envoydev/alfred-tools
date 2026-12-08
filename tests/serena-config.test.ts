@@ -6,49 +6,49 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import * as sc from '../scripts/apply/serena-config.ts';
+import * as serenaConfig from '../scripts/apply/serena-config.ts';
 import { projectsOf } from '../scripts/apply/serena-projects.ts';
 import { inTreeLines, moveFolder, serenaFolderMove } from '../scripts/apply/serena-folder-move.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { gitInit } from './fix-helpers.ts';
 import type { McpAddStep } from '../scripts/plan/types.ts';
-import { MAC, inv, opts } from './plan-helpers.ts';
+import { MAC, inventoryFor, planOptions } from './plan-helpers.ts';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-serena-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-let n = 0;
-const fileWith = (text: string) => { const d = path.join(tmp, `h${++n}`); fs.mkdirSync(d); const f = path.join(d, 'serena_config.yml'); fs.writeFileSync(f, text); return f; };
+let homeCount = 0;
+const fileWith = (text: string) => { const d = path.join(tmp, `h${++homeCount}`); fs.mkdirSync(d); const f = path.join(d, 'serena_config.yml'); fs.writeFileSync(f, text); return f; };
 const SECRET = 'auth_secret: s3cr3t-fixture';
 
 test('the base-modes edit changes only base_modes and the secret line is byte-identical', () => {
     const text = `web_dashboard: false\nbase_modes:\n- interactive\n- editing\n${SECRET}\n`;
     const f = fileWith(text);
-    assert.strictEqual(sc.baseModesState(f), 'set');
-    const r = sc.emptyBaseModes(f);
+    assert.strictEqual(serenaConfig.baseModesState(f), 'set');
+    const r = serenaConfig.emptyBaseModes(f);
     assert.strictEqual(r.changed, true);
     const after = fs.readFileSync(f, 'utf8');
     assert.strictEqual(after, `web_dashboard: false\nbase_modes: []\n${SECRET}\n`);
     assert.strictEqual((after.match(/base_modes: \[\]/g) || []).length, 1);
-    assert.strictEqual(sc.baseModesState(f), 'empty');
-    assert.deepStrictEqual(sc.emptyBaseModes(f).changed, false, 'a second run changes nothing');
+    assert.strictEqual(serenaConfig.baseModesState(f), 'empty');
+    assert.deepStrictEqual(serenaConfig.emptyBaseModes(f).changed, false, 'a second run changes nothing');
     assert.ok(!r.detail.includes('s3cr3t'), 'the detail never quotes the file');
     // the inline form, indented items, CRLF and a mode of 600 kept
     const g = fileWith(`a: 1\r\nbase_modes: [interactive, editing]\r\n${SECRET}\r\n`);
     if (process.platform !== 'win32') fs.chmodSync(g, 0o600);
-    sc.emptyBaseModes(g);
+    serenaConfig.emptyBaseModes(g);
     assert.strictEqual(fs.readFileSync(g, 'utf8'), `a: 1\r\nbase_modes: []\r\n${SECRET}\r\n`);
     if (process.platform !== 'win32') assert.strictEqual(fs.statSync(g).mode & 0o777, 0o600);
     const h = fileWith(`base_modes:\n  - interactive\n  - editing\n\n${SECRET}\n`);
-    sc.emptyBaseModes(h);
+    serenaConfig.emptyBaseModes(h);
     assert.strictEqual(fs.readFileSync(h, 'utf8'), `base_modes: []\n\n${SECRET}\n`);
     // no key: appended once; no file: nothing written
     const k = fileWith(`${SECRET}\n`);
-    assert.strictEqual(sc.baseModesState(k), 'absent');
-    sc.emptyBaseModes(k);
+    assert.strictEqual(serenaConfig.baseModesState(k), 'absent');
+    serenaConfig.emptyBaseModes(k);
     assert.strictEqual(fs.readFileSync(k, 'utf8'), `${SECRET}\nbase_modes: []\n`);
     const none = path.join(tmp, 'none', 'serena_config.yml');
-    assert.strictEqual(sc.baseModesState(none), 'absent');
-    assert.deepStrictEqual(sc.emptyBaseModes(none).changed, false);
+    assert.strictEqual(serenaConfig.baseModesState(none), 'absent');
+    assert.deepStrictEqual(serenaConfig.emptyBaseModes(none).changed, false);
     assert.ok(!fs.existsSync(none));
 });
 
@@ -60,98 +60,100 @@ test('the base-modes edit prints nothing', () => {
     console.error = (...a) => out.push(a.join(' '));
     process.stdout.write = (s) => { out.push(String(s)); return true; };
     process.stderr.write = (s) => { out.push(String(s)); return true; };
-    try { sc.baseModesState(f); sc.emptyBaseModes(f); }
+    try { serenaConfig.baseModesState(f); serenaConfig.emptyBaseModes(f); }
     finally { console.log = keep.log; console.error = keep.err; process.stdout.write = keep.write; process.stderr.write = keep.ew; }
     assert.strictEqual(out.join(''), '');
 });
 
 test('an alfred-code 2.x home is not edited', () => {
     const home = path.join(tmp, 'proj', '.alfred', 'serena', 'home');
-    assert.deepStrictEqual(sc.editableHome(home, { platform: 'darwin' }).ok, false);
-    assert.match(sc.editableHome(home, { platform: 'darwin' }).reason!, /alfred-code's - base_modes is left/);
-    assert.deepStrictEqual(sc.editableHome('C:\\work\\shop\\.alfred\\serena\\home', { platform: 'win32', home: 'C:\\Users\\me' }).ok, false);
-    assert.deepStrictEqual(sc.editableHome(path.join(tmp, 'proj', '.alfred-tools', 'serena'), { platform: 'darwin' }), { ok: true, shared: false });
+    assert.deepStrictEqual(serenaConfig.editableHome(home, { platform: 'darwin' }).ok, false);
+    assert.match(serenaConfig.editableHome(home, { platform: 'darwin' }).reason ?? '', /alfred-code's - base_modes is left/);
+    assert.deepStrictEqual(serenaConfig.editableHome('C:\\work\\shop\\.alfred\\serena\\home', { platform: 'win32', home: 'C:\\Users\\me' }).ok, false);
+    assert.deepStrictEqual(serenaConfig.editableHome(path.join(tmp, 'proj', '.alfred-tools', 'serena'), { platform: 'darwin' }), { ok: true, shared: false });
 });
 
 test('a Windows <profile>\\.serena home is edited and the plan carries the shared-file line', () => {
-    assert.deepStrictEqual(sc.editableHome('C:\\Users\\me\\.serena', { platform: 'win32', home: 'C:\\Users\\me' }), { ok: true, shared: true });
-    assert.deepStrictEqual(sc.editableHome('C:\\serena-home', { platform: 'win32', home: 'C:\\Users\\Jo Smith' }), { ok: true, shared: true });
+    assert.deepStrictEqual(serenaConfig.editableHome('C:\\Users\\me\\.serena', { platform: 'win32', home: 'C:\\Users\\me' }), { ok: true, shared: true });
+    assert.deepStrictEqual(serenaConfig.editableHome('C:\\serena-home', { platform: 'win32', home: 'C:\\Users\\Jo Smith' }), { ok: true, shared: true });
     const entry = { command: 'uvx', args: [], env: { SERENA_HOME: 'C:\\Users\\me\\.serena' } };
-    assert.strictEqual(sc.planNote(entry, { platform: 'win32', home: 'C:\\Users\\me' }), 'serena\'s settings at C:\\Users\\me\\.serena\\serena_config.yml are shared with any other Serena on this machine; base_modes: [] and project_serena_folder_location (each project\'s .serena folder under C:\\Users\\me\\.serena/projects) apply to all of them');
+    assert.strictEqual(serenaConfig.planNote(entry, { platform: 'win32', home: 'C:\\Users\\me' }), 'serena\'s settings at C:\\Users\\me\\.serena\\serena_config.yml are shared with any other Serena on this machine; base_modes: [] and project_serena_folder_location (each project\'s .serena folder under C:\\Users\\me\\.serena/projects) apply to all of them');
 });
 
 test('install\'s plan carries the base_modes line for each serena home kind', () => {
-    const p = plan(inv(MAC, { pluginServers: [] }), { picks: { serena: { scope: 'project' } } }, opts('/h'));
+    const p = plan(inventoryFor(MAC, { pluginServers: [] }), { picks: { serena: { scope: 'project' } } }, planOptions('/h'));
     assert.deepStrictEqual(p.errors, []);
-    const home = (p.steps.find((s) => s.op === 'mcp-add') as McpAddStep).entry.env!.SERENA_HOME;
+    const step = p.steps.find((s): s is McpAddStep => s.op === 'mcp-add');
+    assert.ok(step);
+    const home = step.entry.env?.['SERENA_HOME'];
     assert.ok(p.notes.includes(`serena's settings at ${home}/serena_config.yml: base_modes: [] after its first start, so its manual names only the tools it has; project_serena_folder_location puts each project's .serena folder under ${home}/projects`), p.notes.join('\n'));
     // an alfred-code 2.x home
     const alfred = { command: 'uvx', args: [], env: { SERENA_HOME: '/work/shop/.alfred/serena/home' } };
-    assert.strictEqual(sc.planNote(alfred, { platform: 'darwin' }), 'serena\'s settings at /work/shop/.alfred/serena/home/serena_config.yml are alfred-code\'s - base_modes is left; its manual still names edit tools serena does not have');
-    assert.strictEqual(sc.planNote({ command: 'uvx', args: [] }, { platform: 'darwin' }), null);
+    assert.strictEqual(serenaConfig.planNote(alfred, { platform: 'darwin' }), 'serena\'s settings at /work/shop/.alfred/serena/home/serena_config.yml are alfred-code\'s - base_modes is left; its manual still names edit tools serena does not have');
+    assert.strictEqual(serenaConfig.planNote({ command: 'uvx', args: [] }, { platform: 'darwin' }), null);
 });
 
 test('folderValue uses / and single quotes', () => {
-    assert.deepStrictEqual(sc.folderValue('C:\\a\\.alfred\\serena'), { value: "'C:/a/.alfred/serena/projects/$projectFolderName'" });
-    assert.deepStrictEqual(sc.folderValue("/home/o'neil/serena"), { value: "'/home/o''neil/serena/projects/$projectFolderName'" });
-    const refused = sc.folderValue('/home/$me/serena');
+    assert.deepStrictEqual(serenaConfig.folderValue('C:\\a\\.alfred\\serena'), { value: "'C:/a/.alfred/serena/projects/$projectFolderName'" });
+    assert.deepStrictEqual(serenaConfig.folderValue("/home/o'neil/serena"), { value: "'/home/o''neil/serena/projects/$projectFolderName'" });
+    const refused = serenaConfig.folderValue('/home/$me/serena');
     assert.ok('error' in refused && refused.error.includes('$'), JSON.stringify(refused));
 });
 
 test('writeMinimalConfig writes the three keys once', () => {
     const file = path.join(tmp, 'minimal', 'new-home', 'serena_config.yml');
-    const first = sc.writeMinimalConfig(file, '/h/serena');
+    const first = serenaConfig.writeMinimalConfig(file, '/h/serena');
     assert.strictEqual(first.wrote, true);
-    const text = `projects: []\nbase_modes: []\n${sc.FOLDER_KEY}: '/h/serena/projects/$projectFolderName'\n`;
+    const text = `projects: []\nbase_modes: []\n${serenaConfig.FOLDER_KEY}: '/h/serena/projects/$projectFolderName'\n`;
     assert.strictEqual(fs.readFileSync(file, 'utf8'), text);
-    const second = sc.writeMinimalConfig(file, '/h/other');
+    const second = serenaConfig.writeMinimalConfig(file, '/h/other');
     assert.strictEqual(second.wrote, false);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), text, 'a present file is left byte for byte');
-    const refused = sc.writeMinimalConfig(path.join(tmp, 'minimal', 'dollar', 'serena_config.yml'), '/h/$x');
+    const refused = serenaConfig.writeMinimalConfig(path.join(tmp, 'minimal', 'dollar', 'serena_config.yml'), '/h/$x');
     assert.strictEqual(refused.wrote, false);
     assert.ok(!fs.existsSync(path.join(tmp, 'minimal', 'dollar', 'serena_config.yml')));
 });
 
 test('setProjectFolder changes only its line', () => {
     const value = "'/h/serena/projects/$projectFolderName'";
-    const before = `# serena settings\r\nweb_dashboard: false\r\n${sc.FOLDER_KEY}: "$projectDir/.serena"\r\n# keep me\r\n${SECRET}\r\n`;
+    const before = `# serena settings\r\nweb_dashboard: false\r\n${serenaConfig.FOLDER_KEY}: "$projectDir/.serena"\r\n# keep me\r\n${SECRET}\r\n`;
     const f = fileWith(before);
     if (process.platform !== 'win32') fs.chmodSync(f, 0o600);
-    const r = sc.setProjectFolder(f, '/h/serena');
+    const r = serenaConfig.setProjectFolder(f, '/h/serena');
     assert.strictEqual(r.changed, true);
     assert.strictEqual(fs.readFileSync(f, 'utf8'), before.replace('"$projectDir/.serena"', value));
     if (process.platform !== 'win32') assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
     assert.ok(!r.detail.includes('s3cr3t'), 'the detail never quotes the file');
-    assert.strictEqual(sc.setProjectFolder(f, '/h/serena').changed, false, 'a second run changes nothing');
+    assert.strictEqual(serenaConfig.setProjectFolder(f, '/h/serena').changed, false, 'a second run changes nothing');
     // no key: appended, with the file's line ending
     const g = fileWith(`a: 1\r\n${SECRET}`);
-    assert.strictEqual(sc.setProjectFolder(g, '/h/serena').changed, true);
-    assert.strictEqual(fs.readFileSync(g, 'utf8'), `a: 1\r\n${SECRET}\r\n${sc.FOLDER_KEY}: ${value}\r\n`);
+    assert.strictEqual(serenaConfig.setProjectFolder(g, '/h/serena').changed, true);
+    assert.strictEqual(fs.readFileSync(g, 'utf8'), `a: 1\r\n${SECRET}\r\n${serenaConfig.FOLDER_KEY}: ${value}\r\n`);
     // a repeated key: the first is replaced, the second stays
-    const h = fileWith(`${sc.FOLDER_KEY}: one\n${sc.FOLDER_KEY}: two\n`);
-    sc.setProjectFolder(h, '/h/serena');
-    assert.strictEqual(fs.readFileSync(h, 'utf8'), `${sc.FOLDER_KEY}: ${value}\n${sc.FOLDER_KEY}: two\n`);
+    const h = fileWith(`${serenaConfig.FOLDER_KEY}: one\n${serenaConfig.FOLDER_KEY}: two\n`);
+    serenaConfig.setProjectFolder(h, '/h/serena');
+    assert.strictEqual(fs.readFileSync(h, 'utf8'), `${serenaConfig.FOLDER_KEY}: ${value}\n${serenaConfig.FOLDER_KEY}: two\n`);
     // no file: nothing is created; a home with $: nothing changes
     const none = path.join(tmp, 'none2', 'serena_config.yml');
-    const missing = sc.setProjectFolder(none, '/h/serena');
+    const missing = serenaConfig.setProjectFolder(none, '/h/serena');
     assert.strictEqual(missing.changed, false);
     assert.ok(missing.detail.includes('not found'));
     assert.ok(!fs.existsSync(none));
     const k = fileWith(`${SECRET}\n`);
-    assert.strictEqual(sc.setProjectFolder(k, '/h/$x').changed, false);
+    assert.strictEqual(serenaConfig.setProjectFolder(k, '/h/$x').changed, false);
     assert.strictEqual(fs.readFileSync(k, 'utf8'), `${SECRET}\n`);
 });
 
 test('folderState reads same, other and absent', () => {
     const home = "/h/o'neil/serena";
     const written = fileWith(`a: 1\n${SECRET}\n`);
-    assert.strictEqual(sc.folderState(written, home), 'absent');
-    sc.setProjectFolder(written, home);
-    assert.strictEqual(sc.folderState(written, home), 'same');
-    assert.strictEqual(sc.folderState(written, '/h/else'), 'other');
-    assert.strictEqual(sc.folderState(fileWith(`${sc.FOLDER_KEY}: "$projectDir/.serena"\n`), home), 'other');
-    assert.strictEqual(sc.folderState(fileWith(`${sc.FOLDER_KEY}: '/h/serena/projects/$projectFolderName' # mine\n`), '/h/serena'), 'same');
-    assert.strictEqual(sc.folderState(path.join(tmp, 'none3', 'serena_config.yml'), home), 'absent');
+    assert.strictEqual(serenaConfig.folderState(written, home), 'absent');
+    serenaConfig.setProjectFolder(written, home);
+    assert.strictEqual(serenaConfig.folderState(written, home), 'same');
+    assert.strictEqual(serenaConfig.folderState(written, '/h/else'), 'other');
+    assert.strictEqual(serenaConfig.folderState(fileWith(`${serenaConfig.FOLDER_KEY}: "$projectDir/.serena"\n`), home), 'other');
+    assert.strictEqual(serenaConfig.folderState(fileWith(`${serenaConfig.FOLDER_KEY}: '/h/serena/projects/$projectFolderName' # mine\n`), '/h/serena'), 'same');
+    assert.strictEqual(serenaConfig.folderState(path.join(tmp, 'none3', 'serena_config.yml'), home), 'absent');
 });
 
 test('projectsOf reads a block or flow list of scalars and nothing else', () => {
@@ -172,9 +174,9 @@ test('projectsOf reads a quoted path that holds a # as the path, as folderState 
 });
 
 test('configOf joins a POSIX home that holds a backslash pair the POSIX way, a drive or UNC home the Windows way', () => {
-    assert.strictEqual(sc.configOf('/home/u/odd\\\\name'), '/home/u/odd\\\\name/serena_config.yml');
-    assert.strictEqual(sc.configOf('C:\\serena-home'), 'C:\\serena-home\\serena_config.yml');
-    assert.strictEqual(sc.configOf('\\\\server\\share\\serena'), '\\\\server\\share\\serena\\serena_config.yml');
+    assert.strictEqual(serenaConfig.configOf('/home/u/odd\\\\name'), '/home/u/odd\\\\name/serena_config.yml');
+    assert.strictEqual(serenaConfig.configOf('C:\\serena-home'), 'C:\\serena-home\\serena_config.yml');
+    assert.strictEqual(serenaConfig.configOf('\\\\server\\share\\serena'), '\\\\server\\share\\serena\\serena_config.yml');
 });
 
 test('inTreeLines names each listed project whose .serena folder stays in its tree, with the reason', () => {
@@ -217,45 +219,44 @@ test('serenaFolderMove re-checks at apply: a destination that appeared, and a tr
     assert.match(second.detail, /git tracks files under/);
 });
 
+// a rename that fails as one across two devices does
+const crossDevice = () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
+
 test('moveFolder copies and removes the source when the rename crosses devices (EXDEV)', () => {
-    const { from, to } = movable('fm-exdev');
-    const exdev = () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
-    assert.strictEqual(moveFolder(from, to, { rename: exdev }), null);
-    assert.deepStrictEqual([fs.existsSync(from), fs.readFileSync(path.join(to, 'project.yml'), 'utf8')], [false, 'project_name: fm-exdev\n']);
+    const { from, to } = movable('fm-crossDevice');
+    assert.strictEqual(moveFolder(from, to, { rename: crossDevice }), null);
+    assert.deepStrictEqual([fs.existsSync(from), fs.readFileSync(path.join(to, 'project.yml'), 'utf8')], [false, 'project_name: fm-crossDevice\n']);
     // an error that is not EXDEV is thrown as it is
     assert.throws(() => moveFolder(from, to, { rename: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } }), { code: 'EACCES' });
 });
 
 test('moveFolder never copies over what is at the destination: a file there stays and the source stays', () => {
     const broken = movable('fm-broken');
-    const exdev = () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
     fs.mkdirSync(path.dirname(broken.to), { recursive: true });
     fs.writeFileSync(broken.to, 'a file is in the way\n');
-    assert.throws(() => moveFolder(broken.from, broken.to, { rename: exdev }));
+    assert.throws(() => moveFolder(broken.from, broken.to, { rename: crossDevice }));
     assert.ok(fs.existsSync(broken.from), 'the source stays');
     assert.strictEqual(fs.readFileSync(broken.to, 'utf8'), 'a file is in the way\n', 'what was already at the destination is not removed');
     // errorOnExist alone does not stop an overwrite: a folder already there keeps its file
     const taken = movable('fm-force');
     fs.mkdirSync(taken.to, { recursive: true });
     fs.writeFileSync(path.join(taken.to, 'project.yml'), 'mine\n');
-    assert.throws(() => moveFolder(taken.from, taken.to, { rename: exdev }));
+    assert.throws(() => moveFolder(taken.from, taken.to, { rename: crossDevice }));
     assert.strictEqual(fs.readFileSync(path.join(taken.to, 'project.yml'), 'utf8'), 'mine\n');
 });
 
 test('moveFolder removes a copy that failed part-way into an empty destination', () => {
     const { from, to } = movable('fm-partial');
-    const exdev = () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
     const partial = () => { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'half.yml'), 'half\n'); throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); };
-    assert.throws(() => moveFolder(from, to, { rename: exdev, copy: partial }), { code: 'ENOSPC' });
+    assert.throws(() => moveFolder(from, to, { rename: crossDevice, copy: partial }), { code: 'ENOSPC' });
     assert.ok(!fs.existsSync(to), 'the partial copy is gone');
     assert.ok(fs.existsSync(path.join(from, 'project.yml')), 'the source is whole');
 });
 
 test('serenaFolderMove reports a half move when the copy worked and the source could not be removed', () => {
     const { project, from, to } = movable('fm-half');
-    const exdev = () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
     const stuck = () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); };
-    const result = serenaFolderMove({ op: 'serena-folder-move', project, from, to, why: 'test' }, { rename: exdev, remove: stuck });
+    const result = serenaFolderMove({ op: 'serena-folder-move', project, from, to, why: 'test' }, { rename: crossDevice, remove: stuck });
     assert.strictEqual(result.ok, true);
     assert.strictEqual(result.detail, `copied to ${to}; ${from} could not be removed - EBUSY: remove it by hand once serena is stopped`);
     assert.ok(fs.existsSync(path.join(to, 'project.yml')));

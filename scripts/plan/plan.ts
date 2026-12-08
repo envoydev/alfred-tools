@@ -11,6 +11,7 @@
 //   registration of the row at another scope or name is left as it is, so a project gets its own copy beside one
 //   installed for every project. change comes from configure, keyed `mcp:<name>~<scope>`: it
 //   renames, moves or rewrites that ONE registration, and another of the same row is left. Its `row` is for prereq.ts.
+import { CHOICE } from '../core/constants.ts';
 import * as catalogLib from '../catalog/catalog.ts';
 import { alsoProvided } from './asks-picks.ts';
 import { cursorNameQuestion } from './asks-other.ts';
@@ -81,13 +82,13 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
         for (const provider of alsoProvided(inventory, rowId, connectors)) out.notes.push(existing.twoServers(row.label, provider.owner));
     }
     // a target answered 'Leave it on its own' gets no change (Ruling 9)
-    const leftNow = new Set(Object.entries(answers.existing || {}).filter(([, choice]) => choice === 'own').map(([key]) => key));
+    const leftNow = new Set(Object.entries(answers.existing || {}).filter(([, choice]) => choice === CHOICE.own).map(([key]) => key));
     for (const [key, pick] of Object.entries(answers.change || {}))
     {
         if (leftNow.has(key)) { out.unchanged.push(`${key}: left on its own`); continue; }
         planChange(key, { ...(pick || {}), keyName: keyNames[key], settings: settings[key], urlNames: urlNamesOf[key] || (pick || {}).urlNames }, inventory, context, catalog, out);
     }
-    for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, catalog, out);
+    for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, out);
     planExisting(answers, inventory, context, catalog, out, connectors);
     planRootChange(answers, inventory, context, catalog, out);
     // the file steps first, the records last (D8): a failed add leaves files a re-run finds in place

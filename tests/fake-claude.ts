@@ -7,6 +7,7 @@
 //   FAKE_CLAUDE_STATE    folder holding plugins.json (the fake's plugin and marketplace records)
 //   FAKE_CLAUDE_FAIL     comma-separated substrings; a call whose argv contains one fails with exit 1
 //   FAKE_CLAUDE_VERSIONS JSON {"<plugin id>": "<version a fresh install or update lands on>"}
+//   FAKE_CLAUDE_MARKET_NAMES JSON {"<marketplace source>": "<the name marketplace add records>"}
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,7 +45,7 @@ function scopeOf(args: string[])
     const i = args.findIndex((a) => a === '-s' || a === '--scope');
     return i >= 0 ? args[i + 1] : undefined;
 }
-const positional = (args: string[]) => args.filter((a: string, i: number) => !a.startsWith('-') && !(i > 0 && (args[i - 1] === '-s' || args[i - 1] === '--scope'))) as [string, string];
+const positional = (args: string[]) => args.filter((a: string, i: number) => !a.startsWith('-') && !(i > 0 && (args[i - 1] === '-s' || args[i - 1] === '--scope')));
 
 function serversRef(scope?: string)
 {
@@ -84,17 +85,17 @@ function setEnabled(scope: string | undefined, id: string, value: boolean)
 const versionFor = (id: string) => JSON.parse(process.env.FAKE_CLAUDE_VERSIONS || '{}')[id] || '1.0.0';
 const enabledAt = (scope: string | undefined, id: string) => { const d = readJson(settingsFile(scope), {}); return d.enabledPlugins ? d.enabledPlugins[id] : undefined; };
 
-const [a, b, c] = argv;
-if (a === '--version') { say('2.1.311 (Claude Code)'); process.exit(0); }
+const [command, subcommand, action] = argv;
+if (command === '--version') { say('2.1.311 (Claude Code)'); process.exit(0); }
 
-if (a === 'mcp')
+if (command === 'mcp')
 {
     const rest = argv.slice(2);
-    if (b === 'add-json')
+    if (subcommand === 'add-json')
     {
-        const [name, json] = positional(rest);
+        const [name = '', json = ''] = positional(rest);
         const scope = scopeOf(rest) || 'local';
-        let entry;
+        let entry: { type?: string };
         try { entry = JSON.parse(json); } catch { die('Invalid JSON'); }
         const ref = serversRef(scope);
         if (ref.servers[name]) die(`MCP server ${name} already exists in ${scope} config`);
@@ -103,9 +104,9 @@ if (a === 'mcp')
         say(`Added ${entry.type && entry.type !== 'stdio' ? entry.type : 'stdio'} MCP server ${name} to ${scope} config`);
         process.exit(0);
     }
-    if (b === 'remove')
+    if (subcommand === 'remove')
     {
-        const [name] = positional(rest);
+        const [name = ''] = positional(rest);
         const scope = scopeOf(rest);
         const scopes = scope ? [scope] : ['local', 'project', 'user'];
         const hits = scopes.filter((s) => serversRef(s).servers[name]);
@@ -117,102 +118,103 @@ if (a === 'mcp')
         say(`Removed MCP server ${name} from ${hits[0]} config`);
         process.exit(0);
     }
-    if (b === 'get')
+    if (subcommand === 'get')
     {
-        const [name] = positional(rest);
+        const [name = ''] = positional(rest);
         for (const s of ['local', 'project', 'user'])
         {
             const e = serversRef(s).servers[name];
-            if (e) { say(`${name}:\n  Scope: ${s}\n  Status: ✓ Connected\n  Type: ${e.type || 'stdio'}`); process.exit(0); }
+            if (e) { say(`${name}:\n  Scope: ${s}\n  Status: ✔ Connected\n  Type: ${e.type || 'stdio'}`); process.exit(0); }
         }
         die(`No MCP server found with name: ${name}`);
     }
     die(`fake claude: unhandled mcp call ${argv.join(' ')}`, 2);
 }
 
-if (a === 'plugin' || a === 'plugins')
+if (command === 'plugin' || command === 'plugins')
 {
-    const s = plugState();
-    if (b === 'list')
+    const plugins = plugState();
+    if (subcommand === 'list')
     {
-        say(JSON.stringify(s.installed.map((r: Row) => ({ ...r })), null, 2));
+        say(JSON.stringify(plugins.installed.map((r: Row) => ({ ...r })), null, 2));
         process.exit(0);
     }
-    if (b === 'marketplace')
+    if (subcommand === 'marketplace')
     {
         const rest = argv.slice(3);
-        if (c === 'list') { say(JSON.stringify(s.marketplaces)); process.exit(0); }
-        if (c === 'add')
+        if (action === 'list') { say(JSON.stringify(plugins.marketplaces)); process.exit(0); }
+        if (action === 'add')
         {
-            const [src] = positional(rest);
-            const name = (process.env.FAKE_CLAUDE_MARKET_NAMES ? JSON.parse(process.env.FAKE_CLAUDE_MARKET_NAMES)[src] : null) || src.split('/').pop() as string;
-            if (!s.marketplaces.some((m: { name: string }) => m.name === name)) s.marketplaces.push({ name, repo: src, installLocation: path.join(state, 'marketplaces', name) });
-            savePlug(s);
+            const [src = ''] = positional(rest);
+            const name = (process.env.FAKE_CLAUDE_MARKET_NAMES ? JSON.parse(process.env.FAKE_CLAUDE_MARKET_NAMES)[src] : null) || (src.split('/').pop() ?? src);
+            if (!plugins.marketplaces.some((m: { name: string }) => m.name === name)) plugins.marketplaces.push({ name, repo: src, installLocation: path.join(state, 'marketplaces', name) });
+            savePlug(plugins);
             say(`✔ Successfully added marketplace: ${name} (declared in user settings)`);
             process.exit(0);
         }
-        if (c === 'update') { say(`✔ Successfully updated marketplace: ${positional(rest)[0]}`); process.exit(0); }
+        if (action === 'update') { say(`✔ Successfully updated marketplace: ${positional(rest)[0]}`); process.exit(0); }
         die(`fake claude: unhandled marketplace call ${argv.join(' ')}`, 2);
     }
     const rest = argv.slice(2);
-    const [spec] = positional(rest);
-    const scope = scopeOf(rest) || (b === 'install' ? 'user' : undefined);
-    const at = (sc?: string) => s.installed.findIndex((r) => r.id === spec && r.scope === sc && (sc === 'user' || r.projectPath === real(cwd)));
-    if (b === 'install' || b === 'i')
+    const [spec = ''] = positional(rest);
+    const scope = scopeOf(rest) || (subcommand === 'install' ? 'user' : undefined);
+    const at = (sc?: string) => plugins.installed.findIndex((r) => r.id === spec && r.scope === sc && (sc === 'user' || r.projectPath === real(cwd)));
+    const rowAt = (i: number): Row => plugins.installed[i] ?? die(`fake claude: no plugin row ${i}`);
+    if (subcommand === 'install' || subcommand === 'i')
     {
         const market = spec.split('@')[1];
-        if (!market || !s.marketplaces.some((m: { name: string }) => m.name === market)) die(`Marketplace "${market}" not found`);
+        if (!market || !plugins.marketplaces.some((m: { name: string }) => m.name === market)) die(`Marketplace "${market}" not found`);
         const i = at(scope);
         if (i >= 0)
         {
-            if (enabledAt(scope, spec) === false) { setEnabled(scope, spec, true); s.installed[i]!.enabled = true; savePlug(s); say(`✔ Successfully installed plugin: ${spec} (scope: ${scope})`); }
+            if (enabledAt(scope, spec) === false) { setEnabled(scope, spec, true); rowAt(i).enabled = true; savePlug(plugins); say(`✔ Successfully installed plugin: ${spec} (scope: ${scope})`); }
             else say(`✔ Plugin "${spec}" is already installed (scope: ${scope})`);
             process.exit(0);
         }
-        const row: Row = { id: spec, version: versionFor(spec), scope: scope as string, enabled: true, installPath: path.join(state, 'cache', spec) };
+        const row: Row = { id: spec, version: versionFor(spec), scope: scope ?? 'user', enabled: true, installPath: path.join(state, 'cache', spec) };
         if (scope !== 'user') row.projectPath = real(cwd);
-        s.installed.push(row);
+        plugins.installed.push(row);
         setEnabled(scope, spec, true);
-        savePlug(s);
+        savePlug(plugins);
         say(`✔ Successfully installed plugin: ${spec} (scope: ${scope})`);
         process.exit(0);
     }
-    if (b === 'uninstall' || b === 'remove' || b === 'rm')
+    if (subcommand === 'uninstall' || subcommand === 'remove' || subcommand === 'rm')
     {
         const i = at(scope);
         if (i < 0) die(`Plugin "${spec}" is not installed at ${scope} scope`);
-        s.installed.splice(i, 1);
+        plugins.installed.splice(i, 1);
         const f = settingsFile(scope);
         const doc = readJson(f, {});
         if (doc.enabledPlugins) delete doc.enabledPlugins[spec];
         writeJson(f, doc);
-        savePlug(s);
+        savePlug(plugins);
         say(`✔ Successfully uninstalled plugin: ${spec.split('@')[0]} (scope: ${scope})`);
         process.exit(0);
     }
-    if (b === 'update')
+    if (subcommand === 'update')
     {
         const sc = scope || ['local', 'project', 'user'].find((x) => at(x) >= 0);
         const i = sc ? at(sc) : -1;
         if (i < 0) die(`Plugin "${spec}" is not installed`);
         const next = versionFor(spec);
-        if (s.installed[i]!.version === next) { say(`${spec} is already at the latest version (${next}).`); process.exit(0); }
-        s.installed[i]!.version = next;
-        savePlug(s);
+        if (rowAt(i).version === next) { say(`${spec} is already at the latest version (${next}).`); process.exit(0); }
+        rowAt(i).version = next;
+        savePlug(plugins);
         say(`✔ Plugin "${spec}" updated to version ${next} (scope: ${sc})`);
         process.exit(0);
     }
-    if (b === 'enable' || b === 'disable')
+    if (subcommand === 'enable' || subcommand === 'disable')
     {
         const sc = scope || ['local', 'project', 'user'].find((x) => at(x) >= 0);
         const i = sc ? at(sc) : -1;
         if (i < 0) die(`Plugin "${spec}" is not installed`);
-        const want = b === 'enable';
+        const want = subcommand === 'enable';
         if (enabledAt(sc, spec) === want) die(`Plugin "${spec}" is already ${want ? 'enabled' : 'disabled'} at ${sc} scope`);
         setEnabled(sc, spec, want);
-        s.installed[i]!.enabled = want;
-        savePlug(s);
-        say(`✔ Successfully ${b}d plugin: ${spec} (scope: ${sc})`);
+        rowAt(i).enabled = want;
+        savePlug(plugins);
+        say(`✔ Successfully ${subcommand}d plugin: ${spec} (scope: ${sc})`);
         process.exit(0);
     }
 }

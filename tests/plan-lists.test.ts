@@ -1,4 +1,5 @@
-// plan/lists.ts - the list-write steps a plan writes into each family's mcps.json (spec D1).
+// plan/lists.ts and plan/cursor-steps.ts: the list-write and cursor-write steps, the hosted routes in both apps, the read
+// guard, a workspace in Cursor, the stdio keyed routes and what changed outside alfred-tools (spec D1-D6).
 import test from 'node:test';
 import assert from 'node:assert';
 import { listSteps } from '../scripts/plan/lists.ts';
@@ -21,7 +22,7 @@ import * as wsLib from '../scripts/roots/workspace.ts';
 import * as kept from '../scripts/core/kept.ts';
 import { world, writeJson } from './helpers.ts';
 import { gitInit } from './fix-helpers.ts';
-import { GFILE as GLOBAL_LIST, PFILE as PROJECT_LIST, POSIX_FIXTURE, reg } from './plan-helpers.ts';
+import { GLOBAL_LIST_FILE as GLOBAL_LIST, PROJECT_LIST_FILE as PROJECT_LIST, POSIX_FIXTURE, registrationOf } from './plan-helpers.ts';
 import { inv as inventoryOf, MAC } from './record-helpers.ts';
 import * as inventoryLib from '../scripts/inventory/inventory.ts';
 import { apply } from '../scripts/apply/run.ts';
@@ -31,7 +32,7 @@ import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { Roots } from '../scripts/entries/types.ts';
 import type { CursorWritePlanStep, DenyReadStep, ListCtx, ListDrop, ListWriteStep, McpAddStep, McpMoveStep, McpRemoveStep, McpReplaceStep, Plan, PlanOut } from '../scripts/plan/types.ts';
 import type { McpsList } from '../scripts/mcps-list/types.ts';
-import type { ApplyCtx, ApplyReport } from '../scripts/apply/types.ts';
+import { stepCtx } from './apply-helpers.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 
 const C7 = { type: 'http', url: 'https://mcp.context7.com/mcp' };
@@ -115,12 +116,12 @@ const listWriteOf = (w: CursorWorld, servers: ListServer[], drops: ListDrop[] = 
 const outOf = (...steps: ListWriteStep[]): Out => ({ steps, notes: [], errors: [] });
 const runFiles = (w: CursorWorld, out: Out, extra: CursorWritePlanStep[]) =>
 {
-    const report = { appliedKeys: new Set(), cursorFiles: new Set() } as unknown as ApplyReport;
+    const ctx = stepCtx(w.project, w.ctx.env ?? {}, w.project);
     for (const s of [...out.steps, ...extra])
     {
-        const r = s.op === 'list-write' ? listWrite(s, { project: w.project, env: w.ctx.env, report } as ApplyCtx) : cursorMcp.cursorWrite(s, { catalog: catalogAll });
+        const r = s.op === 'list-write' ? listWrite(s, ctx) : cursorMcp.cursorWrite(s, { catalog: catalogAll });
         assert.strictEqual(r.ok, true, r.detail);
-        if (s.op === 'cursor-write') report.cursorFiles.add(s.file);
+        if (s.op === 'cursor-write') ctx.report.cursorFiles.add(s.file);
     }
 };
 const readList = (w: CursorWorld): McpsList => JSON.parse(fs.readFileSync(w.listFile, 'utf8'));
@@ -129,7 +130,7 @@ test('a name Cursor already has asks cursor-name-taken, Replace recommended for 
     const f = '/work/shop/.cursor/mcp.json';
     const { question: q, answers } = cursorNameQuestion({ file: f, name: 'serena', sameRow: true });
     assert.match(q.options[0]!.label, /^Replace it with the plugin's \(Recommended\)$/);
-    assert.equal(q.options.length, 2);
+    assert.strictEqual(q.options.length, 2);
     assert.strictEqual(q.id, `cursor-name-serena@${f}`);
     assert.ok(q.header.length <= 12, q.header);
     assert.deepStrictEqual(Object.values(answers), ['replace', 'keep']);
@@ -153,7 +154,7 @@ test('a plan that sets a server up for Cursor writes one cursor-write per file, 
     assert.deepStrictEqual(steps[0]!.lists, [{ file: w.listFile, scopes: ['local', 'project'] }]);
     assert.strictEqual(out.steps[0]!.upserts[0]!.cursorFile, w.cursorFile, 'the upsert names the Cursor file it waits on');
     // a plan that leaves every Cursor entry as it was writes none
-    assert.deepStrictEqual(cursorSteps(w.inv, w.ctx, outOf(listWriteOf(w, [srv('c7', 'project', ['claude'], 'context7', { type: 'http', url: 'https://mcp.context7.com/mcp' })])), {}), []);
+    assert.deepStrictEqual(cursorSteps(w.inv, w.ctx, outOf(listWriteOf(w, [srv('c7', 'project', ['claude'], 'context7', C7)])), {}), []);
 });
 
 test('Keep leaves Cursor\'s entry byte-identical and records clients claude', () => {
@@ -186,7 +187,7 @@ test('no answer for a taken name is a plan error and nothing is written', () => 
     const out = outOf(listWriteOf(w, [srv('serena')]));
     const steps = cursorSteps(w.inv, w.ctx, out, {});
     assert.deepStrictEqual(out.errors, [`cursor: ${w.cursorFile} already has serena - answer cursor-name-serena@${w.cursorFile}`]);
-    assert.deepStrictEqual(out.taken, [{ file: w.cursorFile, name: 'serena', sameRow: false }], 'plan.js turns each into a cursor-name question in plan.json');
+    assert.deepStrictEqual(out.taken, [{ file: w.cursorFile, name: 'serena', sameRow: false }], 'plan.ts turns each into a cursor-name question in plan.json');
     const planFile = path.join(w.dir, 'plan.json');
     fs.writeFileSync(planFile, JSON.stringify({ version: 1, project: w.project, steps: [...out.steps, ...steps], notes: out.notes, errors: out.errors }));
     const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'apply.ts'), planFile], { encoding: 'utf8' });
@@ -354,11 +355,11 @@ const MR = catalogAll.byId.get('sentry')!.routes.bridge!.package!;
 const hinv = (extra: Record<string, unknown> = {}) => inventoryOf(MAC, { roots: { map: null }, ...extra });
 const HOPTS = { env: {}, home: '/Users/me' };
 const GROOT = '/Users/me/.alfred-tools';
-const hreg = (name: string, rowId: string, entry: ServerEntry, scope = 'user', route = 'remote'): InvRegistration => reg(name, scope, entry, rowId, route, { choice: null });
+const hreg = (name: string, rowId: string, entry: ServerEntry, scope = 'user', route = 'remote'): InvRegistration => registrationOf(name, scope, entry, rowId, route, { choice: null });
 const hlisted = (name: string, row: string, entry: ServerEntry, clients: string[], scope = 'user', extra: Partial<ListServer> = {}): ListServer => ({ name, scope, row, route: 'remote', clients, entry, key: null, ...extra });
 const ops = (p: Plan) => p.steps.map((s) => s.op);
 const upsertsOf = (p: Plan) => p.steps.filter((s): s is ListWriteStep => s.op === 'list-write').flatMap((s) => s.upserts);
-const HELPER_C7 = { type: 'http', url: 'https://mcp.context7.com/mcp', headersHelper: `node ${GROOT}/mcp-headers.js CONTEXT7_API_KEY Bearer` };
+const HELPER_C7 = { ...C7, headersHelper: `node ${GROOT}/mcp-headers.js CONTEXT7_API_KEY Bearer` };
 const ATL_URL = 'https://mcp.atlassian.com/v2/mcp';
 
 for (const [id, url] of [['gitlab', 'https://gitlab.com/api/v4/mcp'], ['atlassian', ATL_URL], ['sentry', 'https://mcp.sentry.dev/mcp']] as [string, string][])
@@ -638,7 +639,7 @@ test('workspace: a record read as no workspace is named once in a plan that writ
     cursorSteps(w.inv, w.ctx, out, {});
     assert.deepStrictEqual(out.notes.filter((l) => l.includes('read as no workspace')), [`${path.join(w.project, '.alfred', 'workspace.json')} is not JSON - read as no workspace`]);
     // a plan that writes no Cursor file says nothing of it
-    const quiet = outOf(listWriteOf(w, [srv('c7', 'project', ['claude'], 'context7', { type: 'http', url: 'https://mcp.context7.com/mcp' })]));
+    const quiet = outOf(listWriteOf(w, [srv('c7', 'project', ['claude'], 'context7', C7)]));
     cursorSteps(w.inv, w.ctx, quiet, {});
     assert.deepStrictEqual(quiet.notes, []);
 });
@@ -681,7 +682,7 @@ test('stdioKeyed is the rule: a route with a tokenVar whose entry holds a token 
     assert.strictEqual(cursorMcp.stdioKeyed({ command: 'docker', env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'x' } }, gh, 'local'), true);
     assert.strictEqual(cursorMcp.stdioKeyed({ command: 'npx', args: ['-y', '@upstash/context7-mcp', '--api-key', 'x'] }, c7, 'local'), true);
     assert.strictEqual(cursorMcp.stdioKeyed({ command: 'npx', args: ['-y', '@upstash/context7-mcp'] }, c7, 'local'), false);
-    assert.strictEqual(cursorMcp.stdioKeyed({ type: 'http', url: 'https://mcp.context7.com/mcp' }, c7, 'remote'), false);
+    assert.strictEqual(cursorMcp.stdioKeyed(C7, c7, 'remote'), false);
 });
 
 test('at global scope the value goes in ~/.cursor/mcp.json from .mcps-secrets and none in the list', () => {

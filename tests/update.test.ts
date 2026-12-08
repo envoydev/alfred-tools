@@ -18,17 +18,17 @@ import { pinnedVersion } from '../scripts/fix/common.ts';
 import { add } from '../scripts/core/declines.ts';
 import { runFixCommand } from '../scripts/fix/command.ts';
 import * as roots from '../scripts/roots/roots.ts';
-import { HELPER_VERSION as HV } from '../scripts/copied/mcp-headers.js';
-import { BRIDGE_VERSION as BV } from '../scripts/copied/mcp-bridge.js';
+import { HELPER_VERSION } from '../scripts/copied/mcp-headers.js';
+import { BRIDGE_VERSION } from '../scripts/copied/mcp-bridge.js';
 import { load } from '../scripts/catalog/catalog.ts';
 import * as account from '../scripts/core/account.ts';
 import { readAccount, accountFile } from '../scripts/core/account.ts';
 import { repairTail } from '../scripts/plan/repair-tail.ts';
 import type { AddressInfo } from 'node:net';
 import type { World } from './types.ts';
-import { NOW, ago, fakeRegistry, noLsp, run, projectList, listed0, localReg, reAdd, recordInstallIn } from './update-helpers.ts';
+import { NOW, ago, fakeRegistry, noLsp, run, projectList, listEntryOf, localReg, reAdd, recordInstallIn, findLocalReg } from './update-helpers.ts';
 import type { Answers } from '../scripts/plan/types.ts';
-import type { McpOffer, Offer, UpdateCheck } from '../scripts/update/types.ts';
+import type { McpOffer, Offer, PluginOffer, UpdateCheck } from '../scripts/update/types.ts';
 import type { PlanStep, CursorWritePlanStep } from '../scripts/plan/types.ts';
 import type { ServerEntry, ServerMap } from '../scripts/core/types.ts';
 
@@ -128,8 +128,7 @@ test('an offer: serena is behind, the table shows current -> offered, apply rewr
         const before = inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((r) => r.name === 'serena')!;
         // the user's own addition, which an update must keep
         const mine = { ...before.entry, args: [...before.entry.args!, '--my-flag'] };
-        cli.runClaude(['mcp', 'remove', 'serena', '-s', 'local'], { cwd: w.project, env: w.env });
-        cli.runClaude(['mcp', 'add-json', 'serena', JSON.stringify(mine), '-s', 'local'], { cwd: w.project, env: w.env });
+        reAdd(w, 'serena', mine);
 
         const reg = fakeRegistry(pypiSerena(['2.1.0', 60], ['2.2.0', 20]));
         const setupWrites = w.writes().length;
@@ -447,10 +446,15 @@ test('update parseArgs takes repeated --input key=value and refuses one without 
 
 // ---- the asks ------------------------------------------------------------------------------------------------------
 
+// A whole UpdateCheck with nothing found but the offers a test gives. questions() reads an offer's kind, id, group,
+// label, versions and fix only, so the offers stay partial and are cast here, once.
+const checkOf = ({ offers = [], unchecked = [] }: { offers?: object[]; unchecked?: object[] }): UpdateCheck =>
+    ({ offers: offers as Offer[], unchecked: unchecked as PluginOffer[], skipped: [], held: [], errors: [], notes: [], waiting: 0, outside: [], cursorOffers: [] });
+
 test('the asks stay within the AskUserQuestion limits; every pick option carries its offer id', () =>
 {
     const mk = (n: number, group: string, kind: string) => Array.from({ length: n }, (_, i) => ({ kind, id: `${kind}:${group}${i}~user`, group, label: `${group}${i}`, from: '1.0.0', to: '1.1.0' }));
-    const out = { offers: [...mk(6, 'catalog', 'plugin'), ...mk(5, 'other', 'plugin'), ...mk(3, 'mcp', 'mcp')], unchecked: mk(2, 'other', 'plugin').map((o) => ({ ...o, id: o.id + 'u', to: null })), skipped: [], held: [], errors: [], lsp: [], notes: [] } as unknown as UpdateCheck;
+    const out = checkOf({ offers: [...mk(6, 'catalog', 'plugin'), ...mk(5, 'other', 'plugin'), ...mk(3, 'mcp', 'mcp')], unchecked: mk(2, 'other', 'plugin').map((o) => ({ ...o, id: o.id + 'u', to: null })) });
     const q = questions(out);
     assert.deepStrictEqual(q.offer!.options.map((o) => o.label), ['All of them (Recommended)', 'Pick which', 'Skip']);
     assert.ok(q.pick.length >= 1);
@@ -473,8 +477,7 @@ test('the asks stay within the AskUserQuestion limits; every pick option carries
 test('All of them names the plugins it leaves out', () =>
 {
     const plugin = (id: string, to: string | null) => ({ kind: 'plugin', id: `plugin:${id}~user`, group: 'other', label: id, from: '1.0.0', to });
-    const base = { skipped: [], held: [], errors: [], lsp: [], notes: [] };
-    const allOf = (out: object) => questions({ ...base, ...out } as unknown as UpdateCheck).offer!.options[0]!.description;
+    const allOf = (out: { offers: object[]; unchecked: object[] }) => questions(checkOf(out)).offer!.options[0]!.description;
     assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [plugin('alfred-code', null), plugin('alfred-mods', null)] }), 'update everything offered - a: 1.0.0 -> 1.1.0; alfred-code and alfred-mods list no version - pick them under Pick which');
     assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [plugin('alfred-code', null)] }), 'update everything offered - a: 1.0.0 -> 1.1.0; alfred-code lists no version - pick it under Pick which');
     assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: ['x', 'y', 'z'].map((n) => plugin(n, null)) }), 'update everything offered - a: 1.0.0 -> 1.1.0; x, y and z list no version - pick them under Pick which');
@@ -485,10 +488,9 @@ test('All of them names each offer it runs, so the one confirmation shows what i
 {
     const pin = (name: string) => ({ kind: 'mcp', id: `mcp:${name}~project`, group: 'mcp', label: `${name} (project)`, from: '0.0.85', to: '0.0.86' });
     const upgrade = { kind: 'upgrade', id: 'upgrade:key-to-helper:context7~project', group: 'upgrade', label: 'context7 (project)', fix: 'key-to-helper' };
-    const base = { unchecked: [], skipped: [], held: [], errors: [], lsp: [], notes: [] };
     const allOf = (offers: object[]) =>
     {
-        const offer = questions({ ...base, offers } as unknown as UpdateCheck).offer;
+        const offer = questions(checkOf({ offers })).offer;
         assert.ok(offer, 'there are offers, so there is an offer ask');
         const all = offer.options[0];
         assert.ok(all, "the offer ask has 'All of them' first");
@@ -519,7 +521,7 @@ test('arguments: exactly one mode, and a stray flag is refused', async () =>
 test('update --apply keeps <tmp> while a fetch file is handed on, and apply() called per server never removes it', async () =>
 {
     const w = world();
-    // update.main runs in this process: its os.tmpdir() is pointed at the world's own temp folder for the test
+    // update runs in this process: its os.tmpdir() is pointed at the world's own temp folder for the test
     let restoreTemp = (): void => {};
     try
     {
@@ -529,8 +531,7 @@ test('update --apply keeps <tmp> while a fetch file is handed on, and apply() ca
         // a live token in the sentry registration, as a user may have written it there
         const token = `sntryu_${crypto.randomBytes(16).toString('hex')}`;
         const before = inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((r) => r.rowId === 'sentry')!;
-        cli.runClaude(['mcp', 'remove', before.name, '-s', 'local'], { cwd: w.project, env: w.env });
-        cli.runClaude(['mcp', 'add-json', before.name, JSON.stringify({ ...before.entry, env: { ...before.entry.env, SENTRY_ACCESS_TOKEN: token } }), '-s', 'local'], { cwd: w.project, env: w.env });
+        reAdd(w, before.name, { ...before.entry, env: { ...before.entry.env, SENTRY_ACCESS_TOKEN: token } });
         const reg = fakeRegistry({ ...pypiSerena(['2.1.0', 60], ['2.2.0', 20]), 'npm:@sentry/mcp-server': [{ version: '0.51.0', time: ago(60) }, { version: '0.52.0', time: ago(20) }] });
 
         const dir = t.made();
@@ -642,10 +643,10 @@ test('update offers and rewrites a lower-numbered helper copy; leaves a higher o
         assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'github', JSON.stringify({ type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: `node ${lower} GITHUB_PERSONAL_ACCESS_TOKEN Bearer` }), '-s', 'local'], { cwd: w.project, env: w.env }).status, 0);
         assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'sentry', JSON.stringify({ type: 'http', url: 'https://mcp.sentry.dev/mcp', headersHelper: `node ${higher} SENTRY_ACCESS_TOKEN Sentry-Bearer` }), '-s', 'user'], { cwd: w.project, env: w.env }).status, 0);
         helperAt(pt, 0);
-        helperAt(home, HV + 1);
+        helperAt(home, HELPER_VERSION + 1);
         const c = await run(w, ['--check', '--no-refresh']);
         assert.strictEqual(c.code, 0, c.text);
-        assert.match(c.text, new RegExp(`Key helpers:\\n {2}mcp-headers\\.js in .*\\.alfred-tools +0 -> ${HV}`));
+        assert.match(c.text, new RegExp(`Key helpers:\\n {2}mcp-headers\\.js in .*\\.alfred-tools +0 -> ${HELPER_VERSION}`));
         assert.match(c.text, /mcp-headers\.js in .*home.\.alfred-tools is newer than this plugin - update alfred-tools/);
         const q = JSON.parse((await run(w, ['--questions', '--no-refresh'])).text);
         const group = q.pick.flat().find((x: { id: string }) => x.id === 'update-helper');
@@ -655,7 +656,7 @@ test('update offers and rewrites a lower-numbered helper copy; leaves a higher o
         const a = await run(w, ['--apply', `helper:${lower}`]);
         assert.strictEqual(a.code, 0, a.text);
         assert.strictEqual(fs.readFileSync(lower, 'utf8'), roots.helperSource());
-        assert.match(fs.readFileSync(higher, 'utf8'), new RegExp(`^// alfred-tools mcp-headers ${HV + 1}`), 'a higher number is left');
+        assert.match(fs.readFileSync(higher, 'utf8'), new RegExp(`^// alfred-tools mcp-headers ${HELPER_VERSION + 1}`), 'a higher number is left');
         assert.doesNotMatch((await run(w, ['--check', '--no-refresh'])).text, /Key helpers:/);
     }
     finally { w.clean(); }
@@ -695,7 +696,7 @@ test('update offers a lower mcp-bridge.js for rewriting beside the helper', asyn
         assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'sentry', JSON.stringify(bridgeEntry(pt)), '-s', 'local'], { cwd: w.project, env: w.env }).status, 0);
         const c = await run(w, ['--check', '--no-refresh'], { registry: fakeRegistry({ 'npm:mcp-remote': [{ version: '0.16.0', time: ago(20) }] }) });
         assert.strictEqual(c.code, 0, c.text);
-        assert.match(c.text, new RegExp(`mcp-bridge\\.js in .*\\.alfred-tools +0 -> ${BV}`));
+        assert.match(c.text, new RegExp(`mcp-bridge\\.js in .*\\.alfred-tools +0 -> ${BRIDGE_VERSION}`));
         const a = await run(w, ['--apply', `bridge:${bridgeFile}`], { registry: fakeRegistry({ 'npm:mcp-remote': [{ version: '0.16.0', time: ago(20) }] }) });
         assert.strictEqual(a.code, 0, a.text);
         assert.strictEqual(fs.readFileSync(bridgeFile, 'utf8'), roots.shippedSource('bridge'));
@@ -746,7 +747,7 @@ test('update offers the new ways to pass data that fix knows - a 0.1.x key heade
         const gh = { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${ACME_GH}' } };
         for (const scope of ['local', 'user']) assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'github', JSON.stringify(gh), '-s', scope], { cwd: w.project, env: w.env }).status, 0);
         // 0.2.0's shape: a project-scope data path relative to the project
-        const memory = { command: 'uvx', args: ['--python', '3.13', '--from', 'mcp-memory-service[sqlite]==12.1.1', 'memory', 'server'], env: { MCP_MEMORY_SQLITE_PATH: '.alfred-tools/memory/memory.db' } };
+        const memory = memoryAt();
         assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'memory', JSON.stringify(memory), '-s', 'project'], { cwd: w.project, env: w.env }).status, 0);
         const registry = fakeRegistry({ 'pypi:mcp-memory-service': [{ version: '12.1.1', time: ago(40) }, { version: '12.5.0', time: ago(20) }] });
         // the settings already hold the start limit (start-timeout, 0.7.0), so a fifth offer does not crowd the group's four options out
@@ -847,8 +848,8 @@ test('an upgrade that cannot apply on its own - a key not filled - is a note nam
 
 // ---- the upgrade review (2026-11-12): the 0.2.0 path, one registration per pick, one fetch step per server and scope ---------
 
-const PW = (pin: string) => ({ command: 'npx', args: ['-y', `@playwright/mcp@${pin}`, '--browser', 'chrome', '--user-data-dir', '.alfred-tools/playwright-chrome', '--output-dir', '.alfred-tools/playwright-chrome/output', '--viewport-size', '1280x720'] });
-const MEM = (pin = '12.1.1') => ({ command: 'uvx', args: ['--python', '3.13', '--from', `mcp-memory-service[sqlite]==${pin}`, 'memory', 'server'], env: { MCP_MEMORY_SQLITE_PATH: '.alfred-tools/memory/memory.db' } });
+const playwrightAt = (pin: string) => ({ command: 'npx', args: ['-y', `@playwright/mcp@${pin}`, '--browser', 'chrome', '--user-data-dir', '.alfred-tools/playwright-chrome', '--output-dir', '.alfred-tools/playwright-chrome/output', '--viewport-size', '1280x720'] });
+const memoryAt = (pin = '12.1.1') => ({ command: 'uvx', args: ['--python', '3.13', '--from', `mcp-memory-service[sqlite]==${pin}`, 'memory', 'server'], env: { MCP_MEMORY_SQLITE_PATH: '.alfred-tools/memory/memory.db' } });
 
 test("'All of them' on a 0.2.0 .mcp.json - relative paths, out of order, a pin behind - ends in order with no CHECK, the new pin never health-checked before its fetch", async () =>
 {
@@ -856,7 +857,7 @@ test("'All of them' on a 0.2.0 .mcp.json - relative paths, out of order, a pin b
     try
     {
         // as 0.2.0 wrote it: playwright-chrome before memory, both relative
-        for (const [name, entry] of [['playwright-chrome', PW('0.0.83')], ['memory', MEM()]] as [string, ServerEntry][])
+        for (const [name, entry] of [['playwright-chrome', playwrightAt('0.0.83')], ['memory', memoryAt()]] as [string, ServerEntry][])
             assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(entry), '-s', 'project'], { cwd: w.project, env: w.env }).status, 0);
         const registry = fakeRegistry({ 'npm:@playwright/mcp': [{ version: '0.0.83', time: ago(60) }, { version: '0.0.90', time: ago(10) }], 'pypi:mcp-memory-service': [{ version: '12.1.1', time: ago(40) }] });
         const c = await run(w, ['--check', '--no-refresh'], { registry });
@@ -890,7 +891,7 @@ test('an upgrade picked for one registration never rewrites another of the same 
     const w = world();
     try
     {
-        for (const name of ['memory', 'memory-work']) assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(MEM()), '-s', 'project'], { cwd: w.project, env: w.env }).status, 0);
+        for (const name of ['memory', 'memory-work']) assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(memoryAt()), '-s', 'project'], { cwd: w.project, env: w.env }).status, 0);
         const registry = fakeRegistry({ 'pypi:mcp-memory-service': [{ version: '12.1.1', time: ago(40) }] });
         const a = await run(w, ['--apply', 'upgrade:project-relative-path:memory~project'], { registry });
         assert.strictEqual(a.code, 0, a.text);
@@ -909,7 +910,7 @@ test('one server pin-bumped at two scopes keeps a fetch step for each', async ()
     const w = world();
     try
     {
-        const m = { command: 'uvx', args: ['--python', '3.13', '--from', 'mcp-memory-service[sqlite]==12.1.1', 'memory', 'server'], env: { MCP_MEMORY_SQLITE_PATH: path.join(w.home, 'mem.db') } };
+        const m = { ...memoryAt(), env: { MCP_MEMORY_SQLITE_PATH: path.join(w.home, 'mem.db') } };
         for (const scope of ['user', 'local']) assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'memory', JSON.stringify(m), '-s', scope], { cwd: w.project, env: w.env }).status, 0);
         const registry = fakeRegistry({ 'pypi:mcp-memory-service': [{ version: '12.1.1', time: ago(40) }, { version: '12.5.0', time: ago(20) }] });
         const tmp = fs.mkdtempSync(path.join(w.dir, 'alfred-tools-'));
@@ -922,7 +923,7 @@ test('one server pin-bumped at two scopes keeps a fetch step for each', async ()
 
 test('a group with one offer is asked with two options: the offer and None of these', () =>
 {
-    const out = { offers: [{ kind: 'upgrade', id: 'upgrade:mcp-order:/p/.mcp.json', fix: 'mcp-order', name: '/p/.mcp.json', scope: null, group: 'upgrade', label: '/p/.mcp.json' }], unchecked: [], skipped: [], held: [], errors: [], lsp: [], notes: [] } as unknown as UpdateCheck;
+    const out = checkOf({ offers: [{ kind: 'upgrade', id: 'upgrade:mcp-order:/p/.mcp.json', fix: 'mcp-order', name: '/p/.mcp.json', scope: null, group: 'upgrade', label: '/p/.mcp.json' }] });
     const [q] = questions(out).pick.flat();
     assert.deepStrictEqual(q!.options, [{ label: '/p/.mcp.json: mcp-order', description: 'upgrade:mcp-order:/p/.mcp.json' }, { label: 'None of these', description: 'none' }]);
 });
@@ -1073,7 +1074,7 @@ test('a registration whose pin is newer than its list entry is updated from the 
     try
     {
         install(w, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'local' } } });
-        assert.strictEqual(serenaPin(listed0(w, 'serena').entry), '2.1.0');
+        assert.strictEqual(serenaPin(listEntryOf(w, 'serena').entry), '2.1.0');
         reAdd(w, 'serena', bumpEntry(localReg(w, 'serena').entry, 'serena-agent', '2.2.0', '2026-10-01T23:59:59Z'));
         const reg = fakeRegistry(pypiSerena(['2.1.0', 90], ['2.2.0', 40], ['2.3.0', 20]));
         const c = await run(w, ['--check', '--no-refresh'], { registry: reg });
@@ -1082,7 +1083,7 @@ test('a registration whose pin is newer than its list entry is updated from the 
         const a = await run(w, ['--apply', 'mcp:serena~local'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
         assert.strictEqual(serenaPin(localReg(w, 'serena').entry), '2.3.0');
-        assert.strictEqual(serenaPin(listed0(w, 'serena').entry), '2.3.0', 'the list takes the registration as read');
+        assert.strictEqual(serenaPin(listEntryOf(w, 'serena').entry), '2.3.0', 'the list takes the registration as read');
         assert.strictEqual(serenaPin(cursorCopy(w, 'serena')), '2.3.0', 'and Cursor takes the list');
     }
     finally { w.clean(); }
@@ -1099,7 +1100,7 @@ test('a Claude registration with a hand-added arg has its pin moved by update, k
         const reg = fakeRegistry(pypiSerena(['2.1.0', 60], ['2.2.0', 20]));
         const a = await run(w, ['--apply', 'mcp:serena~local'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        for (const [where, entry] of [['Claude Code', localReg(w, 'serena').entry], ['the list', listed0(w, 'serena').entry], ['Cursor', cursorCopy(w, 'serena')]])
+        for (const [where, entry] of [['Claude Code', localReg(w, 'serena').entry], ['the list', listEntryOf(w, 'serena').entry], ['Cursor', cursorCopy(w, 'serena')]])
         {
             assert.strictEqual(serenaPin(entry), '2.2.0', where);
             assert.ok(entry.args.includes('--my-flag'), `${where} keeps the hand-added arg`);
@@ -1152,7 +1153,7 @@ test('an entry update does not write is named and its list entry left unchanged'
     try
     {
         install(w, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'local' }, memory: { scope: 'local' } } });
-        const before = JSON.stringify(listed0(w, 'memory'));
+        const before = JSON.stringify(listEntryOf(w, 'memory'));
         const cursorBefore = JSON.stringify(cursorCopy(w, 'memory'));
         const m = localReg(w, 'memory').entry;
         reAdd(w, 'memory', { ...m, args: [...m.args!, '--debug'] });
@@ -1161,7 +1162,7 @@ test('an entry update does not write is named and its list entry left unchanged'
         assert.match(c.text, /memory was changed outside alfred-tools/);
         const a = await run(w, ['--apply', 'mcp:serena~local'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        assert.strictEqual(JSON.stringify(listed0(w, 'memory')), before, 'the list keeps memory as it was');
+        assert.strictEqual(JSON.stringify(listEntryOf(w, 'memory')), before, 'the list keeps memory as it was');
         assert.strictEqual(JSON.stringify(cursorCopy(w, 'memory')), cursorBefore, 'and so does Cursor');
         assert.ok(localReg(w, 'memory').entry.args!.includes('--debug'), 'the registration is not touched');
     }
@@ -1189,7 +1190,7 @@ test('update neither re-adds a missing copy nor rewrites a drifted Cursor copy',
         assert.strictEqual(serenaPin(localReg(w, 'serena').entry), '2.2.0', 'Claude Code moves');
         const copy = cursorCopy(w, 'serena');
         assert.ok(copy.args.includes('--extra') && serenaPin(copy) === '2.1.0', 'the drifted Cursor copy is left as it is');
-        assert.strictEqual(localReg(w, 'memory'), undefined, 'memory is not re-added in Claude Code');
+        assert.strictEqual(findLocalReg(w, 'memory'), undefined, 'memory is not re-added in Claude Code');
         assert.ok(!Object.hasOwn(readJson(projectCursor(w)).mcpServers, 'playwright-chrome'), 'playwright-chrome is not re-added in Cursor');
     }
     finally { w.clean(); }
@@ -1228,8 +1229,8 @@ test('cursor-offer: two options, Set them up recommended and first; Not now is k
         writeJson(projectList(w), doc);
         const s = await run(w, ['--apply', 'none', '--input', `cursor-offer:${root}=set`]);
         assert.strictEqual(s.code, 0, s.text);
-        assert.deepStrictEqual(listed0(w, 'serena').clients, ['claude', 'cursor']);
-        assert.deepStrictEqual(cursorCopy(w, 'serena'), listed0(w, 'serena').entry);
+        assert.deepStrictEqual(listEntryOf(w, 'serena').clients, ['claude', 'cursor']);
+        assert.deepStrictEqual(cursorCopy(w, 'serena'), listEntryOf(w, 'serena').entry);
     }
     finally { w.clean(); }
 });
@@ -1253,8 +1254,8 @@ test('cursor-offer from 0.4.x: a root with no list yet is offered in the same up
         // picked with the import: the list is written, then Cursor
         const a = await run(w, ['--apply', 'all', '--input', `cursor-offer:${root}=set`, '--no-refresh']);
         assert.strictEqual(a.code, 0, a.text);
-        assert.deepStrictEqual(listed0(w, 'serena').clients, ['claude', 'cursor']);
-        assert.deepStrictEqual(cursorCopy(w, 'serena'), listed0(w, 'serena').entry);
+        assert.deepStrictEqual(listEntryOf(w, 'serena').clients, ['claude', 'cursor']);
+        assert.deepStrictEqual(cursorCopy(w, 'serena'), listEntryOf(w, 'serena').entry);
     }
     finally { w.clean(); }
 });
@@ -1275,8 +1276,8 @@ test('update\'s Cursor offer asks for a taken name, and an unanswered one is lef
         assert.strictEqual(a.code, 0, a.text);
         assert.match(a.text, /memory: Cursor's .*mcp\.json already has its own memory - left; run \/alfred-tools:configure to choose/);
         assert.deepStrictEqual(cursorCopy(w, 'memory'), mine);
-        assert.deepStrictEqual(listed0(w, 'memory').clients, ['claude']);
-        assert.deepStrictEqual(listed0(w, 'serena').clients, ['claude', 'cursor'], 'the rest of the offer applies');
+        assert.deepStrictEqual(listEntryOf(w, 'memory').clients, ['claude']);
+        assert.deepStrictEqual(listEntryOf(w, 'serena').clients, ['claude', 'cursor'], 'the rest of the offer applies');
         assert.ok(cursorCopy(w, 'serena'));
     }
     finally { w.clean(); }
@@ -1412,7 +1413,7 @@ test('a blocked old-plugin uninstall is a note, not an offer', async () => {
     finally { w.clean(); }
 });
 
-// ---- adopting a hand-added server (Part C2) -------------------------------------------------------------------------
+// ---- adopting a hand-added server -----------------------------------------------------------------------------------
 
 const NINE = ['atlassian', 'github', 'gitlab', 'context7', 'sentry', 'memory', 'serena', 'windows-control', 'playwright-chrome'];
 // a project root whose list names nine servers, all for both apps, a hand-added my-sonarqube beside them with a helper

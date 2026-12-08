@@ -53,7 +53,7 @@ const rowWord = (row: CatalogRow): string => row.id.toUpperCase().replace(/-/g, 
 // order; `found` the default name's entry when it is filled, else the first other, else null. `old` the same for the
 // files 0.1.x read (names only). `context.keyHome`, when the context has one, decides whether files outside the project
 // are read (null: none); else they are.
-export function keyStateOf(row: CatalogRow, routeId: string, context: AskCtx | null | undefined, _alfredEnabled: unknown, scope: string = 'user'): KeyState | null
+export function keyStateOf(row: CatalogRow, routeId: string, context: AskCtx | null | undefined, scope: string = 'user'): KeyState | null
 {
     const route = row.routes && row.routes[routeId];
     if (!route || !context) return null;
@@ -73,7 +73,7 @@ export function keyStateOf(row: CatalogRow, routeId: string, context: AskCtx | n
     {
         const out: NameAt[] = [];
         for (const { file, names } of keys.filledNames(readHome ? list : list.filter(inProject)))
-            for (const name of names) if (keys.offeredName(name, variable, word) && !out.some((nameAt) => nameAt.name === name)) out.push({ name, file });
+            for (const name of names) if (keys.isOfferedName(name, variable, word) && !out.some((nameAt) => nameAt.name === name)) out.push({ name, file });
         return out;
     };
     const names = offered(files);
@@ -97,7 +97,7 @@ const nameOptions = (order: string[], descriptions: Map<string, string>) => orde
 // else the default. An answer is the name, or 'named' for one typed next; null for a route with no key here.
 export function keyNameQuestion(row: CatalogRow, routeId: string, scope: string, context: AskCtx | null | undefined, { current = null }: { current?: string | null | undefined } = {}): Asked<string> | null
 {
-    const keyState = keyStateOf(row, routeId, context, null, scope);
+    const keyState = keyStateOf(row, routeId, context, scope);
     if (!keyState || (keyState.kind === 'stdio' && scope === 'project')) return null;
     const descriptions = new Map<string, string>();
     for (const nameAt of keyState.names) descriptions.set(nameAt.name, `filled in ${nameAt.file}`);
@@ -124,7 +124,7 @@ export function urlNameQuestions(row: CatalogRow, routeId: string, scope: string
 {
     const route = row.routes && row.routes[routeId];
     if (!route || route.runtime !== 'bridge' || !context) return [];
-    const keyState = keyStateOf(row, routeId, context, null, scope);
+    const keyState = keyStateOf(row, routeId, context, scope);
     const word = rowWord(row);
     const key = keyName || routeField(route.helper, row.id, 'helper').var;
     const catalogNames = new Set((route.urlVars || []).map((urlVar) => urlVar.var));
@@ -208,7 +208,7 @@ export function heldKey(entry: ServerEntry, route: CatalogRoute | null | undefin
 
 // Every scope for every row (the user's ruling, 2026-11-10: 'It must give options as user/project/local'). The one left
 // out: project for a stdio route that needs a key, which holds it written in - the committed .mcp.json never carries one.
-export function scopesFor(row: CatalogRow, routeId: string, _context: AskCtx | null | undefined = null): string[]
+export function scopesFor(row: CatalogRow, routeId: string): string[]
 {
     const route = row.routes && row.routes[routeId];
     // a bridge holds names only, never a key (0.4.0)

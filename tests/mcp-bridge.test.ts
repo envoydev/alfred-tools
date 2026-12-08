@@ -8,14 +8,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { alive, put } from './helpers.ts';
+import * as copiedBridge from '../scripts/copied/mcp-bridge.js';
+import * as copiedHelper from '../scripts/copied/mcp-headers.js';
 
 const BRIDGE = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-bridge.js');
 const HELPER = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js');
 // The copied files stay CommonJS: a test that loads one by its path loads it through a require.
-const requireCopied = createRequire(import.meta.url);
 const RUNTIME = path.join(import.meta.dirname, 'fake-runtime.ts');
 const T = 'https://mcp.sentry.dev/mcp/{SENTRY_ORG}/{SENTRY_PROJECT?}';
 const LOCAL = 'http://127.0.0.1:9/mcp/{SENTRY_ORG}/{SENTRY_PROJECT?}';
@@ -25,9 +25,6 @@ const PKG = 'mcp-remote@0.16.0';
 const ARGS_TAIL = ['--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only'];
 const sha = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
-
-const bridge = () => requireCopied(BRIDGE);
-const helper = () => requireCopied(HELPER);
 
 function world()
 {
@@ -51,8 +48,21 @@ function world()
     return { dir, project, root, global, home, log, env, calls, run, clean: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
+// A launch, or a filled URL, that must succeed; and the error of one that must be refused. The other outcome fails the
+// test with what it returned.
+function started<Start extends object>(result: Start | { error: string }): Start
+{
+    if ('error' in result) assert.fail(String(result.error));
+    return result;
+}
+function refusal(result: object): string
+{
+    assert.ok('error' in result && typeof result.error === 'string', `not refused: ${JSON.stringify(result)}`);
+    return result.error;
+}
+
 test('templateNames reads required and a last optional segment, and refuses the rest', () => {
-    const { templateNames } = bridge();
+    const { templateNames } = copiedBridge;
     assert.deepStrictEqual(templateNames(T), [{ name: 'SENTRY_ORG', optional: false }, { name: 'SENTRY_PROJECT', optional: true }]);
     assert.deepStrictEqual(templateNames('https://mcp.sentry.dev/mcp/{SENTRY_ORG}'), [{ name: 'SENTRY_ORG', optional: false }]);
     for (const bad of ['https://h/mcp/{A?}/{B}', 'https://h/mcp/x{A}', 'https://h/mcp/{A}?q=1', 'https://h/mcp/{A}#f', 'https://{A}/mcp', 'https://h/mcp/{1A}', 'https://h/mcp/{A}/{A}'])
@@ -60,17 +70,17 @@ test('templateNames reads required and a last optional segment, and refuses the 
 });
 
 test('fillTemplate drops an empty optional segment and refuses a value that is not a slug', () => {
-    const { fillTemplate } = bridge();
+    const { fillTemplate } = copiedBridge;
     assert.deepStrictEqual(fillTemplate(T, { SENTRY_ORG: 'acme', SENTRY_PROJECT: 'web' }), { url: 'https://mcp.sentry.dev/mcp/acme/web' });
     assert.deepStrictEqual(fillTemplate(T, { SENTRY_ORG: 'acme', SENTRY_PROJECT: '' }), { url: 'https://mcp.sentry.dev/mcp/acme' });
     assert.deepStrictEqual(fillTemplate(T, { SENTRY_ORG: 'acme' }), { url: 'https://mcp.sentry.dev/mcp/acme' });
     const none = fillTemplate(T, {});
-    assert.ok(none.error && none.error.includes('SENTRY_ORG'), JSON.stringify(none));
+    assert.ok(refusal(none).includes('SENTRY_ORG'), JSON.stringify(none));
     for (const bad of ['acme&calc', '../x', 'a b', '-x'])
     {
         const r = fillTemplate(T, { SENTRY_ORG: bad });
-        assert.ok(r.error && r.error.includes('SENTRY_ORG'), `${bad}: ${JSON.stringify(r)}`);
-        assert.ok(!r.error.includes(bad), `the value stays out of the error: ${r.error}`);
+        assert.ok(refusal(r).includes('SENTRY_ORG'), `${bad}: ${JSON.stringify(r)}`);
+        assert.ok(!refusal(r).includes(bad), `the value stays out of the error: ${refusal(r)}`);
     }
 });
 
@@ -80,26 +90,25 @@ test('launch reads each name from the chain: the key from the global root, the s
     {
         put(sec(w.root), 'SENTRY_ORG=acme\n');
         put(sec(w.global), `${K}=${KEY}\n`);
-        const r = bridge().launch([T, K, 'Sentry-Bearer', PKG, w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
-        assert.ok(!r.error, r.error);
+        const r = started(copiedBridge.launch([T, K, 'Sentry-Bearer', PKG, w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' }));
         assert.strictEqual(r.url, 'https://mcp.sentry.dev/mcp/acme');
         assert.strictEqual(r.auth, `Sentry-Bearer ${KEY}`);
         assert.strictEqual(r.keyName, K);
         assert.strictEqual(r.keyFile, sec(w.global));
         assert.strictEqual(r.command, 'npx');
         assert.deepStrictEqual(r.args, ['-y', PKG, r.url, ...ARGS_TAIL]);
-        assert.strictEqual(r.childEnv.PT_BRIDGE_AUTH, `Sentry-Bearer ${KEY}`);
+        assert.strictEqual(r.childEnv['PT_BRIDGE_AUTH'], `Sentry-Bearer ${KEY}`);
         assert.ok(r.args.every((a: string) => !a.includes(KEY)), 'no arg holds the key');
-        const win = bridge().launch([T, K, 'Sentry-Bearer', PKG, w.global], { HOME: w.home, ComSpec: 'C:\\Windows\\system32\\cmd.exe' }, { dir: w.root, platform: 'win32' });
+        const win = started(copiedBridge.launch([T, K, 'Sentry-Bearer', PKG, w.global], { HOME: w.home, ComSpec: 'C:\\Windows\\system32\\cmd.exe' }, { dir: w.root, platform: 'win32' }));
         assert.strictEqual(win.command, 'C:\\Windows\\system32\\cmd.exe');
         assert.deepStrictEqual(win.args, ['/d', '/c', 'npx', '-y', PKG, 'https://mcp.sentry.dev/mcp/acme', ...ARGS_TAIL]);
     }
     finally { w.clean(); }
 });
 
-test('an optional name left empty in the nearest file that has it ends the search: the whole organization (review I3)', () => {
+test('an optional name left empty in the nearest file that has it ends the search: the whole organization', () => {
     const w = world();
-    const at = () => bridge().launch([T, K, 'Sentry-Bearer', PKG, w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
+    const at = () => started(copiedBridge.launch([T, K, 'Sentry-Bearer', PKG, w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' }));
     try
     {
         // the README's 'leave it empty for the whole organization', with another project's slug in the global root
@@ -122,25 +131,25 @@ test('launch refuses http to a host that is not loopback', () => {
     try
     {
         put(sec(w.root), `SENTRY_ORG=acme\n${K}=${KEY}\n`);
-        const at = (t: string) => bridge().launch([t, K, 'Sentry-Bearer', PKG], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
-        assert.ok(at('http://example.com/mcp/{SENTRY_ORG}').error, 'a remote host over http');
-        assert.ok(at('http://[::1]/mcp/{SENTRY_ORG}').error, 'mcp-remote takes only 127.0.0.1 and localhost');
-        const ok = at('http://127.0.0.1:9/mcp/{SENTRY_ORG}');
-        assert.ok(!ok.error, ok.error);
+        const at = (t: string) => copiedBridge.launch([t, K, 'Sentry-Bearer', PKG], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
+        assert.ok(refusal(at('http://example.com/mcp/{SENTRY_ORG}')), 'a remote host over http');
+        assert.ok(refusal(at('http://[::1]/mcp/{SENTRY_ORG}')), 'mcp-remote takes only 127.0.0.1 and localhost');
+        const ok = started(at('http://127.0.0.1:9/mcp/{SENTRY_ORG}'));
         assert.strictEqual(ok.url, 'http://127.0.0.1:9/mcp/acme');
     }
     finally { w.clean(); }
 });
 
-test('launch refuses a URL name that is the key or a credential name, before reading any file (Review Focus 1)', () => {
+test('launch refuses a URL name that is the key or a credential name, before reading any file', () => {
     const w = world();
     try
     {
         // no file at all: the refusal comes before any read
-        const at = (t: string) => bridge().launch([t, K, 'Sentry-Bearer', PKG], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
-        assert.strictEqual(at(`https://mcp.sentry.dev/mcp/{${K}}`).error, `${K} in the URL template names a key - a key never goes in a URL`);
-        assert.strictEqual(at('https://mcp.sentry.dev/mcp/{MY_API_KEY}').error, 'MY_API_KEY in the URL template names a key - a key never goes in a URL');
-        assert.ok(!/names a key/.test(at('https://mcp.sentry.dev/mcp/{SENTRY_ORG}').error || ''), 'a plain name is not refused as a key');
+        const at = (t: string) => copiedBridge.launch([t, K, 'Sentry-Bearer', PKG], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
+        assert.strictEqual(refusal(at(`https://mcp.sentry.dev/mcp/{${K}}`)), `${K} in the URL template names a key - a key never goes in a URL`);
+        assert.strictEqual(refusal(at('https://mcp.sentry.dev/mcp/{MY_API_KEY}')), 'MY_API_KEY in the URL template names a key - a key never goes in a URL');
+        const plain = at('https://mcp.sentry.dev/mcp/{SENTRY_ORG}');
+        assert.ok(!('error' in plain) || !/names a key/.test(plain.error), 'a plain name is not refused as a key');
     }
     finally { w.clean(); }
 });
@@ -161,7 +170,7 @@ test('the bridge starts mcp-remote with the key in its env only', () => {
     finally { w.clean(); }
 });
 
-test('a missing key exits 1 before npx starts, naming the files (Review Focus 2)', () => {
+test('a missing key exits 1 before npx starts, naming the files', () => {
     const w = world();
     try
     {
@@ -170,13 +179,13 @@ test('a missing key exits 1 before npx starts, naming the files (Review Focus 2)
         assert.strictEqual(r.status, 1);
         const lines = r.stderr.trim().split('\n');
         assert.strictEqual(lines.length, 1, r.stderr);
-        assert.ok(lines[0]!.startsWith(`mcp-bridge: no value for ${K} in ${sec(w.root)}, `), String(lines[0]));
+        assert.ok(String(lines[0]).startsWith(`mcp-bridge: no value for ${K} in ${sec(w.root)}, `), String(lines[0]));
         assert.deepStrictEqual(w.calls(), [], 'npx never ran');
     }
     finally { w.clean(); }
 });
 
-test('a bridge beside helper 3, or with no helper, exits 1 naming /alfred-tools:fix (Review Focus 3)', () => {
+test('a bridge beside helper 3, or with no helper, exits 1 naming /alfred-tools:fix', () => {
     const w = world();
     try
     {
@@ -210,7 +219,7 @@ test('a bad value, or a usage error, exits 1 with one line naming no value', () 
     finally { w.clean(); }
 });
 
-test('a URL value equal to the key exits 1 before npx, naming the variable and never the value (review)', () => {
+test('a URL value equal to the key exits 1 before npx, naming the variable and never the value', () => {
     const w = world();
     try
     {
@@ -227,8 +236,10 @@ test('a URL value equal to the key exits 1 before npx, naming the variable and n
 
 const SQ = 'https://mcp.example.dev/mcp/{SENTRY_ORG}';
 const ORG_PAIR = ['--header', 'SONARQUBE_ORG=SONARQUBE_ORG'];
-const launchWith = (w: ReturnType<typeof world>, pairs: string[], extra: Record<string, string> = {}, helperStub?: object) =>
-    bridge().launch([SQ, K, 'Sentry-Bearer', PKG, w.global, ...pairs], { HOME: w.home, ...extra }, { dir: w.root, platform: 'darwin', ...(helperStub ? { helper: helperStub } : {}) });
+// what helper 5 exports, and so all the bridge may call on a helper beside it
+type HelperFive = Pick<typeof copiedHelper, 'HELPER_VERSION' | 'valueIn' | 'readDotenv' | 'authValue' | 'chainOf'>;
+const launchWith = (w: ReturnType<typeof world>, pairs: string[], extra: Record<string, string> = {}, helperStub?: HelperFive) =>
+    copiedBridge.launch([SQ, K, 'Sentry-Bearer', PKG, w.global, ...pairs], { HOME: w.home, ...extra }, { dir: w.root, platform: 'darwin', ...(helperStub ? { helper: helperStub as typeof copiedHelper } : {}) });
 
 test('a =pair reaches mcp-remote through the env only', () => {
     const w = world();
@@ -236,16 +247,15 @@ test('a =pair reaches mcp-remote through the env only', () => {
     {
         put(sec(w.root), 'SENTRY_ORG=acme\nSONARQUBE_ORG=orgval\n');
         put(sec(w.global), `${K}=${KEY}\n`);
-        const r = launchWith(w, ORG_PAIR);
-        assert.ok(!r.error, r.error);
+        const r = started(launchWith(w, ORG_PAIR));
         assert.deepStrictEqual(r.args, ['-y', PKG, r.url, '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--header', 'SONARQUBE_ORG:${PT_BRIDGE_H1}', '--transport', 'http-only']);
-        assert.strictEqual(r.childEnv.PT_BRIDGE_H1, 'orgval');
+        assert.strictEqual(r.childEnv['PT_BRIDGE_H1'], 'orgval');
         assert.ok(r.args.every((a: string) => !a.includes('orgval') && !a.includes(KEY)), 'no arg holds a value');
         // numbered from 1 in the order the pairs appear
         put(sec(w.root), 'SENTRY_ORG=acme\nSONARQUBE_ORG=orgval\nX_OTHER=second\n');
-        const two = launchWith(w, [...ORG_PAIR, '--header', 'X-Other=X_OTHER']);
+        const two = started(launchWith(w, [...ORG_PAIR, '--header', 'X-Other=X_OTHER']));
         assert.deepStrictEqual(two.args.slice(5, 9), ['--header', 'SONARQUBE_ORG:${PT_BRIDGE_H1}', '--header', 'X-Other:${PT_BRIDGE_H2}']);
-        assert.strictEqual(two.childEnv.PT_BRIDGE_H2, 'second');
+        assert.strictEqual(two.childEnv['PT_BRIDGE_H2'], 'second');
     }
     finally { w.clean(); }
 });
@@ -256,8 +266,7 @@ test('a :pair goes in argv', () => {
     {
         put(sec(w.root), 'SENTRY_ORG=acme\n');
         put(sec(w.global), `${K}=${KEY}\n`);
-        const r = launchWith(w, ['--header', 'SONARQUBE_READ_ONLY:true', '--header', 'SONARQUBE_TOOLSETS:issues,projects']);
-        assert.ok(!r.error, r.error);
+        const r = started(launchWith(w, ['--header', 'SONARQUBE_READ_ONLY:true', '--header', 'SONARQUBE_TOOLSETS:issues,projects']));
         assert.deepStrictEqual(r.args.slice(5, 9), ['--header', 'SONARQUBE_READ_ONLY:true', '--header', 'SONARQUBE_TOOLSETS:issues,projects']);
         assert.ok(!Object.keys(r.childEnv).some((n) => n.startsWith('PT_BRIDGE_H')), 'a fixed value needs no env');
     }
@@ -273,11 +282,10 @@ test('an empty =pair is left out and takes no number', () => {
         for (const text of ['SENTRY_ORG=acme\nSONARQUBE_ORG=\n', 'SENTRY_ORG=acme\n'])
         {
             put(sec(w.root), text);
-            const r = launchWith(w, [...ORG_PAIR, '--header', 'X-Other=X_OTHER']);
-            assert.ok(!r.error, r.error);
+            const r = started(launchWith(w, [...ORG_PAIR, '--header', 'X-Other=X_OTHER']));
             assert.deepStrictEqual(r.args.slice(5, 7), ['--header', 'X-Other:${PT_BRIDGE_H1}']);
             assert.ok(!r.args.some((a: string) => a.startsWith('SONARQUBE_ORG')), 'no SONARQUBE_ORG header');
-            assert.strictEqual(r.childEnv.PT_BRIDGE_H1, 'second');
+            assert.strictEqual(r.childEnv['PT_BRIDGE_H1'], 'second');
             assert.ok(!('PT_BRIDGE_H2' in r.childEnv));
         }
     }
@@ -291,8 +299,8 @@ test('a VAR equal to the key name is refused', () => {
         put(sec(w.root), 'SENTRY_ORG=acme\n');
         put(sec(w.global), `${K}=${KEY}\n`);
         const r = launchWith(w, ['--header', `X-Token=${K}`]);
-        assert.ok(r.error?.includes(K), JSON.stringify(r));
-        assert.ok(!r.error.includes(KEY), 'the value stays out of the error');
+        assert.ok(refusal(r).includes(K), JSON.stringify(r));
+        assert.ok(!refusal(r).includes(KEY), 'the value stays out of the error');
     }
     finally { w.clean(); }
 });
@@ -304,8 +312,8 @@ test('a value equal to the key is refused, naming the VAR and never the value', 
         put(sec(w.root), `SENTRY_ORG=acme\nSONARQUBE_ORG=${KEY}\n`);
         put(sec(w.global), `${K}=${KEY}\n`);
         const r = launchWith(w, ORG_PAIR);
-        assert.ok(r.error?.includes('SONARQUBE_ORG'), JSON.stringify(r));
-        assert.ok(!r.error.includes(KEY), 'the value stays out of the error');
+        assert.ok(refusal(r).includes('SONARQUBE_ORG'), JSON.stringify(r));
+        assert.ok(!refusal(r).includes(KEY), 'the value stays out of the error');
     }
     finally { w.clean(); }
 });
@@ -317,7 +325,7 @@ test('a bad pair, or a second root, is a usage error', () => {
         put(sec(w.root), 'SENTRY_ORG=acme\n');
         put(sec(w.global), `${K}=${KEY}\n`);
         for (const bad of [['--header'], ['--header', 'Authorization=SONARQUBE_ORG'], ['--header', 'authorization:x'], ['--header', 'X=1BAD'], ['--header', 'X:a b'], ['--header', 'X'], [w.root]])
-            assert.ok(launchWith(w, bad).error?.startsWith('usage: node mcp-bridge.js'), JSON.stringify(bad));
+            assert.ok(refusal(launchWith(w, bad)).startsWith('usage: node mcp-bridge.js'), JSON.stringify(bad));
     }
     finally { w.clean(); }
 });
@@ -328,10 +336,9 @@ test('it runs beside helper 5', () => {
     {
         put(sec(w.root), 'SENTRY_ORG=acme\nSONARQUBE_ORG=orgval\n');
         put(sec(w.global), `${K}=${KEY}\n`);
-        const { valueIn, readDotenv, authValue, chainOf } = helper();
-        const r = launchWith(w, [...ORG_PAIR, '--header', 'SONARQUBE_READ_ONLY:true'], {}, { HELPER_VERSION: 5, valueIn, readDotenv, authValue, chainOf });
-        assert.ok(!r.error, r.error);
-        assert.strictEqual(r.childEnv.PT_BRIDGE_H1, 'orgval');
+        const { valueIn, readDotenv, authValue, chainOf } = copiedHelper;
+        const r = started(launchWith(w, [...ORG_PAIR, '--header', 'SONARQUBE_READ_ONLY:true'], {}, { HELPER_VERSION: 5, valueIn, readDotenv, authValue, chainOf }));
+        assert.strictEqual(r.childEnv['PT_BRIDGE_H1'], 'orgval');
         // and as a process, with the helper file in the root carrying number 5
         const copy = fs.readFileSync(HELPER, 'utf8').replace(/HELPER_VERSION = \d+;/, 'HELPER_VERSION = 5;');
         fs.writeFileSync(path.join(w.root, 'mcp-headers.js'), copy);
@@ -380,7 +387,7 @@ test('SIGTERM to the bridge, or its stdin closing, ends mcp-remote and the bridg
     finally { w.clean(); }
 });
 
-test('a root under a type-module package.json runs with its own commonjs package.json (Review Focus 5)', () => {
+test('a root under a type-module package.json runs with its own commonjs package.json', () => {
     const w = world();
     try
     {
@@ -397,14 +404,14 @@ test('a root under a type-module package.json runs with its own commonjs package
     finally { w.clean(); }
 });
 
-test('the bridge requires only node: modules and ./mcp-headers.js, and its CREDENTIAL equals keys.js', () => {
+test('the bridge requires only node: modules and ./mcp-headers.js, and its CREDENTIAL pattern takes a key name, not a URL name', () => {
     const src = fs.readFileSync(BRIDGE, 'utf8');
-    assert.match(src.split(/\r?\n/)[0]!, /^\/\/ alfred-tools mcp-bridge 4$/, 'the first line, CRLF or LF (roots.js SHIPPED_LINE reads both)');
+    assert.match(src.split(/\r?\n/)[0]!, /^\/\/ alfred-tools mcp-bridge 4$/, 'the first line, CRLF or LF (roots.ts SHIPPED_LINE reads both)');
     const reqs = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
     assert.ok(reqs.length && reqs.every((r) => r!.startsWith('node:') || r === './mcp-headers.js'), reqs.join(', '));
-    const b = bridge();
+    const b = copiedBridge;
     assert.strictEqual(b.BRIDGE_VERSION, 4);
     assert.strictEqual(b.NEEDS_HELPER, 4);
     assert.ok(b.CREDENTIAL.test('MY_API_KEY') && !b.CREDENTIAL.test('SENTRY_ORG'));
-    assert.strictEqual(helper().HELPER_VERSION, 6);
+    assert.strictEqual(copiedHelper.HELPER_VERSION, 6);
 });

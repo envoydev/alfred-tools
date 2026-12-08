@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// JSON shape checks that need no test runner: every shipped JSON file parses, the manifest has the one version and the
-// id that must never change, and no component path in a command or skill points outside ${CLAUDE_PLUGIN_ROOT}.
+// The repo's own lint: the shipped JSON and the manifest, the commands' script calls, allowed-tools and ask blocks, the
+// copied files' versions and digests, local paths, and the names and types rules over scripts/.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -8,11 +8,12 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { parseAskBlocks, problemsOf } from './ask-blocks.ts';
 import { sendsToOther, walkTexts } from './ask-texts.ts';
-import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES, isManualCommand } from './lint-rules.ts';
+import { ABBREVIATIONS, BRIDGE_FIRST_LINE, CALL, CATALOG_PATH, FIRST_CALL, HELPER_FIRST_LINE, INDEX_CALLBACKS, INDEX_LOOKUPS, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE,
+    ONE_LETTER_OK, PLUGIN_ROOT_CALL, READ_ONLY_FLAG, SERENA_FIRST_LINE, WRITES, isManualCommand } from './lint-rules.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const problems: string[] = [];
-const need = (cond: unknown, msg: string) => { if (!cond) problems.push(msg); };
+const need = (holds: unknown, problem: string) => { if (!holds) problems.push(problem); };
 // The copied files stay CommonJS, so they load through a require; an ES module loads by its file URL.
 const requireCopied = createRequire(import.meta.url);
 
@@ -21,7 +22,7 @@ const docs: Record<string, { name?: string; version?: string } | undefined> = {}
 for (const rel of jsonFiles)
 {
     try { docs[rel] = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8')); }
-    catch (caught) { const err = caught as Error; problems.push(`${rel}: ${err.message}`); }
+    catch (caught) { problems.push(`${rel}: ${caught instanceof Error ? caught.message : String(caught)}`); }
 }
 
 const manifest = docs['.claude-plugin/plugin.json'] || {};
@@ -34,9 +35,9 @@ need(manifest.version === (docs['package.json'] || {}).version, 'package.json ve
 const textFiles: string[] = [];
 for (const dir of ['commands', 'skills'])
 {
-    const walk = (d: string) => fs.existsSync(d) && fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
-        const p = path.join(d, e.name);
-        if (e.isDirectory()) walk(p); else if (p.endsWith('.md')) textFiles.push(p);
+    const walk = (dir: string) => fs.existsSync(dir) && fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+        const child = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(child); else if (child.endsWith('.md')) textFiles.push(child);
     });
     walk(path.join(root, dir));
 }
@@ -49,7 +50,7 @@ for (const file of textFiles)
             problems.push(`${path.relative(root, file)}:${i + 1}: a script call must be node "\${CLAUDE_PLUGIN_ROOT}/dist/<entry>.mjs"`);
         if (OLD_ENTRY_CALL.test(line))
             problems.push(`${path.relative(root, file)}:${i + 1}: a call of a source entry (scripts/<entry>.ts) - the commands run the bundles in dist/`);
-        if (/(?<!CLAUDE_PLUGIN_ROOT\}\/)catalog\/[a-z-]+\.json/.test(line) && /node|--catalog/.test(line) && !/\$\{CLAUDE_PLUGIN_ROOT\}\/catalog/.test(line))
+        if (CATALOG_PATH.test(line) && /node|--catalog/.test(line) && !/\$\{CLAUDE_PLUGIN_ROOT\}\/catalog/.test(line))
             problems.push(`${path.relative(root, file)}:${i + 1}: a catalog path must go through \${CLAUDE_PLUGIN_ROOT}`);
     });
 }
@@ -57,8 +58,8 @@ for (const file of textFiles)
 // allowed-tools is a pre-approval: WRITES (tests/lint-rules.ts) names the calls it must not cover.
 for (const file of textFiles)
 {
-    const m = /^allowed-tools:\s*(.+)$/m.exec(fs.readFileSync(file, 'utf8'));
-    if (m && WRITES.test(m[1]!)) problems.push(`${path.relative(root, file)}: allowed-tools pre-approves a script that writes (list only --detect, --questions; update's --questions with --no-refresh)`);
+    const match = /^allowed-tools:\s*(.+)$/m.exec(fs.readFileSync(file, 'utf8'));
+    if (match && WRITES.test(match[1]!)) problems.push(`${path.relative(root, file)}: allowed-tools pre-approves a script that writes (list only --detect, --questions; update's --questions with --no-refresh)`);
 }
 
 // Ask blocks: 2 to 4 options, one '(Recommended)' and it first, labels equal to asks.STATIC (tests/ask-blocks.ts).
@@ -74,12 +75,12 @@ for (const file of textFiles)
 {
     fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
         if (/^allowed-tools:/.test(line)) return;
-        for (const m of line.matchAll(CALL))
+        for (const match of line.matchAll(CALL))
         {
             const at = `${path.relative(root, file)}:${i + 1}`;
-            if (!m[2]!.includes(DATA)) problems.push(`${at}: ${m[1]}.mjs call without ${DATA}`);
-            const ro = /--(?:detect|questions|check)\b/.exec(m[2]!);
-            if (ro && ro.index !== 0) problems.push(`${at}: ${m[1]}.mjs call - ${ro[0]} must be its first argument`);
+            if (!match[2]!.includes(DATA)) problems.push(`${at}: ${match[1]}.mjs call without ${DATA}`);
+            const readOnlyFlag = READ_ONLY_FLAG.exec(match[2]!);
+            if (readOnlyFlag && readOnlyFlag.index !== 0) problems.push(`${at}: ${match[1]}.mjs call - ${readOnlyFlag[0]} must be its first argument`);
         }
     });
 }
@@ -120,8 +121,8 @@ for (const file of commandFiles)
     if (!prereq || !/one tool per call/.test(prereq[1]!.replace(/\s+/g, ' '))) problems.push(`${rel}: the Prerequisites step asks a missing prerequisite one tool per call`);
 }
 
-// No text sends the user to the Other field (spec D8): every question the walk can put (tests/ask-texts.ts, Task 4's
-// four fixtures), and every line of a command or skill, its ask blocks included - the model repeats what a command says.
+// No text sends the user to the Other field (spec D8): every question the walk can put (tests/ask-texts.ts, its four
+// fixtures), and every line of a command or skill, its ask blocks included - the model repeats what a command says.
 for (const { where, text } of walkTexts()) if (sendsToOther(text)) problems.push(`asks.all (${where}): sends the user to Other: ${text}`);
 for (const file of textFiles)
     fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
@@ -141,8 +142,8 @@ const HELPER_SHA256: Record<number, string> = {
 {
     const rel = path.join('scripts', 'copied', 'mcp-headers.js');
     const text = fs.readFileSync(path.join(root, rel), 'utf8');
-    const helper = requireCopied(path.join(root, rel));
-    const first = /^\/\/ alfred-tools mcp-headers (\d+)\r?$/m.exec(text.split('\n')[0]!);
+    const helper: typeof import('../scripts/copied/mcp-headers.js') = requireCopied(path.join(root, rel));
+    const first = HELPER_FIRST_LINE.exec(text.split('\n')[0]!);
     need(first, `${rel}: the first line must be '// alfred-tools mcp-headers <version>'`);
     if (first)
     {
@@ -166,8 +167,8 @@ const BRIDGE_SHA256: Record<number, string> = {
 {
     const rel = path.join('scripts', 'copied', 'mcp-bridge.js');
     const text = fs.readFileSync(path.join(root, rel), 'utf8');
-    const bridge = requireCopied(path.join(root, rel));
-    const first = /^\/\/ alfred-tools mcp-bridge (\d+)\r?$/m.exec(text.split('\n')[0]!);
+    const bridge: typeof import('../scripts/copied/mcp-bridge.js') = requireCopied(path.join(root, rel));
+    const first = BRIDGE_FIRST_LINE.exec(text.split('\n')[0]!);
     need(first, `${rel}: the first line must be '// alfred-tools mcp-bridge <version>'`);
     if (first)
     {
@@ -188,7 +189,7 @@ const BRIDGE_SHA256: Record<number, string> = {
     }
     const keysSrc = fs.readFileSync(path.join(root, 'scripts', 'keys', 'keys.ts'), 'utf8');
     const pattern = /const credentialName = \(name(?::\s*\w+)?\)(?::\s*\w+)? => (\/[^/]+\/[a-z]*)\.test/.exec(keysSrc);
-    need(pattern && String(bridge.CREDENTIAL) === pattern[1], `${rel}: CREDENTIAL is not keys.js credentialName's pattern`);
+    need(pattern && String(bridge.CREDENTIAL) === pattern[1], `${rel}: CREDENTIAL is not keys.ts credentialName's pattern`);
 }
 
 // serena's context file (0.5.0, D7): its number on the first line, and each number's bytes pinned like the helper's
@@ -199,7 +200,7 @@ const SERENA_CONTEXT_SHA256: Record<number, string> = {
 {
     const rel = path.join('scripts', 'copied', 'serena-context.yml');
     const text = fs.readFileSync(path.join(root, rel), 'utf8');
-    const first = /^# alfred-tools serena-context (\d+)\r?$/.exec(text.split('\n')[0]!);
+    const first = SERENA_FIRST_LINE.exec(text.split('\n')[0]!);
     need(first, `${rel}: the first line must be '# alfred-tools serena-context <version>'`);
     if (first)
     {
@@ -213,30 +214,24 @@ const SERENA_CONTEXT_SHA256: Record<number, string> = {
 
 // Public repo: no absolute local path and no home directory in anything shipped.
 const scan = (rel: string): void => {
-    const p = path.join(root, rel);
-    for (const e of fs.readdirSync(p, { withFileTypes: true }))
+    const full = path.join(root, rel);
+    for (const entry of fs.readdirSync(full, { withFileTypes: true }))
     {
-        if (['.git', 'node_modules', '.alfred'].includes(e.name) || e.name === '.DS_Store') continue;
-        const q = path.join(rel, e.name);
-        if (e.isDirectory()) { scan(q); continue; }
-        if (!/\.(md|json|js|ts)$/.test(e.name)) continue;
-        if (q === path.join('tests', 'lint.ts')) continue;
-        const body = fs.readFileSync(path.join(root, q), 'utf8');
-        const m = body.match(LOCAL_PATH);
-        if (m && !q.startsWith('tests' + path.sep) && !q.startsWith('docs' + path.sep) && !q.startsWith('.claude' + path.sep)) problems.push(`${q}: absolute local path ${m[0]}`);
+        if (['.git', 'node_modules', '.alfred'].includes(entry.name) || entry.name === '.DS_Store') continue;
+        const file = path.join(rel, entry.name);
+        if (entry.isDirectory()) { scan(file); continue; }
+        if (!/\.(md|json|js|ts)$/.test(entry.name)) continue;
+        if (file === path.join('tests', 'lint.ts')) continue;
+        const body = fs.readFileSync(path.join(root, file), 'utf8');
+        const match = body.match(LOCAL_PATH);
+        if (match && !file.startsWith('tests' + path.sep) && !file.startsWith('docs' + path.sep) && !file.startsWith('.claude' + path.sep)) problems.push(`${file}: absolute local path ${match[0]}`);
     }
 };
 scan('.');
 
 // Names that say what they hold (spec, Names): no one-letter binding or property in scripts/ but i, j, k and
-// _, and none of the abbreviations the plan names.
-const ONE_LETTER_OK = new Set(['i', 'j', 'k', '_']);
-const ABBREVIATIONS = new Set(['inv', 'res', 'ret', 'opts', 'cfg', 'fn', 'cb', 'obj', 'arr', 'str', 'val', 'acc', 'cur', 'idx', 'el', 'tmpl', 'rctx', 'ws', 'ctx']);
-// i, j and k name a numeric index only: a for loop's counter, the result of an index lookup, the index parameter of an
-// array callback, a parameter typed number, or the index of `for (const [i, item] of list.entries())` (never a key of
-// `Object.entries(object)`).
-const INDEX_LOOKUPS = new Set(['indexOf', 'lastIndexOf', 'findIndex', 'findLastIndex']);
-const INDEX_CALLBACKS: Record<string, number> = { map: 1, flatMap: 1, filter: 1, forEach: 1, find: 1, findIndex: 1, findLast: 1, findLastIndex: 1, some: 1, every: 1, reduce: 2 };
+// _, and none of the abbreviations the plan names (ONE_LETTER_OK, ABBREVIATIONS, INDEX_LOOKUPS and INDEX_CALLBACKS are
+// tests/lint-rules.ts's).
 const calledName = (call: ts.Node): string | null => ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : null;
 const holdsLookup = (node: ts.Node): boolean => (calledName(node) !== null && INDEX_LOOKUPS.has(calledName(node)!)) || (ts.forEachChild(node, (child) => holdsLookup(child) || undefined) ?? false);
 function isIndex(node: ts.Node): boolean

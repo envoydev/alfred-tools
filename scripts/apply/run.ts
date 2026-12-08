@@ -39,7 +39,7 @@ import { GITIGNORE_ALL, ROLLBACK_FILE } from './constants.ts';
 import type { Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
 import type { ApplyCtx, ApplyOptions, ApplyPlan, ApplyReport, Call, StepResult, Status } from './types.ts';
 
-// One operation, `call` the run's CLI runner. -> { ok, detail, unchanged? }
+// One operation, `call` the run's CLI runner.
 function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
 {
     switch (step.op)

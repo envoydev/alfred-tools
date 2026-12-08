@@ -6,7 +6,8 @@
 // retired-declined=<id>~<scope>,...] [--tmp <dir>] changes the install. Each takes --project, --no-refresh and --data:
 // the plugin's data folder, whose roots map finds the records - a server left on its own (spec D6) is skipped.
 //
-// An offer id is `plugin:<plugin id>~<scope>`, `mcp:<name>~<scope>`, `helper:<file>` (an
+// An offer id is `plugin:<plugin id>~<scope>`, `mcp:<name>~<scope>`, `cursor-pin:<name>~<scope>` (Cursor's bridge copy),
+// `cursor-offer:<root>`, `helper:<file>` (an
 // mcp-headers.js copy older than this plugin's), `bridge:<file>`, `context:<file>` (serena's, 0.5.0), or `upgrade:<fix id>:<name>~<scope>` (`:<path>` for a
 // file or folder finding, `:<plugin id>~<scope>` for retired-plugin); `all` is every offer whose newer version is known. A plugin whose
 // marketplace lists no version cannot be compared ahead: it is listed as unchecked, and `claude plugin update` is the
@@ -32,11 +33,10 @@ import { helperOffers, upgradeOffers } from './offers-files.ts';
 import * as rename from '../fix/rename.ts';
 import { signInNames } from './sign-in-moves.ts';
 import { FAMILIES } from '../roots/roots.ts';
-import type { Env } from '../core/types.ts';
+import type { Env, MachineProbe } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { RunCli } from '../apply/types.ts';
-import type { MachineProbe } from '../core/types.ts';
 import type { Offer, Registry, UpdateCheck, UpdateCtx, UpgradeOffer } from './types.ts';
 
 // ---- check -----------------------------------------------------------------------------------------------------------
@@ -50,7 +50,6 @@ export function makeCtx({ inventory: inventory, project, catalog = catalogLib.lo
     };
 }
 
-// -> { offers, unchecked, skipped, held, errors, notes, waiting }
 export async function checkUpdates(context: UpdateCtx): Promise<UpdateCheck>
 {
     const out: UpdateCheck = { offers: [], unchecked: [], skipped: [], held: [], errors: [], notes: [], waiting: 0, outside: changedOutside(context.inventory, context.catalog), cursorOffers: [] };

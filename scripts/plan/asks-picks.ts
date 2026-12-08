@@ -1,4 +1,5 @@
 // The pick questions: which tools, in calls of at most four, and which apps.
+import { CHOICE } from '../core/constants.ts';
 import { installedOf, fromHere, otherWindowsMcp } from '../inventory/inventory.ts';
 import * as roots from '../roots/roots.ts';
 import { HEADER, capitalized } from './asks-keys.ts';
@@ -111,7 +112,7 @@ export function pickQuestions(inventory: Inventory, catalog: Catalog, existing: 
     return packed(items, { id: 'pick', question: 'which tools do you want to install?', none: 'install nothing' });
 }
 
-const leftAlone = (inventory: Inventory, installed: Installed) => installed.kind === 'mcp' && inventory.registrations.some((registration) => registration.name === installed.name && registration.scope === installed.scope && registration.choice === 'own');
+const leftAlone = (inventory: Inventory, installed: Installed) => installed.kind === 'mcp' && inventory.registrations.some((registration) => registration.name === installed.name && registration.scope === installed.scope && registration.choice === CHOICE.own);
 
 // Every catalog registration installed here, one item each (a row at two scopes is two), grouped. An
 // inherited server is not here: it is changed by running the command in its own folder, and one left on its own is in

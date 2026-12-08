@@ -21,13 +21,12 @@ import * as roots from '../../scripts/roots/roots.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import * as existing from '../../scripts/inventory/existing.ts';
 import { runUpdateCommand } from '../../scripts/update/command.ts';
-import * as fake from '../fake-mcp-http.ts';
 import type { McpsList } from '../../scripts/mcps-list/types.ts';
 import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import { noMachine } from '../fix-helpers.ts';
 import { readJson } from '../helpers.ts';
-import { approveProjectServers, skipAll } from './matrix-helpers.ts';
+import { approveProjectServers, skipAll, fill } from './matrix-helpers.ts';
 
 // Does `text` name `folder`? As written, with '/' (a helper path on Windows) or JSON-escaped (a stringified entry)
 const namesFolder = (text: string, folder: string): boolean => [folder, folder.replace(/\\/g, '/'), JSON.stringify(folder).slice(1, -1)].some((form) => text.includes(form));
@@ -166,7 +165,7 @@ test('R1 - a 0.4.0 machine: one update moves both folders, imports the record in
     assert.deepStrictEqual(r.plan.errors, [], r.rendered);
     assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`);
     const gitlabKey = key();
-    fake.fill(path.join(dir, NEW, roots.FILES.secrets), 'GITLAB_TOKEN', gitlabKey);
+    fill(path.join(dir, NEW, roots.FILES.secrets), 'GITLAB_TOKEN', gitlabKey);
     const servers = age(h, dir, { record: true });
     assert.deepStrictEqual(servers.map((s) => `${s.name}~${s.scope}`).sort(), ['gitlab~project', 'memory~project', 'sentry~user']);
     assert.ok(readJson(path.join(dir, '.mcp.json')).mcpServers.gitlab.headersHelper.includes(OLD), 'the 0.4.0 registration names the old folder');
@@ -205,7 +204,7 @@ test('R2 - a pre-rename 0.5.0 machine: lists, Cursor\'s copies, the old kept mar
     // this case moves
     fs.mkdirSync(path.join(dir, NEW), { recursive: true });
     const c7Key = key();
-    fake.fill(path.join(dir, NEW, roots.FILES.secrets), 'CONTEXT7_API_KEY', c7Key);
+    fill(path.join(dir, NEW, roots.FILES.secrets), 'CONTEXT7_API_KEY', c7Key);
     const r = h.run(dir, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'project' }, memory: { scope: 'project' }, gitlab: { scope: 'user', token: true } } });
     assert.deepStrictEqual(r.plan.errors, [], r.rendered);
     assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`);

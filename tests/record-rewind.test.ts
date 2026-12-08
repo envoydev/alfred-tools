@@ -9,16 +9,16 @@ import { advanceTo, inv, MAC, record, start } from './record-helpers.ts';
 import type { State } from './record-helpers.ts';
 import type { Answers, Picks, RecordResult } from '../scripts/plan/types.ts';
 
-const I = inv(MAC);
+const inventory = inv(MAC);
 
 // the walk to its end, the first option of every question
-function walked(rows: string[], extra: Picks = {}, from: State = start(I, { rows, ...extra })): State
+function walked(rows: string[], extra: Picks = {}, from: State = start(inventory, { rows, ...extra })): State
 {
     return advanceTo(from, 'done');
 }
 const eachWalk = (rows: string[], extra: Picks = {}) => walked(rows, { walk: 'each', done: ['clients', 'settings'], ...extra });
 // the whole walk from the first question, each tool set up in turn
-const everything = (rows: string[]): State => walked([], {}, record(record(start(I, { rows })), { settings: rows.length === 1 ? `Set ${rows[0]} up` : 'Set each tool' }));
+const everything = (rows: string[]): State => walked([], {}, record(record(start(inventory, { rows })), { settings: rows.length === 1 ? `Set ${rows[0]} up` : 'Set each tool' }));
 const files = (result: RecordResult): { picks: Picks; answers: Answers } =>
 {
     assert.ok(!('refused' in result), 'refused' in result ? result.refused : '');
@@ -40,7 +40,7 @@ test('rewinding a tool drops its steps and what they wrote, and keeps another to
     assert.strictEqual(after.picks.names?.['gitlab'], undefined);
     assert.strictEqual(after.picks.tokens?.['gitlab'], undefined);
     assert.deepStrictEqual(after.answers.picks!['gitlab'], {});
-    assert.deepStrictEqual(after.picks.scopes, { sentry: state.picks.scopes!['sentry'] });
+    assert.deepStrictEqual(after.picks.scopes, { sentry: state.picks.scopes['sentry'] });
     assert.deepStrictEqual(after.answers.picks!['sentry'], state.answers.picks!['sentry']);
     assert.deepStrictEqual(stepsOf(after.picks, 'sentry'), stepsOf(state.picks, 'sentry'));
     assert.ok(stepsOf(state.picks, 'sentry').every((id) => after.picks.done!.includes(id)));
@@ -79,18 +79,18 @@ test('rewinding clients drops only that step', () => {
 });
 
 test('rewinding a pick skipped before any of its steps were recorded un-skips it', () => {
-    const state = start(I, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'] });
+    const state = start(inventory, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'] });
     const skipped = files(skipPick(state.picks, state.answers, 'gitlab'));
     const back = files(rewindPick(skipped.picks, skipped.answers, 'gitlab'));
     assert.deepStrictEqual(back.picks.skipped, []);
     assert.deepStrictEqual(back.picks.done, skipped.picks.done);
     assert.deepStrictEqual(back.answers, skipped.answers);
-    const again = walked([], {}, start(I, back.picks, back.answers));
+    const again = walked([], {}, start(inventory, back.picks, back.answers));
     assert.notStrictEqual(again.answers.picks?.['gitlab'], undefined);
 });
 
 test('rewinding a pick that is neither recorded nor skipped is still refused', () => {
-    const state = start(I, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'], skipped: ['sentry'] });
+    const state = start(inventory, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'], skipped: ['sentry'] });
     assert.deepStrictEqual(rewindPick(state.picks, state.answers, 'memory'), { refused: "'memory' has no recorded answer to change" });
 });
 
@@ -101,23 +101,23 @@ test('rewinding a pick with no recorded step is refused', () => {
 });
 
 test('a skipped tool is not seeded again after a rewind and a record', () => {
-    const state = start(I, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'] });
+    const state = start(inventory, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'] });
     const skipped = files(skipPick(state.picks, state.answers, 'gitlab'));
-    const walkedOn = walked([], {}, start(I, skipped.picks, skipped.answers));
+    const walkedOn = walked([], {}, start(inventory, skipped.picks, skipped.answers));
     const rewound = files(rewindPick(walkedOn.picks, walkedOn.answers, 'sentry'));
-    const again = walked([], {}, start(I, rewound.picks, rewound.answers));
+    const again = walked([], {}, start(inventory, rewound.picks, rewound.answers));
     assert.strictEqual(again.answers.picks?.['gitlab'], undefined);
     assert.notStrictEqual(again.answers.picks?.['sentry'], undefined);
 });
 
 test('rewinding a skipped tool un-skips it, and its record writes it again', () => {
-    const state = start(I, { rows: ['gitlab'], walk: 'each', done: ['clients', 'settings'] });
+    const state = start(inventory, { rows: ['gitlab'], walk: 'each', done: ['clients', 'settings'] });
     const skipped = files(skipPick(state.picks, state.answers, 'gitlab'));
-    const once = walked([], {}, start(I, skipped.picks, skipped.answers));
+    const once = walked([], {}, start(inventory, skipped.picks, skipped.answers));
     assert.strictEqual(once.answers.picks?.['gitlab'], undefined);
     const rewound = files(rewindPick(once.picks, once.answers, 'gitlab'));
     assert.deepStrictEqual(rewound.picks.skipped, []);
-    const again = walked([], {}, start(I, rewound.picks, rewound.answers));
+    const again = walked([], {}, start(inventory, rewound.picks, rewound.answers));
     assert.strictEqual(again.answers.picks!['gitlab']!.scope, 'project');
 });
 
@@ -129,7 +129,7 @@ test('a record for a skipped key writes no answers entry', () => {
     const again = files(skipPick(skipped.picks, skipped.answers, 'gitlab'));
     assert.deepStrictEqual(again.picks.skipped, ['gitlab']);
     assert.notStrictEqual(state.answers.keyNames?.['gitlab'], undefined);
-    const redone = walked([], {}, start(I, { rows: ['gitlab'], skipped: ['gitlab'], walk: 'each', done: ['clients', 'settings'] }));
+    const redone = walked([], {}, start(inventory, { rows: ['gitlab'], skipped: ['gitlab'], walk: 'each', done: ['clients', 'settings'] }));
     assert.strictEqual(redone.answers.picks?.['gitlab'], undefined);
     assert.strictEqual(redone.answers.keyNames?.['gitlab'], undefined);
     assert.strictEqual(redone.answers.settings?.['gitlab'], undefined);
@@ -209,13 +209,13 @@ test('rewindQuestion keeps every label unique, so each pick maps to its own valu
 });
 
 test('rewinding settings also clears the skipped tools, so a skipped tool can come back', () => {
-    const state = start(I, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'] });
+    const state = start(inventory, { rows: ['gitlab', 'sentry'], walk: 'each', done: ['clients', 'settings'] });
     const skipped = files(skipPick(state.picks, state.answers, 'gitlab'));
-    const walkedOn = walked([], {}, start(I, skipped.picks, skipped.answers));
+    const walkedOn = walked([], {}, start(inventory, skipped.picks, skipped.answers));
     assert.deepStrictEqual(walkedOn.picks.skipped, ['gitlab']);
     const rewound = files(rewindPick(walkedOn.picks, walkedOn.answers, 'settings'));
     assert.deepStrictEqual(rewound.picks.skipped, []);
-    const again = walked([], {}, start(I, rewound.picks, rewound.answers));
+    const again = walked([], {}, start(inventory, rewound.picks, rewound.answers));
     assert.notStrictEqual(again.answers.picks?.['gitlab'], undefined);
 });
 

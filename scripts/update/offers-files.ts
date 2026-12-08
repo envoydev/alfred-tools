@@ -56,10 +56,8 @@ export function helperOffers(context: UpdateCtx, out: UpdateCheck): void
 
 // ---- new ways to pass data (the user's ruling, 2026-11-12) ---------------------------------------------------------------
 
-// The fix rows marked `upgrade` carry what an older alfred-tools wrote to the way this version passes data: a key in
-// an Authorization header read through mcp-headers.js from .mcps-secrets once the user has put it there (key-to-helper),
-// absolute project paths (project-relative-path), the root's .gitignore (root-ignore), the .mcp.json order (mcp-order).
-// Only those detectors run. A finding that cannot apply alone - blocked, or needing a folder - is a note naming
+// The fix rows marked `upgrade` (catalog/fixes.json) carry what an older alfred-tools wrote to the way this version
+// passes data; only their detectors run. A finding that cannot apply alone - blocked, or needing a folder - is a note naming
 // /alfred-tools:fix, counted in `waiting`.
 export const upgradeCatalog = (catalog: Catalog): Catalog => ({ ...catalog, fixes: catalog.fixes.filter((fixRow) => fixRow.upgrade) });
 const upgradeLabel = (finding: Finding) => (finding.kind === 'registration' ? `${finding.name} (${finding.scope})` : finding.name);

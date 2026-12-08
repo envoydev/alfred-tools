@@ -7,6 +7,9 @@ export const GIT_BASH_SHIM = 'statusline.cmd';
 // the entry a shape starts: node runs the built file, bun the source
 export const NODE_SOURCE = 'dist/index.js';
 export const BUN_SOURCE = 'src/index.ts';
+// the placeholders a statusLine shape holds, and the same placeholders as escapeRe writes them into a matcher
+export const PLACEHOLDER_PATTERN = /\{(RUNTIME_PATH|SOURCE|CMD_PATH|WRAPPER_PATH)\}/g;
+export const ESCAPED_PLACEHOLDER_PATTERN = /\\\{(RUNTIME_PATH|SOURCE|CMD_PATH|WRAPPER_PATH)\\\}/g;
 // Windows' folder when no variable names it
 export const DEFAULT_WINDOWS_ROOT = 'C:\\Windows';
 // Git for Windows' two Program Files installs, which Claude Code looks in for bash

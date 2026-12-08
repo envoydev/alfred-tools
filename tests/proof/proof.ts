@@ -17,7 +17,7 @@ import { copiedHashes } from './copied-hash.ts';
 
 const TREE = golden.TREE;
 const ALLOWED = path.join(import.meta.dirname, 'allowed.json');
-const USAGE = 'usage: proof.js --record <dir> | --compare <dir> [--matrix-only]';
+const USAGE = 'usage: proof.ts --record <dir> | --compare <dir> [--matrix-only]';
 
 const testsFile = (name: string) => [`${name}.ts`, `${name}.js`].map((f) => path.join(TREE, 'tests', f)).find((f) => fs.existsSync(f));
 const node = (file: string, args: string[] = [], opts = {}) => spawnSync(process.execPath, [file, ...args], { cwd: TREE, encoding: 'utf8', ...opts });
@@ -33,7 +33,7 @@ const validate = () => check(node(testsFile('validate-plugin')!));
 
 // lint and validate pass when they exit 0, or fail exactly as the base did (validate fails on an untracked file the
 // owner keeps beside the tree, which this run must not touch).
-const sameCheck = (base: { code: number | null; out: string } | undefined, now: { code: number | null; out: string }) => now.code === 0 || (base && now.code === base.code && now.out === base.out);
+export const sameCheck = (base: { code: number | null; out: string } | undefined, now: { code: number | null; out: string }) => now.code === 0 || (base && now.code === base.code && now.out === base.out);
 
 async function record(dir: string)
 {
@@ -139,7 +139,7 @@ async function main(argv: string[])
     const at = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : null; };
     const known = new Set(['--record', '--compare', '--matrix-only']);
     const unknown = argv.filter((a) => a.startsWith('--') && !known.has(a));
-    if (unknown.length) { console.error(`proof.js: unknown flag ${unknown[0]}\n${USAGE}`); return 2; }
+    if (unknown.length) { console.error(`proof.ts: unknown flag ${unknown[0]}\n${USAGE}`); return 2; }
     if (at('--record')) return record(path.resolve(at('--record')!));
     if (at('--compare') && argv.includes('--matrix-only')) return matrixOnly(path.resolve(at('--compare')!));
     if (at('--compare')) return compare(path.resolve(at('--compare')!));

@@ -33,7 +33,7 @@ function rootFamilies(inventory: Inventory, picks: Picks | null | undefined, cat
         if (!row) continue;
         const routeId = routes[id] || row.recommendedRoute;
         if (!needsRoot(row, routeId)) continue;
-        const scope = scopes[id] || scopeOrder(row, inventory, { route: routeId, context: context, copyOf: installedOf(inventory, id) })[0];
+        const scope = scopes[id] || scopeOrder(row, { route: routeId, context: context, copyOf: installedOf(inventory, id) })[0];
         out.add(roots.familyOf(scope));
     }
     return roots.FAMILIES.filter((family) => out.has(family));
@@ -42,8 +42,8 @@ function rootFamilies(inventory: Inventory, picks: Picks | null | undefined, cat
 // One family's root question; each label answers the family, the root's id and its folder.
 export function rootQuestion(inventory: Inventory, family: Family, context: AskCtx): Asked<{ family: Family; id: string; root: string | null }>
 {
-    const options = markFirst(roots.options(inventory, family, context));
-    // roots.options describes every option it gives
+    const options = markFirst(roots.rootOptions(inventory, family, context));
+    // roots.rootOptions describes every option it gives
     const described = options.map((option) =>
     {
         if (option.description === undefined) throw new Error(`the ${family} root option '${option.label}' has no description`);

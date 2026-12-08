@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { pathApiOf } from '../entries/platform.ts';
 import { matchEntry } from '../inventory/inventory.ts';
-import { MCP_JSON } from '../core/constants.ts';
+import { MCP_JSON, CHOICE } from '../core/constants.ts';
 import { errorCode, errorMessage, isRecord, isServerEntry } from '../core/guards.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { InventoryView } from '../roots/types.ts';
@@ -48,7 +48,7 @@ function canon(value: unknown): string
     return JSON.stringify(sorted(value));
 }
 
-// -> { text, changed } | { error }
+// The text with the servers in catalog order, or why it cannot be ordered.
 export function reorderText(text: string, catalog: Catalog, own: Set<string> = new Set()): { text: string; changed: boolean; error?: undefined } | { error: string; text?: undefined; changed?: undefined }
 {
     let doc: unknown;
@@ -79,7 +79,7 @@ export function reorderText(text: string, catalog: Catalog, own: Set<string> = n
     return { text: out, changed: true };
 }
 
-// -> { ok: true, changed, detail }; never throws
+// Never throws: a file it cannot order is left as it was, with a warning.
 export function orderFile(file: string, catalog: Catalog, own: Set<string> = new Set(), { read = fs.readFileSync, write = fs.writeFileSync, rename = fs.renameSync }: FileOps = {}): { ok: boolean; changed: boolean; detail: string }
 {
     const warn = (why: string) => ({ ok: true, changed: false, detail: `warning: ${file} ${why}; ${LEFT}` });
@@ -112,11 +112,11 @@ export function orderFile(file: string, catalog: Catalog, own: Set<string> = new
 // The project-scope servers left on their own: recorded so, or answered so in this run.
 export function ownProjectNames(inventory: InventoryView, existing: Record<string, string> | null = {}): string[]
 {
-    const names = (inventory.registrations || []).flatMap((registration) => (registration.scope === 'project' && registration.choice === 'own' && registration.name !== undefined ? [registration.name] : []));
+    const names = (inventory.registrations || []).flatMap((registration) => (registration.scope === 'project' && registration.choice === CHOICE.own && registration.name !== undefined ? [registration.name] : []));
     for (const [key, choice] of Object.entries(existing || {}))
     {
         const [, name] = /^mcp:(.+)~project$/.exec(key) ?? [];
-        if (name !== undefined && choice === 'own') names.push(name);
+        if (name !== undefined && choice === CHOICE.own) names.push(name);
     }
     return [...new Set(names)];
 }

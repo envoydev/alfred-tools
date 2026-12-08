@@ -9,7 +9,7 @@
 // <id> is a key of asks.STATIC, and the block's labels must equal that ask's labels in order, so the command's text and
 // the data the tests hold to the limits cannot drift apart. 2 to 4 options, exactly one '(Recommended)', and it is first.
 import { STATIC } from '../scripts/plan/asks-other.ts';
-import type { Question, QuestionOption } from '../scripts/plan/types.ts';
+import type { Question } from '../scripts/plan/types.ts';
 
 // One fenced ask block as read: its id, line, question and options, the option lines not written to the form, and
 // whether it was closed.
@@ -51,7 +51,7 @@ export function parseAskBlocks(text: string): AskBlock[]
     return blocks;
 }
 
-export const staticAsk = (id: string): { options: QuestionOption[] } | null =>
+export const staticAsk = (id: string): Question | null =>
 {
     const q = (STATIC as unknown as Record<string, Question | ((...placeholders: string[]) => Question) & { placeholders?: string[] } | undefined>)[id];
     if (!q) return null;

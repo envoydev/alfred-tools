@@ -9,7 +9,6 @@ import * as inv from '../scripts/inventory/inventory.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import * as account from '../scripts/core/account.ts';
 import crypto from 'node:crypto';
-import { randomBytes } from 'node:crypto';
 import { MARKER, maskCredentials } from '../scripts/core/kept.ts';
 import * as roots from '../scripts/roots/roots.ts';
 import { signInFormOf } from '../scripts/entries/sign-in.ts';
@@ -46,7 +45,7 @@ test('a registration is matched by what it launches, under any name', () => {
     {
         const m = inv.matchEntry(entry, catalog);
         assert.ok(m, `${JSON.stringify(entry)} should match ${row}`);
-        assert.strictEqual(m!.rowId, row, JSON.stringify(entry));
+        assert.strictEqual(m.rowId, row, JSON.stringify(entry));
     }
 });
 
@@ -127,18 +126,18 @@ test('a missing, an empty and a malformed .mcp.json each say what they are', () 
     try
     {
         const f = path.join(w.project, '.mcp.json');
-        let i = build(w);
-        assert.strictEqual(i.sources.project!.state, 'missing');
-        assert.deepStrictEqual(i.unreadable, []);
+        let inventory = build(w);
+        assert.strictEqual(inventory.sources.project?.state, 'missing');
+        assert.deepStrictEqual(inventory.unreadable, []);
         fs.writeFileSync(f, '');
-        i = build(w);
-        assert.strictEqual(i.sources.project!.state, 'empty');
-        assert.deepStrictEqual(i.unreadable, []);
+        inventory = build(w);
+        assert.strictEqual(inventory.sources.project?.state, 'empty');
+        assert.deepStrictEqual(inventory.unreadable, []);
         fs.writeFileSync(f, '{ "mcpServers": { "a": ');
-        i = build(w);
-        assert.strictEqual(i.sources.project!.state, 'malformed');
-        assert.deepStrictEqual(i.unreadable.map((u) => [u.scope, u.state]), [['project', 'malformed']]);
-        assert.strictEqual(i.registrations.length, 0);
+        inventory = build(w);
+        assert.strictEqual(inventory.sources.project?.state, 'malformed');
+        assert.deepStrictEqual(inventory.unreadable.map((u) => [u.scope, u.state]), [['project', 'malformed']]);
+        assert.strictEqual(inventory.registrations.length, 0);
         fs.writeFileSync(f, '{"mcpServers": []}');
         assert.doesNotThrow(() => build(w));
     }
@@ -150,9 +149,9 @@ test('a BOM at the start of .mcp.json does not read as an empty file', () => {
     try
     {
         fs.writeFileSync(path.join(w.project, '.mcp.json'), `﻿${JSON.stringify({ mcpServers: { serena: SERENA } })}`);
-        const i = build(w);
-        assert.strictEqual(i.sources.project!.state, 'ok');
-        assert.strictEqual(i.registrations[0]!.rowId, 'serena');
+        const inventory = build(w);
+        assert.strictEqual(inventory.sources.project?.state, 'ok');
+        assert.strictEqual(inventory.registrations[0]!.rowId, 'serena');
     }
     finally { w.clean(); }
 });
@@ -163,9 +162,9 @@ test('a malformed account file makes the local and user scopes unreadable and do
     {
         writeJson(path.join(w.project, '.mcp.json'), { mcpServers: { serena: SERENA } });
         fs.writeFileSync(account.accountFile(w.env), '{ nope');
-        const i = build(w);
-        assert.deepStrictEqual(i.unreadable.map((u) => u.scope).sort(), ['local', 'user']);
-        assert.strictEqual(i.registrations.length, 1);
+        const inventory = build(w);
+        assert.deepStrictEqual(inventory.unreadable.map((u) => u.scope).sort(), ['local', 'user']);
+        assert.strictEqual(inventory.registrations.length, 1);
     }
     finally { w.clean(); }
 });
@@ -290,9 +289,9 @@ test('a marketplace list that fails or is not JSON is named as unreadable, never
         const w = world();
         try
         {
-            const i = build(w, { run: (args: string[]) => (args[1] === 'marketplace' ? listed : answer(0, '[]')) });
-            assert.deepStrictEqual(i.marketplaces, []);
-            assert.deepStrictEqual(i.unreadable.map((u) => [u.scope, u.file, u.state]), [['marketplaces', 'claude plugin marketplace list --json', state]]);
+            const inventory = build(w, { run: (args: string[]) => (args[1] === 'marketplace' ? listed : answer(0, '[]')) });
+            assert.deepStrictEqual(inventory.marketplaces, []);
+            assert.deepStrictEqual(inventory.unreadable.map((u) => [u.scope, u.file, u.state]), [['marketplaces', 'claude plugin marketplace list --json', state]]);
         }
         finally { w.clean(); }
     }
@@ -305,9 +304,9 @@ test('a plugin list that fails or is not JSON is named as unreadable, never read
         const w = world();
         try
         {
-            const i = build(w, { run: (args: string[]) => (args[1] === 'list' ? listed : answer(0, '[]')) });
-            assert.deepStrictEqual(i.plugins, []);
-            assert.deepStrictEqual(i.unreadable.map((u) => [u.scope, u.file, u.state]), [['plugins', 'claude plugin list --json', state]]);
+            const inventory = build(w, { run: (args: string[]) => (args[1] === 'list' ? listed : answer(0, '[]')) });
+            assert.deepStrictEqual(inventory.plugins, []);
+            assert.deepStrictEqual(inventory.unreadable.map((u) => [u.scope, u.file, u.state]), [['plugins', 'claude plugin list --json', state]]);
         }
         finally { w.clean(); }
     }
@@ -332,9 +331,9 @@ test('an account file whose server is not the shape Claude Code writes makes the
     try
     {
         writeJson(account.accountFile(w.env), { mcpServers: { odd: { command: 'node', args: 'srv.js' } }, projects: {} });
-        const i = build(w);
-        assert.deepStrictEqual(i.unreadable.map((u) => [u.scope, u.state, u.error]).sort(), [['local', 'malformed', 'a field holds a value of the wrong type'], ['user', 'malformed', 'a field holds a value of the wrong type']]);
-        assert.deepStrictEqual(i.registrations, []);
+        const inventory = build(w);
+        assert.deepStrictEqual(inventory.unreadable.map((u) => [u.scope, u.state, u.error]).sort(), [['local', 'malformed', 'a field holds a value of the wrong type'], ['user', 'malformed', 'a field holds a value of the wrong type']]);
+        assert.deepStrictEqual(inventory.registrations, []);
     }
     finally { w.clean(); }
 });
@@ -344,9 +343,9 @@ test("another project's entry in the account file, of a shape this plugin does n
     try
     {
         writeJson(account.accountFile(w.env), { projects: { '/somewhere/else': { mcpServers: { odd: { command: 'node', env: { PORT: 8080 } } } }, [accountKey(w.project)]: { mcpServers: { serena: SERENA } } } });
-        const i = build(w);
-        assert.deepStrictEqual(i.unreadable, []);
-        assert.deepStrictEqual(i.registrations.map((r) => [r.name, r.scope]), [['serena', 'local']]);
+        const inventory = build(w);
+        assert.deepStrictEqual(inventory.unreadable, []);
+        assert.deepStrictEqual(inventory.registrations.map((r) => [r.name, r.scope]), [['serena', 'local']]);
         writeJson(account.accountFile(w.env), { projects: { [accountKey(w.project)]: { mcpServers: { odd: { command: 'node', env: { PORT: 8080 } } } } } });
         assert.deepStrictEqual(build(w).unreadable.map((u) => [u.scope, u.state]).sort(), [['local', 'malformed'], ['user', 'malformed']], "this project's own entry of the wrong shape is still unreadable");
     }
@@ -410,8 +409,8 @@ test('the CLI form writes every credential value as the marker; nothing it print
 const SRV = (tag: string) => ({ command: 'node', args: ['server.js', tag] });
 function tree(w: World, { gitWs = true }: { gitWs?: boolean } = {})
 {
-    const t = { above: w.dir, home: w.home, ws: path.join(w.home, 'ws') } as { above: string; home: string; ws: string; api: string; src: string; web: string; notes: string };
-    Object.assign(t, { api: path.join(t.ws, 'api'), src: path.join(t.ws, 'api', 'src'), web: path.join(t.ws, 'web'), notes: path.join(t.ws, 'notes') });
+    const ws = path.join(w.home, 'ws');
+    const t = { above: w.dir, home: w.home, ws, api: path.join(ws, 'api'), src: path.join(ws, 'api', 'src'), web: path.join(ws, 'web'), notes: path.join(ws, 'notes') };
     for (const d of [t.src, t.web, t.notes]) fs.mkdirSync(d, { recursive: true });
     writeJson(path.join(t.above, '.mcp.json'), { mcpServers: { 'p-above': SRV('p-above') } });
     writeJson(path.join(t.home, '.mcp.json'), { mcpServers: { 'p-home': SRV('p-home') } });
@@ -431,14 +430,14 @@ test('the walk reads the parent .mcp.json files Claude Code reads (M1)', () => {
         const w = world();
         try
         {
-            const t = tree(w, { gitWs });
+            const folders = tree(w, { gitWs });
             const dirs = (p: string) => inv.ancestorMcpFiles(p).map((f) => f.dir).filter((d) => !path.relative(w.dir, d).startsWith('..'));
-            assert.deepStrictEqual(dirs(t.api), [t.ws, t.home, t.above], `ws/api, nearest first, HOME and above included (git ws: ${gitWs})`);
-            assert.deepStrictEqual(dirs(t.src), [t.api, t.ws, t.home, t.above], `ws/api/src (git ws: ${gitWs})`);
-            assert.deepStrictEqual(fromOf(w, atProject(w, t.src)), ['p-api@home/ws/api', 'dup@home/ws/api', 'p-ws@home/ws', 'dup@home/ws', 'p-home@home', 'p-above@.']);
-            assert.deepStrictEqual(fromOf(w, atProject(w, t.api)), ['p-ws@home/ws', 'dup@home/ws', 'p-home@home', 'p-above@.'], "the project's own file is not inherited");
-            const r = inherited(w, atProject(w, t.src)).find((x) => x.name === 'p-api')!;
-            assert.deepStrictEqual([r.file, r.own, r.rowId], [path.join(t.api, '.mcp.json'), true, null]);
+            assert.deepStrictEqual(dirs(folders.api), [folders.ws, folders.home, folders.above], `ws/api, nearest first, HOME and above included (git ws: ${gitWs})`);
+            assert.deepStrictEqual(dirs(folders.src), [folders.api, folders.ws, folders.home, folders.above], `ws/api/src (git ws: ${gitWs})`);
+            assert.deepStrictEqual(fromOf(w, atProject(w, folders.src)), ['p-api@home/ws/api', 'dup@home/ws/api', 'p-ws@home/ws', 'dup@home/ws', 'p-home@home', 'p-above@.']);
+            assert.deepStrictEqual(fromOf(w, atProject(w, folders.api)), ['p-ws@home/ws', 'dup@home/ws', 'p-home@home', 'p-above@.'], "the project's own file is not inherited");
+            const r = inherited(w, atProject(w, folders.src)).find((x) => x.name === 'p-api')!;
+            assert.deepStrictEqual([r.file, r.own, r.rowId], [path.join(folders.api, '.mcp.json'), true, null]);
         }
         finally { w.clean(); }
     }
@@ -448,10 +447,10 @@ test('the same name nearer wins, the farther one is shadowed (M2)', () => {
     const w = world();
     try
     {
-        const t = tree(w);
+        const folders = tree(w);
         const dups = (p: string) => inherited(w, atProject(w, p)).filter((r) => r.name === 'dup').map((r) => [path.relative(w.home, r.from!).split(path.sep).join('/'), r.shadowed]);
-        assert.deepStrictEqual(dups(t.src), [['ws/api', null], ['ws', { scope: 'inherited', from: t.api }]]);
-        assert.deepStrictEqual(dups(t.api), [['ws', { scope: 'project', from: t.api }]], "the project's own .mcp.json is nearer still");
+        assert.deepStrictEqual(dups(folders.src), [['ws/api', null], ['ws', { scope: 'inherited', from: folders.api }]]);
+        assert.deepStrictEqual(dups(folders.api), [['ws', { scope: 'project', from: folders.api }]], "the project's own .mcp.json is nearer still");
     }
     finally { w.clean(); }
 });
@@ -460,9 +459,9 @@ test('a local copy shadows the inherited one (M3)', () => {
     const w = world();
     try
     {
-        const t = tree(w);
-        writeJson(account.accountFile(w.env), { projects: { [accountKey(t.web)]: { mcpServers: { dup: SRV('local') } } } });
-        const i = atProject(w, t.web);
+        const folders = tree(w);
+        writeJson(account.accountFile(w.env), { projects: { [accountKey(folders.web)]: { mcpServers: { dup: SRV('local') } } } });
+        const i = atProject(w, folders.web);
         assert.deepStrictEqual(inherited(w, i).find((r) => r.name === 'dup')!.shadowed, { scope: 'local', from: null });
         assert.ok(i.registrations.some((r) => r.name === 'dup' && r.scope === 'local'));
     }
@@ -473,13 +472,13 @@ test('a malformed parent .mcp.json is named, not fatal', () => {
     const w = world();
     try
     {
-        const t = tree(w);
-        fs.writeFileSync(path.join(t.ws, '.mcp.json'), '{ not json');
-        const i = atProject(w, t.api);
+        const folders = tree(w);
+        fs.writeFileSync(path.join(folders.ws, '.mcp.json'), '{ not json');
+        const i = atProject(w, folders.api);
         assert.deepStrictEqual(fromOf(w, i), ['p-home@home', 'p-above@.'], 'only that file is lost, as M6 measured');
         const u = i.unreadable.filter((x) => x.scope === 'inherited');
-        assert.deepStrictEqual(u.map((x) => [x.file, x.state]), [[path.join(t.ws, '.mcp.json'), 'malformed']]);
-        assert.ok(i.sources.inherited!.some((s) => s.file === path.join(t.ws, '.mcp.json') && s.state === 'malformed'));
+        assert.deepStrictEqual(u.map((x) => [x.file, x.state]), [[path.join(folders.ws, '.mcp.json'), 'malformed']]);
+        assert.ok(i.sources.inherited!.some((s) => s.file === path.join(folders.ws, '.mcp.json') && s.state === 'malformed'));
         assert.deepStrictEqual(i.registrations.filter((r) => r.scope === 'project').map((r) => r.name), ['p-api', 'dup'], 'its own file still read');
     }
     finally { w.clean(); }
@@ -489,9 +488,9 @@ test('the walk follows a symlinked cwd the way Claude Code does (M5)', () => {
     const w = world();
     try
     {
-        const t = tree(w);
+        const folders = tree(w);
         const link = path.join(w.dir, 'link');
-        fs.symlinkSync(t.api, link, process.platform === 'win32' ? 'junction' : 'dir');
+        fs.symlinkSync(folders.api, link, process.platform === 'win32' ? 'junction' : 'dir');
         const i = atProject(w, link);
         assert.deepStrictEqual(fromOf(w, i), ['p-ws@home/ws', 'dup@home/ws', 'p-home@home', 'p-above@.'], "the real folder's parents, not the link's");
         assert.deepStrictEqual(inherited(w, i).map((r) => inv.fromHere(i, r.from!)), ['..', '..', '../..', '../../..'], 'named from the real folder, as Claude Code walks it');
@@ -503,17 +502,17 @@ test('the approval of an inherited server follows the measured rules (M7)', () =
     const w = world();
     try
     {
-        const t = tree(w);
+        const folders = tree(w);
         const acct = account.accountFile(w.env);
-        const childLocal = path.join(t.web, '.claude', 'settings.local.json');
-        const parentLocal = path.join(t.ws, '.claude', 'settings.local.json');
+        const childLocal = path.join(folders.web, '.claude', 'settings.local.json');
+        const parentLocal = path.join(folders.ws, '.claude', 'settings.local.json');
         const user = path.join(w.account, 'settings.json');
         const approval = ({ trusted = false, entry = {}, files = {} } = {}) =>
         {
             for (const f of [childLocal, parentLocal, user]) fs.rmSync(f, { force: true });
             for (const [f, doc] of Object.entries(files)) writeJson(f, doc);
-            writeJson(acct, { projects: { [accountKey(t.web)]: { hasTrustDialogAccepted: trusted, ...entry } } });
-            return inherited(w, atProject(w, t.web)).find((r) => r.name === 'p-ws')!.approval;
+            writeJson(acct, { projects: { [accountKey(folders.web)]: { hasTrustDialogAccepted: trusted, ...entry } } });
+            return inherited(w, atProject(w, folders.web)).find((r) => r.name === 'p-ws')!.approval;
         };
         const on = { enabledMcpjsonServers: ['p-ws'] };
         const off = { disabledMcpjsonServers: ['p-ws'] };
@@ -565,21 +564,21 @@ test('a subfolder session reads the project file and key M4 measured', () => {
         const w = world();
         try
         {
-            const t = tree(w, { gitWs });
-            writeJson(path.join(t.src, '.mcp.json'), { mcpServers: { here: SRV('here') } });
+            const folders = tree(w, { gitWs });
+            writeJson(path.join(folders.src, '.mcp.json'), { mcpServers: { here: SRV('here') } });
             // inside a repo the local key is the repo root; in no repo, the folder itself
-            const notesKey = gitWs ? t.ws : t.notes;
+            const notesKey = gitWs ? folders.ws : folders.notes;
             writeJson(account.accountFile(w.env), { projects: {
-                [accountKey(t.api)]: { mcpServers: { 'at-root': SRV('root') } },
-                [accountKey(t.src)]: { mcpServers: { 'at-cwd': SRV('cwd') } },
+                [accountKey(folders.api)]: { mcpServers: { 'at-root': SRV('root') } },
+                [accountKey(folders.src)]: { mcpServers: { 'at-cwd': SRV('cwd') } },
                 [accountKey(notesKey)]: { mcpServers: { 'notes-key': SRV('notes') } },
             } });
-            const src = atProject(w, t.src);
+            const src = atProject(w, folders.src);
             assert.deepStrictEqual(src.registrations.filter((r) => r.scope === 'project').map((r) => r.name), ['here'], "ws/api/src's own .mcp.json is its project file");
             assert.deepStrictEqual(src.registrations.filter((r) => r.scope === 'local').map((r) => r.name), ['at-root'], 'ws/api/src: the local servers keyed on the repo root');
-            assert.deepStrictEqual(atProject(w, t.notes).registrations.filter((r) => r.scope === 'local').map((r) => r.name), ['notes-key'], `ws/notes (git ws: ${gitWs})`);
-            assert.strictEqual(account.readRegistration('at-root', 'local', t.src, w.env)!.args![1], 'root');
-            assert.strictEqual(account.readRegistration('here', 'project', t.src, w.env)!.args![1], 'here');
+            assert.deepStrictEqual(atProject(w, folders.notes).registrations.filter((r) => r.scope === 'local').map((r) => r.name), ['notes-key'], `ws/notes (git ws: ${gitWs})`);
+            assert.strictEqual(account.readRegistration('at-root', 'local', folders.src, w.env)!.args![1], 'root');
+            assert.strictEqual(account.readRegistration('here', 'project', folders.src, w.env)!.args![1], 'here');
         }
         finally { w.clean(); }
     }
@@ -667,7 +666,7 @@ test("the inventory reads each enabled plugin's MCP servers, matched to a row, a
     const w = world();
     try
     {
-        const value = `fake-${randomBytes(8).toString('hex')}`;
+        const value = `fake-${crypto.randomBytes(8).toString('hex')}`;
         const docs = path.join(w.dir, 'cache', 'docs');
         writeJson(path.join(docs, '.mcp.json'), { mcpServers: { c7: { ...URL_('https://mcp.context7.com/mcp'), headers: { Authorization: `Bearer ${value}` } }, mine: { command: 'my-server' } } });
         const off = path.join(w.dir, 'cache', 'off');
@@ -692,7 +691,7 @@ test('a bridge registration matches sentry route bridge; mcp-remote by hand and 
     assert.deepStrictEqual(inv.matchEntry({ command: 'node', args: ['/h/.alfred-tools/mcp-bridge.js', ...tail] }, catalog), { rowId: 'sentry', route: 'bridge' });
     assert.deepStrictEqual(inv.matchEntry({ command: 'node.exe', args: ['C:/Users/dev/.alfred-tools/mcp-bridge.js', ...tail] }, catalog), { rowId: 'sentry', route: 'bridge' });
     assert.deepStrictEqual(inv.matchEntry({ command: 'node', args: ['C:\\Users\\dev\\.alfred-tools\\mcp-bridge.js', ...tail] }, catalog), { rowId: 'sentry', route: 'bridge' }, 'a Windows path');
-    // Review Focus 4: a user's own Sentry setup stays the user's
+    // a user's own Sentry setup stays the user's
     assert.strictEqual(inv.matchEntry({ command: 'npx', args: ['-y', 'mcp-remote@0.15.2', 'https://mcp.sentry.dev/mcp/acme'] }, catalog), null);
     assert.strictEqual(inv.matchEntry({ command: 'node', args: ['/w/.alfred/sentry-mcp.js'] }, catalog), null);
     assert.strictEqual(inv.matchEntry({ command: 'node', args: ['/w/my-bridge.js', 'https://mcp.sentry.dev/mcp/{X}'] }, catalog), null);
@@ -716,19 +715,19 @@ test('inv.cursor reads both Cursor files; entries hold only the names a list mar
             { name: 'memory', scope: 'project', row: 'memory', route: 'local', clients: ['claude'], entry: { command: 'uvx', args: ['mcp-memory-service'] }, key: null },
         ] });
         writeJson(path.join(w.project, '.cursor', 'mcp.json'), { mcpServers: { serena: S, memory: { command: 'x' }, mine: { command: 'node', args: ['mine.js'] } } });
-        const i = build(w);
+        const inventory = build(w);
         const file = path.join(w.project, '.cursor', 'mcp.json');
-        assert.deepStrictEqual([i.cursor!.project.file, i.cursor!.project.state, i.cursor!.project.names], [file, 'ok', ['serena', 'memory', 'mine']]);
-        assert.deepStrictEqual(Object.keys(i.cursor!.project.entries), ['serena']);
-        assert.deepStrictEqual((i.cursor!.project.entries as Record<string, ServerEntry> & { serena?: ServerEntry }).serena, maskCredentials(S, catalog.byId.get('serena')));
-        assert.deepStrictEqual([i.cursor!.global.state, i.cursor!.global.names, i.cursor!.global.entries], ['absent', [], {}]);
-        assert.strictEqual(i.cursor!.global.file, path.join(account.homeDir(w.env), '.cursor', 'mcp.json'));
+        assert.deepStrictEqual([inventory.cursor!.project.file, inventory.cursor!.project.state, inventory.cursor!.project.names], [file, 'ok', ['serena', 'memory', 'mine']]);
+        assert.deepStrictEqual(Object.keys(inventory.cursor!.project.entries), ['serena']);
+        assert.deepStrictEqual((inventory.cursor!.project.entries as Record<string, ServerEntry> & { serena?: ServerEntry }).serena, maskCredentials(S, catalog.byId.get('serena')));
+        assert.deepStrictEqual([inventory.cursor!.global.state, inventory.cursor!.global.names, inventory.cursor!.global.entries], ['absent', [], {}]);
+        assert.strictEqual(inventory.cursor!.global.file, path.join(account.homeDir(w.env), '.cursor', 'mcp.json'));
     }
     finally { w.clean(); }
 });
 
 test('inventory matches the shared sign-in form to its row\'s remote route, and a hand-made mcp-remote entry to no row', () => {
-    for (const [id, url] of [['gitlab', 'https://gitlab.com/api/v4/mcp'], ['atlassian', 'https://mcp.atlassian.com/v2/mcp'], ['sentry', 'https://mcp.sentry.dev/mcp']] as [string, string][])
+    for (const [id, url] of [['gitlab', 'https://gitlab.com/api/v4/mcp'], ['atlassian', 'https://mcp.atlassian.com/v2/mcp'], ['sentry', 'https://mcp.sentry.dev/mcp']] as const)
         assert.deepStrictEqual(inv.matchEntry(signInFormOf(url, '/r', catalog, { platform: 'darwin' }), catalog), { rowId: id, route: 'remote' }, id);
     assert.strictEqual(inv.matchEntry({ command: 'npx', args: ['-y', 'mcp-remote@0.16.0', 'https://mcp.atlassian.com/v2/mcp'] }, catalog), null);
     assert.strictEqual(inv.matchEntry({ command: 'npx', args: ['-y', 'mcp-remote@0.16.0', 'https://mcp.example.com/mcp'], env: { MCP_REMOTE_CONFIG_DIR: '/r' } }, catalog), null);
@@ -741,8 +740,8 @@ test('inv.workspace is alfred-code\'s workspace as read, and no workspace withou
         assert.deepStrictEqual(build(w).workspace, { root: null, members: [], ancestors: [], notes: [] });
         writeJson(path.join(w.project, '.alfred', 'workspace.json'), { role: 'root', children: ['a'] });
         writeJson(path.join(w.project, 'a', '.alfred', 'workspace.json'), { parent: '..' });
-        const i = build(w);
-        assert.deepStrictEqual([i.workspace!.root, i.workspace!.members], [path.resolve(w.project), [path.join(path.resolve(w.project), 'a')]]);
+        const inventory = build(w);
+        assert.deepStrictEqual([inventory.workspace!.root, inventory.workspace!.members], [path.resolve(w.project), [path.join(path.resolve(w.project), 'a')]]);
     }
     finally { w.clean(); }
 });

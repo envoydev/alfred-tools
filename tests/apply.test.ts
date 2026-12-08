@@ -26,9 +26,8 @@ import { rootIgnoreLines, rootIgnore, denyRead, listWrite, serenaConfigInit, mov
 import { readList } from '../scripts/mcps-list/mcps-list.ts';
 import * as cursorMcp from '../scripts/cursor/cursor-mcp.ts';
 import type { World } from './types.ts';
-import { mcpJson, runSteps } from './apply-helpers.ts';
+import { mcpJson, runSteps, stepCtx } from './apply-helpers.ts';
 import type { Answers, PlanOptions, ListWriteStep, Reconnect } from '../scripts/plan/types.ts';
-import type { ApplyCtx } from '../scripts/apply/types.ts';
 import type { CliOptions, CliResult } from '../scripts/core/types.ts';
 import type { Inventory } from '../scripts/inventory/types.ts';
 import type { RecordEntry } from '../scripts/roots/types.ts';
@@ -140,7 +139,7 @@ test('a step that throws is a failed step: the list takes Cursor off the entry i
         let r!: ReturnType<typeof walk>;
         assert.doesNotThrow(() => { r = walk(w, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'local' } } }); });
         assert.ok(r.report.failed, r.text);
-        assert.strictEqual(r.report.failed!.op, 'cursor-write');
+        assert.strictEqual(r.report.failed.op, 'cursor-write');
         assert.match(r.text, /FAILED/);
         const list = readJson(path.join(w.project, '.alfred-tools', 'mcps.json'));
         assert.deepStrictEqual(list.servers.find((s: { name: string }) => s.name === 'serena').clients, ['claude'], 'Cursor taken off the entry');
@@ -154,7 +153,7 @@ test('a failure mid-apply stops there, leaves the earlier steps in place and nam
     {
         const r = walk(w, { picks: { context7: { route: 'remote', scope: 'project', token: false }, gitlab: { scope: 'project', token: false }, atlassian: { scope: 'project', token: false } } }, { fail: 'add-json gitlab' });
         assert.ok(r.report.failed);
-        assert.strictEqual(r.report.failed!.op, 'mcp-add');
+        assert.strictEqual(r.report.failed.op, 'mcp-add');
         assert.deepStrictEqual(Object.keys(mcpJson(w).mcpServers), ['context7'], 'the first add stays, the failed one and the one after it are absent');
         assert.match(r.text, /Stopped at step 3\. Already applied and left in place: 1 \(wrote .*\.gitignore .*\); 2 \(added 'context7' at project scope\)/);
         assert.match(r.text, /Not run: 4 mcp-add, 5 list-write/);
@@ -166,7 +165,7 @@ test('a failure mid-apply stops there, leaves the earlier steps in place and nam
     finally { w.clean(); }
 });
 
-test('the fetch file holds only what was written: a failed add hands nothing of it to fetch.js', () => {
+test('the fetch file holds only what was written: a failed add hands nothing of it to fetch.ts', () => {
     const w = world();
     try
     {
@@ -194,8 +193,8 @@ test('a same-name rewrite saves the old JSON first and re-adds it when the add f
         const r = walk(w, { change: { 'mcp:playwright-chrome~user': { location: { side: 'account' } } } }, { fail: JSON.stringify(w.home).slice(1, -1) });
         // every add-json carrying the new location (under the account home) fails; the old one is under the project and succeeds
         assert.ok(r.report.failed, r.text);
-        assert.strictEqual(r.report.failed!.op, 'mcp-replace');
-        assert.match(r.report.failed!.detail, /the old entry was re-added/);
+        assert.strictEqual(r.report.failed.op, 'mcp-replace');
+        assert.match(r.report.failed.detail, /the old entry was re-added/);
         assert.deepStrictEqual(accountDoc(w).mcpServers['playwright-chrome'], old, 'the server is back as it was');
         const rollback = readJson(path.join(w.dir, 'tmp', 'rollback.json'));
         assert.deepStrictEqual(rollback.entry, old);
@@ -479,7 +478,7 @@ test('apply removes <tmp> when no fetch follows', () => {
         const hosted = run({ atlassian: { scope: 'project' } });
         assert.ok(!fs.existsSync(hosted.dir), 'nothing handed on: the folder is gone');
         const fetched = run({ serena: { scope: 'local' } });
-        assert.ok(fs.existsSync(path.join(fetched.dir, 'fetch.json')), 'a fetch file handed on keeps the folder for fetch.js');
+        assert.ok(fs.existsSync(path.join(fetched.dir, 'fetch.json')), 'a fetch file handed on keeps the folder for fetch.ts');
         assert.match(fetched.r.stdout, /Fetch next/);
     }
     finally { w.clean(); }
@@ -1523,7 +1522,7 @@ test('a Claude-side rewrite keeps Cursor\'s moved pin and its added env pair', (
         const file = path.join(dir, 'mcps.json');
         const helper = (root: string) => ({ type: 'http', url: 'https://mcp.context7.com/mcp', headersHelper: `node ${root}/mcp-headers.js CONTEXT7_API_KEY Bearer` });
         const moved = { command: 'node', args: [path.join(dir, 'mcp-bridge.js'), 'https://mcp.context7.com/mcp', 'CONTEXT7_API_KEY', 'Bearer', 'mcp-remote@0.17.0'], env: { npm_config_before: '2026-12-01T00:00:00Z', MINE: '1' } };
-        const ctx = { report: { appliedKeys: new Set(), cursorFiles: new Set() } } as unknown as ApplyCtx;
+        const ctx = stepCtx(dir, {}, dir);
         // a new two-form entry: the catalog's pin
         let r = listWrite({ op: 'list-write', file, family: 'global', upserts: [{ server: { name: 'context7', scope: 'user', row: 'context7', route: 'remote', clients: ['claude', 'cursor'], entry: helper(dir), key: null, form: 'two' }, after: null, cursorFile: null }], drops: [], own: null } as unknown as ListWriteStep, ctx);
         assert.strictEqual(r.ok, true, r.detail);
@@ -1643,7 +1642,7 @@ test('serena-config-init that cannot write says so and does not fail the apply',
 });
 
 // ---- retire-helper: the hand-built key helper a repaired registration no longer runs ----------------------------------
-const retireCtx = (w: World) => ({ project: w.project, env: w.env }) as ApplyCtx;
+const retireCtx = (w: World) => stepCtx(w.project, w.env, w.dir);
 const helperFile = (w: World) => { const file = path.join(w.project, '.alfred-tools', 'mcp-headers-mine.js'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '// mine\n'); return file; };
 const retire = (w: World, file: string) => retireHelper({ op: 'retire-helper', file, why: 'test' }, retireCtx(w));
 

@@ -34,6 +34,7 @@ import * as cli from '../../scripts/core/claude-cli.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import { buildAlfred } from './alfred-workspace.ts';
 import type { AlfredBuilt } from './alfred-workspace.ts';
+import { flagValue } from '../helpers.ts';
 
 // a hook alfred-code registers, the payload an event carries and a hook's verdict
 export interface Hook
@@ -78,7 +79,7 @@ type Emit = (verdict: string, where: string, detail?: string) => void;
 // what a session runs in: the built world, the hooks, the folder and where a line goes
 interface HookCtx
 {
-    b: AlfredBuilt & { notRun?: string | undefined };
+    built: AlfredBuilt & { notRun?: string | undefined };
     hooks: Hook[];
     folderName: string;
     emit: Emit;
@@ -157,13 +158,13 @@ export function matches(h: Hook, payload: Payload)
 }
 
 // -> { verdict: 'PASS' | 'CONTEXT' | 'FINDING', detail }
-// Context that changes the step instead of informing it (Task 1's triage, 2026-10-29): a re-ask, a rotation ask, a read
+// Context that changes the step instead of informing it (2026-10-29): a re-ask, a rotation ask, a read
 // Claude is told to make before it acts. Everything else alfred-code adds - its docs, preferences, forge and history
 // notes, the answer budget - only informs, and stays CONTEXT.
 const ACTS = /\bre-ask\b|\bask whether\b|\bbefore acting\b|\bBefore this turn closes\b|\bend the turn with\b/i;
 const contextOf = (detail: string): Verdict => ({ verdict: ACTS.test(detail) ? 'FINDING' : 'CONTEXT', detail });
 
-function judge(event: string, r: SpawnSyncReturns<string>): Verdict
+export function judge(event: string, r: SpawnSyncReturns<string>): Verdict
 {
     const err = (r.stderr || '').trim();
     if (r.error) return { verdict: 'FINDING', detail: `error ${(r.error as NodeJS.ErrnoException).code || r.error.message}` };
@@ -192,29 +193,26 @@ function judge(event: string, r: SpawnSyncReturns<string>): Verdict
 
 class Session
 {
-    declare ctx: HookCtx;
-    declare folder: string;
-    declare command: string;
-    declare id: string;
-    declare promptId: string;
-    declare transcript: string;
-    declare step: number;
-    declare used: Set<string>;
-    declare skipped: string[];
-    declare lines: ReturnType<typeof commandLines>;
-    declare prompt: string;
+    ctx: HookCtx;
+    folder: string;
+    command: string;
+    id = crypto.randomUUID();
+    promptId = crypto.randomUUID();
+    transcript: string;
+    step = 0;
+    used = new Set<string>();
+    skipped: string[] = [];
+    lines: ReturnType<typeof commandLines>;
+    prompt: string;
 
     constructor(ctx: HookCtx, folder: string, command: string)
     {
-        Object.assign(this, { ctx, folder, command });
-        this.id = crypto.randomUUID();
-        this.promptId = crypto.randomUUID();
-        this.transcript = path.join(ctx.b.world, 'transcripts', `${ctx.folderName}-${command}.jsonl`);
+        this.ctx = ctx;
+        this.folder = folder;
+        this.command = command;
+        this.transcript = path.join(ctx.built.world, 'transcripts', `${ctx.folderName}-${command}.jsonl`);
         fs.mkdirSync(path.dirname(this.transcript), { recursive: true });
         fs.writeFileSync(this.transcript, '');
-        this.step = 0;
-        this.used = new Set();
-        this.skipped = [];
         this.lines = commandLines(command);
         this.prompt = `/alfred-tools:${command}`;
     }
@@ -227,10 +225,10 @@ class Session
         const where = `${this.command}#${this.step}${extra.tool_name ? ` ${extra.tool_name}` : ''}`;
         for (const h of this.ctx.hooks.filter((x) => x.event === event && matches(x, payload)))
         {
-            const command = h.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, this.ctx.b.pluginRoot);
+            const command = h.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, this.ctx.built.pluginRoot);
             const r = spawnSync(command, {
                 shell: true, cwd: this.folder, input: JSON.stringify(payload), encoding: 'utf8', timeout: (h.timeout || 60) * 1000,
-                env: { ...this.ctx.b.env, CLAUDE_PLUGIN_ROOT: this.ctx.b.pluginRoot, CLAUDE_PROJECT_DIR: this.folder, CLAUDE_PLUGIN_DATA: path.join(this.ctx.b.account, 'plugins', 'data', 'alfred-code-envoydev') },
+                env: { ...this.ctx.built.env, CLAUDE_PLUGIN_ROOT: this.ctx.built.pluginRoot, CLAUDE_PROJECT_DIR: this.folder, CLAUDE_PLUGIN_DATA: path.join(this.ctx.built.account, 'plugins', 'data', 'alfred-code-envoydev') },
             });
             const v = judge(event, r);
             this.ctx.emit(v.verdict, `${where} ${event} ${hookName(h)}`, v.detail);
@@ -272,7 +270,7 @@ class Session
         if (fill.extra) command += ` ${fill.extra}`;
         const out = this.tool('Bash', { command, description: `alfred-tools ${script}` }, () =>
         {
-            const r = spawnSync(command, { shell: true, cwd: this.folder, env: this.ctx.b.env, encoding: 'utf8', timeout: 600000 });
+            const r = spawnSync(command, { shell: true, cwd: this.folder, env: this.ctx.built.env, encoding: 'utf8', timeout: 600000 });
             return { stdout: r.stdout || '', stderr: r.stderr || '', interrupted: false, isImage: false, status: r.status };
         });
         return out;
@@ -434,25 +432,24 @@ function seed(b: AlfredBuilt, folder: string, secrets: string[])
 
 function main(argv: string[])
 {
-    const val = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
-    const versions = val('--version') ? val('--version')!.split(',') : VERSIONS;
-    const only = val('--only') ? val('--only')!.split(',') : COMMANDS;
+    const versions = flagValue(argv, '--version') ? flagValue(argv, '--version')!.split(',') : VERSIONS;
+    const only = flagValue(argv, '--only') ? flagValue(argv, '--only')!.split(',') : COMMANDS;
     // alfred-code's cross-project write guard allows the temp folder only when it does not hold the project, so a
     // project built inside the temp folder would see every Write to <tmp> blocked - a block no real project meets.
     const tmpReal = fs.realpathSync(os.tmpdir());
-    if (val('--scratch')) fs.mkdirSync(val('--scratch')!, { recursive: true });
-    const scratch = fs.realpathSync(val('--scratch') || os.tmpdir());
+    if (flagValue(argv, '--scratch')) fs.mkdirSync(flagValue(argv, '--scratch')!, { recursive: true });
+    const scratch = fs.realpathSync(flagValue(argv, '--scratch') || os.tmpdir());
     if (scratch === tmpReal || scratch.startsWith(tmpReal + path.sep))
     {
         console.error(`alfred-hooks: --scratch must be outside the temp folder (${tmpReal}): alfred-code's cross-project guard drops its temp allowance for a project inside it.`);
         return 2;
     }
-    const S = fs.realpathSync(fs.mkdtempSync(path.join(scratch, 'pt-alfred-hooks-')));
+    const runDir = fs.realpathSync(fs.mkdtempSync(path.join(scratch, 'pt-alfred-hooks-')));
     const secrets: string[] = [];
     let findings = 0;
     const clean = (text: unknown) =>
     {
-        let out = String(text).split(S).join('<S>').split(S.replace(/\\/g, '/')).join('<S>').split(REPO).join('<repo>').split(tmpReal).join('<tmp>');
+        let out = String(text).split(runDir).join('<S>').split(runDir.replace(/\\/g, '/')).join('<S>').split(REPO).join('<repo>').split(tmpReal).join('<tmp>');
         for (const s of secrets) out = out.split(s).join('<seed>');
         return out.replace(/\s+/g, ' ').trim();
     };
@@ -465,16 +462,16 @@ function main(argv: string[])
     {
         for (const version of versions)
         {
-            const b = buildAlfred(S, { alfredDir: val('--alfred'), version, claude: val('--claude'), workspace: newer(version, WORKSPACE_FROM) }) as AlfredBuilt & { notRun?: string | undefined };
-            if (b.notRun) { console.log(clean(`NOT RUN - ${version}: ${b.notRun}`)); continue; }
-            if (b.workspaceNotRun) console.log(clean(`NOT RUN - ${version} root and child: ${b.workspaceNotRun}`));
-            const hooks = hooksOf(b.alfred);
-            for (const [folderName, folder] of Object.entries(b.folders))
+            const built = buildAlfred(runDir, { alfredDir: flagValue(argv, '--alfred'), version, claude: flagValue(argv, '--claude'), workspace: newer(version, WORKSPACE_FROM) }) as AlfredBuilt & { notRun?: string | undefined };
+            if (built.notRun) { console.log(clean(`NOT RUN - ${version}: ${built.notRun}`)); continue; }
+            if (built.workspaceNotRun) console.log(clean(`NOT RUN - ${version} root and child: ${built.workspaceNotRun}`));
+            const hooks = hooksOf(built.alfred);
+            for (const [folderName, folder] of Object.entries(built.folders))
             {
-                const ctx = { b, hooks, folderName, emit: emit(version, folderName) } as HookCtx;
-                const sd = seed(b, folder, secrets);
-                for (const p of sd.problems) ctx.emit('NOT RUN', 'seed', p);
-                Object.assign(ctx, sd);
+                const emitHere = emit(version, folderName);
+                const seeded = seed(built, folder, secrets);
+                for (const p of seeded.problems) emitHere('NOT RUN', 'seed', p);
+                const ctx: HookCtx = { built, hooks, folderName, emit: emitHere, ...seeded };
                 for (const command of only)
                 {
                     const s = new Session(ctx, folder, command);
@@ -487,8 +484,8 @@ function main(argv: string[])
     }
     finally
     {
-        if (argv.includes('--keep')) console.log(`kept: ${S}`);
-        else fs.rmSync(S, { recursive: true, force: true });
+        if (argv.includes('--keep')) console.log(`kept: ${runDir}`);
+        else fs.rmSync(runDir, { recursive: true, force: true });
     }
     console.log(`alfred-hooks: ${findings} FINDING line(s)`);
     return findings ? 1 : 0;

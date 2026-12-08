@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as account from '../core/account.ts';
-import { ALFRED_DATA, FILES, FORMER_ROOT_NAME, ROOT_NAME } from '../core/constants.ts';
+import { ALFRED_DATA, FILES, FORMER_ROOT_NAME, ROOT_NAME, CHOICE } from '../core/constants.ts';
 import { pluginRoot } from '../core/plugin-root.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { errorCode, isRecord } from '../core/guards.ts';
@@ -19,6 +19,7 @@ import { rootOfEntry, alfredData } from '../entries/locations.ts';
 import { pathFor } from '../entries/platform.ts';
 import { helperParts, bridgeParts, bridgeFileOf, helperNameOf } from '../entries/entry.ts';
 import { launcherParts } from '../entries/launcher.ts';
+import { NAME_RULE } from '../keys/keys.ts';
 import * as helper from '../copied/mcp-headers.js';
 import { load } from '../catalog/catalog.ts';
 import { BRIDGE_VERSION } from '../copied/mcp-bridge.js';
@@ -153,8 +154,8 @@ export function withRoot(map: RootsMap | null | undefined, family: string, proje
 
 // ---- the root in use ------------------------------------------------------------------------------------------------
 
-// The family's standard folders, in option order before alfred-code's set-up decides: [{ id, root }]
-export function standard(family: string, context: Machine): [StandardRoot, StandardRoot]
+// The family's standard folders, in option order before alfred-code's set-up decides.
+export function standardRoots(family: string, context: Machine): [StandardRoot, StandardRoot]
 {
     const pathApi = pathFor(context.platform);
     if (family === 'global') return [{ id: 'alfred-tools', root: pathApi.join(context.home, ROOT_NAME) }, { id: 'home-alfred', root: pathApi.join(context.home, ALFRED_DATA) }];
@@ -180,7 +181,7 @@ export function helperPathOf(command: unknown): string | null
     return parsed ? parsed.path : null;
 }
 
-const managed = (registration: RootReg, family: Family) => registration.rowId && !registration.alfredRetired && registration.choice !== 'own' && SCOPES[family].includes(registration.scope);
+const isManagedIn = (registration: RootReg, family: Family): boolean => Boolean(registration.rowId) && !registration.alfredRetired && registration.choice !== CHOICE.own && SCOPES[family].includes(registration.scope);
 
 // The folder above a registration's data folder, which may be a root: null with no data folder, or with one under a
 // variable other than the home's.
@@ -194,21 +195,21 @@ function dataParentOf(row: CatalogRow | null | undefined, entry: ServerEntry | u
     return pathFor(context.platform).dirname(absOf(rootText, context));
 }
 
-// The roots the family's managed registrations point into, helpers first, then data folders: [{ path }]. A data folder
+// The roots the family's managed registrations point into, helpers first, then data folders. A data folder
 // counts only when its parent is a standard folder or holds one of the root's files - a tool's default folder in the home
 // (~/.serena) is not a root.
 export function registrationRoots(inventory: InventoryView, family: Family, context: RootsCtx): string[]
 {
     const pathApi = pathFor(context.platform);
     const exists = existsOf(context);
-    const managedRegistrations = (inventory.registrations || []).filter((registration) => managed(registration, family));
+    const managedRegistrations = (inventory.registrations || []).filter((registration) => isManagedIn(registration, family));
     const out: string[] = [];
     for (const registration of managedRegistrations)
     {
         const file = helperPathOf(registration.entry && registration.entry.headersHelper);
         if (file) out.push(pathApi.dirname(absOf(file, context)));
     }
-    const known = standard(family, context).map((standardRoot) => standardRoot.root);
+    const known = standardRoots(family, context).map((standardRoot) => standardRoot.root);
     const catalog = catalogOf(context);
     for (const registration of managedRegistrations)
     {
@@ -219,7 +220,7 @@ export function registrationRoots(inventory: InventoryView, family: Family, cont
 }
 
 // The root already in use for a family (D2's order): the roots map's, else the folder a managed registration's helper or
-// data folder sits in, else the standard folder that holds the key file. -> { path, from } | null
+// data folder sits in, else the standard folder that holds the key file.
 export function inUse(inventory: InventoryView, family: Family, context: RootsCtx): InUse | null
 {
     const exists = existsOf(context);
@@ -229,7 +230,7 @@ export function inUse(inventory: InventoryView, family: Family, context: RootsCt
     const [registrationRoot] = registrationRoots(inventory, family, context);
     if (registrationRoot) return { path: registrationRoot, from: 'registration' };
     const pathApi = pathFor(context.platform);
-    const held = standard(family, context).find((standardRoot) => exists(pathApi.join(standardRoot.root, FILES.secrets)));
+    const held = standardRoots(family, context).find((standardRoot) => exists(pathApi.join(standardRoot.root, FILES.secrets)));
     return held ? { path: held.root, from: 'secrets' } : null;
 }
 
@@ -246,13 +247,13 @@ export function knownRoots(inventory: KnownRootsView, resolved: Partial<Record<F
 
 const NAMED_GLOBAL_TAIL = "a project-scope helper does not read keys here - keep a key a committed server uses in the project's root";
 
-// The root question's options, the recommended first (D2's table): [{ id, label, description, root }]. Labels name the
+// The root question's options, the recommended first (D2's table). Labels name the
 // place in words; descriptions give the exact folder on this machine. 'A folder you name' has no root: it is asked next.
-export function options(inventory: InventoryView, family: Family, context: RootsCtx): RootOption[]
+export function rootOptions(inventory: InventoryView, family: Family, context: RootsCtx): RootOption[]
 {
     const exists = existsOf(context);
-    const [alfred, projectAlfredTools] = standard('project', context);
-    const [homeAlfredTools, homeAlfred] = standard('global', context);
+    const [alfred, projectAlfredTools] = standardRoots('project', context);
+    const [homeAlfredTools, homeAlfred] = standardRoots('global', context);
     const list: RootOption[] = family === 'global'
         ? [
             { ...homeAlfredTools, label: '~/.alfred-tools', description: `${homeAlfredTools.root} - one folder for every project on this machine` },
@@ -269,12 +270,12 @@ export function options(inventory: InventoryView, family: Family, context: Roots
     const usedOption = list.find((option) => option.root === used.path);
     if (usedOption) return [usedOption, ...list.filter((option) => option !== usedOption)];
     const where = family === 'global' ? 'the keys and data for every project' : "this project's keys and data";
-    const tail = family === 'global' && !standard('global', context).some((standardRoot) => standardRoot.root === used.path) ? ` - ${NAMED_GLOBAL_TAIL}` : '';
+    const tail = family === 'global' && !standardRoots('global', context).some((standardRoot) => standardRoot.root === used.path) ? ` - ${NAMED_GLOBAL_TAIL}` : '';
     return [{ id: 'in-use', root: used.path, label: 'The folder in use', description: `${used.path} - where ${where} are now${tail}` }, ...list].slice(0, 4);
 }
 
 // A folder the user named for a root. Project: inside the project - relative, no `..`, not `.git` or `.claude`. Global:
-// absolute or under `~`, `~` expanded. -> { root } | { error }
+// absolute or under `~`, `~` expanded.
 export function resolveNamed(family: string, text: unknown, context: Machine): { root: string; error?: undefined } | { error: string; root?: undefined }
 {
     const pathApi = pathFor(context.platform);
@@ -297,8 +298,8 @@ export function resolveNamed(family: string, text: unknown, context: Machine): {
 }
 
 // The roots a run uses. `answers`: { project: { id, path? }, global: { id, path? } } - an option id from the root
-// question, `path` the folder typed for 'named'. No answer: the family's recommended root (D2's first option). ->
-// { roots: { project, global, globalNamed }, errors: [reason] }, the roots absolute.
+// question, `path` the folder typed for 'named'. No answer: the family's recommended root (D2's first option). The
+// roots come back absolute.
 export function resolveRoots(inventory: InventoryView, answers: Partial<Record<Family, RootAnswer | null>> | null | undefined, context: RootsCtx): Resolved
 {
     const out: Roots = {};
@@ -306,9 +307,9 @@ export function resolveRoots(inventory: InventoryView, answers: Partial<Record<F
     for (const family of FAMILIES)
     {
         const answer = (answers && answers[family]) || null;
-        const rootOptions = options(inventory, family, context);
+        const familyOptions = rootOptions(inventory, family, context);
         // options always ends on 'A folder you name': the first is there
-        const [recommended] = rootOptions;
+        const [recommended] = familyOptions;
         if (!answer || !answer.id) { out[family] = recommended ? recommended.root : null; continue; }
         if (answer.id === 'named')
         {
@@ -317,11 +318,11 @@ export function resolveRoots(inventory: InventoryView, answers: Partial<Record<F
             out[family] = named.root || null;
             continue;
         }
-        const option = rootOptions.find((candidate) => candidate.id === answer.id && candidate.root);
-        if (!option) { errors.push(`roots: '${answer.id}' is not a ${family} root offered here (${rootOptions.filter((candidate) => candidate.root).map((candidate) => candidate.id).join(', ')}, or named with a path)`); out[family] = null; continue; }
+        const option = familyOptions.find((candidate) => candidate.id === answer.id && candidate.root);
+        if (!option) { errors.push(`roots: '${answer.id}' is not a ${family} root offered here (${familyOptions.filter((candidate) => candidate.root).map((candidate) => candidate.id).join(', ')}, or named with a path)`); out[family] = null; continue; }
         out[family] = option.root;
     }
-    out.globalNamed = Boolean(out.global) && !standard('global', context).some((standardRoot) => standardRoot.root === out.global);
+    out.globalNamed = Boolean(out.global) && !standardRoots('global', context).some((standardRoot) => standardRoot.root === out.global);
     return { roots: out, errors };
 }
 
@@ -340,7 +341,7 @@ export function pointsIntoRoot(registration: RootReg, inventory: InventoryView, 
         const bridge = bridgeParts(registration.entry);
         const absolutePath = absOf(bridgeFile, context);
         const { state, number } = shippedState('bridge', absolutePath, existsOf(context));
-        const named = bridge ? Boolean(bridge.keyName && /^[A-Za-z_][A-Za-z0-9_]*$/.test(bridge.keyName)) : launcherParts(registration.entry) !== null;
+        const named = bridge ? Boolean(bridge.keyName && NAME_RULE.test(bridge.keyName)) : launcherParts(registration.entry) !== null;
         const ours = state === 'absent' ? named : number !== null;
         return ours ? pathApi.dirname(absolutePath) : null;
     }
@@ -358,7 +359,7 @@ export function pointsIntoRoot(registration: RootReg, inventory: InventoryView, 
     const parent = dataParentOf(registration.rowId ? catalogOf(context).byId.get(registration.rowId) : null, registration.entry, context);
     if (!parent) return null;
     const map = (inventory.roots && inventory.roots.map) || emptyMap();
-    const known = [...standard('project', context), ...standard('global', context)].map((standardRoot) => standardRoot.root).concat([map.global, ...Object.values(map.projects || {})].filter((root): root is string => Boolean(root)));
+    const known = [...standardRoots('project', context), ...standardRoots('global', context)].map((standardRoot) => standardRoot.root).concat([map.global, ...Object.values(map.projects || {})].filter((root): root is string => Boolean(root)));
     const exists = existsOf(context);
     return known.includes(parent) || [FILES.secrets, FILES.helper, FILES.record, FILES.list].some((fileName) => exists(pathApi.join(parent, fileName))) ? parent : null;
 }
@@ -378,14 +379,14 @@ export function recordKey(entry: RecordEntry | null | undefined): string | null
 // project or local registration and a plugin's server the project root's.
 export const recordFamily = (entry: RecordEntry): Family => (typeof entry.connector === 'string' || entry.scope === 'user' ? 'global' : 'project');
 // The entries a record keeps (spec F4): the servers left on their own.
-export const ownOnly = <Entry extends RecordEntry>(servers: Entry[] | null | undefined): Entry[] => (servers || []).filter((entry) => entry && typeof entry === 'object' && entry.choice === 'own');
+export const ownOnly = <Entry extends RecordEntry>(servers: Entry[] | null | undefined): Entry[] => (servers || []).filter((entry) => entry && typeof entry === 'object' && entry.choice === CHOICE.own);
 
 // ---- git and the helper on disk -------------------------------------------------------------------------------------
 
 const isDir = (filePath: string): boolean => { try { return fs.statSync(filePath).isDirectory(); } catch { return false; } };
 
-// Would git ignore this path? Run from its nearest folder on disk, so a file not written yet is asked about too. -> true,
-// false, or null outside a git work tree or with git absent.
+// Would git ignore this path? Run from its nearest folder on disk, so a file not written yet is asked about too. Null
+// outside a git work tree or with git absent.
 export function gitIgnores(file: string): boolean | null
 {
     let dir = path.dirname(file);
@@ -402,8 +403,8 @@ export function gitIgnores(file: string): boolean | null
 
 // R13's check for a root that exists: git would commit its key file (`secrets`), or - a project root other than .alfred -
 // would ignore the helper a project-scope server needs committed (`helper`; `excluded` when a .gitignore above excludes
-// the root folder itself, which no line inside it can undo). -> null | { reason, secrets?, helper?, excluded? }; null
-// outside a work tree or with no git.
+// the root folder itself, which no line inside it can undo). Null when there is no gap, outside a work tree or with
+// no git.
 export function ignoreGap(root: string, family: string, { writes = [] }: { writes?: string[] } = {}): IgnoreGap | null
 {
     const secrets = path.join(root, FILES.secrets);
@@ -430,12 +431,14 @@ export function ignoreGap(root: string, family: string, { writes = [] }: { write
 const SHIPPED_LINE: Record<ShippedKind, RegExp> = { helper: /^\/\/ (alfred|preferred)-tools mcp-headers (\d+)\s*$/, bridge: /^\/\/ (alfred|preferred)-tools mcp-bridge (\d+)\s*$/, serenaContext: /^# (alfred|preferred)-tools serena-context (\d+)\s*$/ };
 const shippedVersion = (kind: ShippedKind): number => (kind === 'bridge' ? BRIDGE_VERSION : kind === 'serenaContext' ? SERENA_CONTEXT_VERSION : helper.HELPER_VERSION);
 const shippedText: Partial<Record<ShippedKind, string>> = {};
-export const shippedSource = (kind: ShippedKind): string => (shippedText[kind] = shippedText[kind] || fs.readFileSync(path.join(pluginRoot(), 'scripts', 'copied', FILES[kind]), 'utf8'));
+// the plugin's folder of the files a root copies, byte for byte
+const COPIED_FOLDER = path.join('scripts', 'copied');
+export const shippedSource = (kind: ShippedKind): string => (shippedText[kind] = shippedText[kind] || fs.readFileSync(path.join(pluginRoot(), COPIED_FOLDER, FILES[kind]), 'utf8'));
 export const helperSource = () => shippedSource('helper');
 
 // The file at `file` against this plugin's copy of `kind` ('helper' or 'bridge'): 'absent', 'lower' (rewrite it), 'same',
 // 'edited' (the same number with other bytes, or no number line - a hand edit, left), 'higher' (a newer plugin wrote it -
-// left). A CRLF copy of the same text is the same file (digestOf). -> { state, number }
+// left). A CRLF copy of the same text is the same file (digestOf).
 export function shippedState(kind: ShippedKind, file: string, exists: (filePath: string) => boolean = (filePath) => fs.existsSync(filePath)): ShippedState
 {
     if (!exists(file)) return { state: 'absent', number: null };

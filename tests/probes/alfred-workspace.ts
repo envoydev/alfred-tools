@@ -148,13 +148,16 @@ function gitDir(dir: string)
     return fs.realpathSync(dir);
 }
 
-// buildAlfred(S, { alfredDir, version, claude, platform, workspace }) -> { solo, root?, child?, workspaceNotRun?, ... } | { notRun }
+// an installer step that failed: the release is not run, with the step and the end of its output
+const refused = (version: string, what: string, r: { code: number | null; out: string }) => ({ notRun: `${version} installer differs (${what}, exit ${r.code}): ${tail(r.out)}` });
+
+// An alfred-code release installed into a throwaway world, and with `workspace` a root and a child folder.
 // `claude` names the CLI the harness world runs (default: the one on PATH); `workspace` also builds a root and a child.
-export function buildAlfred(S: string, { alfredDir, version, claude, platform = process.platform, workspace = false }: BuildOptions = {} as BuildOptions): AlfredWorld
+export function buildAlfred(scratch: string, { alfredDir, version, claude, platform = process.platform, workspace = false }: BuildOptions): AlfredWorld
 {
     const src = resolveVersion(version, { alfredDir });
     if (src.notRun) return { notRun: src.notRun };
-    const root = path.join(S, version);
+    const root = path.join(scratch, version);
     const h = new Harness({ root });
     if (claude) h.env.PATH = `${path.dirname(path.resolve(claude))}${path.delimiter}${h.env.PATH || ''}`;
     if (!cli.available({ env: h.env })) return { notRun: 'no claude CLI on PATH' };
@@ -187,12 +190,11 @@ export function buildAlfred(S: string, { alfredDir, version, claude, platform = 
     const selection = (text: string) => { const f = path.join(root, `sel-${crypto.randomBytes(4).toString('hex')}.txt`); fs.writeFileSync(f, text); return f; };
     const installer = path.join(alfred, 'scripts', 'install', 'alfred-code.js');
     const install = (dir: string, sel: string, extra: string[] = []) => node(dir, [installer, 'install', '--source', alfred, '--selection', selection(sel), ...extra]);
-    const refused = (what: string, r: { code: number | null; out: string }) => ({ notRun: `${version} installer differs (${what}, exit ${r.code}): ${tail(r.out)}` });
 
     const out = { version, world: root, home: h.home, account: h.account, env: h.env, harness: h, alfred, pluginRoot: row.installPath, folders: {} } as AlfredBuilt;
     const solo = gitDir(path.join(h.home, 'solo'));
     const s = install(solo, ROOT_SEL);
-    if (s.code !== 0) return refused('solo install', s);
+    if (s.code !== 0) return refused(version, 'solo install', s);
     out.solo = out.folders.solo = solo;
     if (!workspace) return out;
     // a workspace that cannot be built is said, and the plain project is replayed all the same
@@ -207,27 +209,26 @@ export function buildAlfred(S: string, { alfredDir, version, claude, platform = 
 // initChild (v2.11.0 docs/workspace-layering-matrix/ws-matrix.js:48-57).
 function buildWorkspace({ version, root, home, alfred, ienv, node, install, installer }: { version: string; root: string; home: string; alfred: string; ienv: NodeJS.ProcessEnv; node: NodeRun; install: (dir: string, sel: string, extra?: string[]) => ReturnType<NodeRun>; installer: string }): WorkspaceBuilt
 {
-    const refused = (what: string, r: { code: number | null; out: string }) => ({ notRun: `${version} installer differs (${what}, exit ${r.code}): ${tail(r.out)}` });
     const workspaceJs = path.join(alfred, 'scripts', 'workspace.js');
     const hasRole = !/unknown verb 'role'/.test(node(root, [workspaceJs, 'role']).out);
     const ws = gitDir(path.join(home, 'ws'));
     const r = install(ws, ROOT_SEL);
-    if (r.code !== 0) return refused('root install', r);
+    if (r.code !== 0) return refused(version, 'root install', r);
     if (hasRole)
     {
         const role = node(ws, [workspaceJs, 'role', '--root', '.', '--answer', 'root']);
-        if (role.code !== 0) return refused('workspace role root', role);
+        if (role.code !== 0) return refused(version, 'workspace role root', role);
     }
     // the child: the parent's plan, the join, then the install that follows the parent
     const child = gitDir(path.join(ws, 'api'));
     const plan = path.join(root, `parent-${crypto.randomBytes(4).toString('hex')}.json`);
     const scope = node(ws, [path.join(alfred, 'scripts', 'install', 'stamp.js'), 'scope', '.']).out.trim();
     const up = node(ws, [installer, 'update', '--source', alfred, '--scope', scope, '--installed-only', '--print-plan', '--plan-out', plan]);
-    if (up.code !== 0) return refused('parent plan', up);
+    if (up.code !== 0) return refused(version, 'parent plan', up);
     const join = hasRole ? node(child, [workspaceJs, 'role', '--root', '.', '--answer', 'child']) : node(child, [workspaceJs, 'register', '--root', '.']);
-    if (join.code !== 0) return refused(hasRole ? 'workspace role child' : 'workspace register', join);
+    if (join.code !== 0) return refused(version, hasRole ? 'workspace role child' : 'workspace register', join);
     const c = install(child, CHILD_SEL, ['--parent-plan', plan, '--instructions-file', 'agents', '--instructions-at', 'claude']);
-    if (c.code !== 0) return refused('child install', c);
+    if (c.code !== 0) return refused(version, 'child install', c);
     // the child names its parent: alfred-code's own chain reader says which members it links
     try
     {

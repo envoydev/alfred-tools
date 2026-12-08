@@ -56,7 +56,7 @@ function realFetch(argv: string[], { cwd, env }: { cwd: string; env: Env })
     return spawnSync(spawnArguments.file, spawnArguments.args, { cwd, env, encoding: 'utf8', timeout: FETCH_LIMIT_MS, windowsHide: true, shell: spawnArguments.shell, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-// A server and everything it started: TERM, then KILL after 5 s (Windows: taskkill /T /F). -> Promise, once it is gone
+// A server and everything it started: TERM, then KILL after 5 s (Windows: taskkill /T /F).
 function stopTree(child: ChildProcessByStdio<Writable, Readable, Readable>): Promise<void>
 {
     return new Promise<void>((resolve) =>
@@ -73,7 +73,7 @@ function stopTree(child: ChildProcessByStdio<Writable, Readable, Readable>): Pro
 }
 
 // The server started exactly as written - command, args and env, ${VAR} expanded - and sent `initialize` over stdio,
-// as Claude Code's first start sends it. -> Promise<{ ok, ms, why? }>
+// as Claude Code's first start sends it.
 export function realStart(entry: ServerEntry, { cwd, env, ms: timeoutMilliseconds = START_MS }: { cwd: string; env: Env; ms?: number }): Promise<StartResult>
 {
     return new Promise((resolve) =>
@@ -117,7 +117,7 @@ export function realStart(entry: ServerEntry, { cwd, env, ms: timeoutMillisecond
     });
 }
 
-// -> the job apply.ts hands over: { version, project, fetch: [fetch steps, each with the scope it was written at], check: [server names] }
+// The job apply.ts hands over; each fetch step carries the scope it was written at.
 export const fetchJob = (project: string, fetch: JobStep[], check: string[]): FetchJob => ({ version: VERSION, project, fetch, check: [...new Set(check)] });
 
 // Each step's argv and env as kept.ts keeps them, so the file a command line names holds no live credential: a download
@@ -127,7 +127,9 @@ export const fetchJob = (project: string, fetch: JobStep[], check: string[]): Fe
 export function writeJob(file: string, job: FetchJob, { append = false }: { append?: boolean } = {}): string
 {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const prior: FetchJob | null = append && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    const read: unknown = append && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    // a file there of another shape than a fetch job is replaced by this one
+    const prior = isRecord(read) && Array.isArray(read['fetch']) && Array.isArray(read['check']) ? { ...read, fetch: read['fetch'], check: read['check'] } : null;
     const fetch = job.fetch.map((step) => { const keptStep = kept.maskCredentials({ args: step.argv, env: step.env }, null); return { ...step, argv: keptStep.args, env: keptStep.env }; });
     const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [...new Set([...prior.check, ...job.check])] } : { ...job, fetch };
     fs.writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`);
@@ -140,7 +142,7 @@ export const nextLines = (file: string, job: FetchJob): string[] => [
     `  fetches ${job.fetch.map((step) => step.what).join(', ')} and starts each once, then reports the status of ${job.check.join(', ')} (claude mcp get)`,
 ];
 
-// Each server's status line as `claude mcp get` prints it - a health check of up to 30 s each. -> [{ name, out, issue }]
+// Each server's status line as `claude mcp get` prints it - a health check of up to 30 s each.
 export function serverStatus(names: string[], { cwd, env, runCli = cli.runClaude, log = console.log }: { cwd: string; env: Env; runCli?: RunCli; log?: Log }): Status[]
 {
     if (names.length) log('', 'Status, from the CLI:');
@@ -155,7 +157,6 @@ export function serverStatus(names: string[], { cwd, env, runCli = cli.runClaude
     });
 }
 
-// -> Promise<{ fetched: [what], started: [name], skipped: [line], warnings: [detail], status: [{ name, out, issue }] }>
 export async function runFetchJob(job: FetchJob, { env = process.env, runFetch = realFetch, start = realStart, runCli = cli.runClaude, log = console.log }: FetchOptions = {}): Promise<FetchRun>
 {
     const report: FetchRun = { fetched: [], started: [], skipped: [], warnings: [], status: [] };

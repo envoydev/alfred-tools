@@ -1,4 +1,5 @@
 // Shared test scaffolding: a throwaway project and account dir, and the fake `claude` on PATH.
+import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,13 +7,28 @@ import { load } from '../scripts/catalog/catalog.ts';
 import { accountFile } from '../scripts/core/account.ts';
 import { shellArg } from '../scripts/entries/entry.ts';
 import { folderValue } from '../scripts/apply/serena-config.ts';
+import { fetchStep } from '../scripts/entries/names.ts';
 import { CURSOR_COMMANDS } from '../scripts/cursor/constants.ts';
 import { KEYCHAIN_STUB } from './dist-world.mjs';
 import type { ServerMap } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
 
+// The value a test expects to be there: a missing one fails as an assertion that says what is missing, where a `!`
+// would let a TypeError name nothing.
+// the value after `flag` on a command line, or undefined when the flag is not there
+export const flagValue = (argv: string[], flag: string): string | undefined => { const at = argv.indexOf(flag); return at >= 0 ? argv[at + 1] : undefined; };
+
+export function present<Value>(value: Value | null | undefined, what = 'a value the test expects'): Value
+{
+    assert.ok(value !== null && value !== undefined, `${what} is missing`);
+    return value;
+}
+
+// A launch's fetch step, which the test expects it to have
+export const stepOf = (...args: Parameters<typeof fetchStep>) => present(fetchStep(...args), `${args[0]}'s fetch step`);
+
 // every ${VAR} a catalog route reads its key from
-export const TOKEN_VARS = [...new Set(load().tools.flatMap((r) => Object.values(r.routes || {}).map((x) => x.tokenVar).filter(Boolean) as string[]))];
+export const TOKEN_VARS = [...new Set(load().tools.flatMap((r) => Object.values(r.routes || {}).map((x) => x.tokenVar).filter((name): name is string => Boolean(name))))];
 
 const FAKE = path.join(import.meta.dirname, 'fake-claude.ts');
 const RUNTIME = path.join(import.meta.dirname, 'fake-runtime.ts');
@@ -31,7 +47,7 @@ function basePath(platform = process.platform, envPath = process.env.PATH || '')
     return parts.filter((d) => !SHIMMED.some((n) => ['.exe', '.com'].some((x) => fs.existsSync(path.join(d, `${n}${x}`))))).join(path.delimiter);
 }
 
-// A throwaway world: { dir, project, account, home, bin, log, env, calls() }. `claude` on its PATH is the fake.
+// A throwaway world in a temp folder: `claude`, npm, uvx and docker on its PATH are the fakes, and `clean()` removes it.
 export function world(prefix = 'pt-')
 {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));

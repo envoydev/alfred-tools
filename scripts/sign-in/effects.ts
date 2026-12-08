@@ -9,7 +9,7 @@ import { shimOfLaunch, spawnArgs } from '../core/cmd-line.ts';
 import { signInParts } from '../entries/sign-in.ts';
 import { watchAuthorize } from './authorize-link.ts';
 import { failureOf, signInCommand, tokensFileOf } from './sign-in.ts';
-import { KILL_GRACE_MS, LINE, RUN_TIMEOUT_MS, SIGNAL_EXIT_CODE, STDERR_GRACE_MS, TIMEOUT_ERROR_CODE } from './constants.ts';
+import { KILL_GRACE_MS, LINE, RUN_TIMEOUT_MS, SIGNAL_EXIT_CODE, STDERR_GRACE_MS, TASKKILL_TREE, TIMEOUT_ERROR_CODE } from './constants.ts';
 import type { ChildProcess } from 'node:child_process';
 import type { CommandIo, CommandOptions, RunResult, SignalTarget, SignInOptions, SignInResult, SignInRun } from './types.ts';
 
@@ -26,7 +26,7 @@ function stopTree(child: ChildProcess): void
 {
     if (process.platform === 'win32')
     {
-        if (child.exitCode === null && child.signalCode === null) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+        if (child.exitCode === null && child.signalCode === null) spawnSync('taskkill', ['/pid', String(child.pid), ...TASKKILL_TREE], { windowsHide: true });
         return;
     }
     // a client that never started has no pid, and nothing to stop
@@ -88,7 +88,7 @@ export const realRun: SignInRun = (command, args, { cwd, env, timeoutMs }, onStd
     });
 });
 
-// -> Promise<{ ok, line }>: 'signed in', or why not. Exit 0 and a sign-in stored for the entry's URL are both needed.
+// 'signed in', or why not. Exit 0 and a sign-in stored for the entry's URL are both needed.
 export async function signIn(name: string, scope: string, { env, run, project = process.cwd(), print = () => {} }: SignInOptions): Promise<SignInResult>
 {
     const entry = account.readRegistration(name, scope, project, env);

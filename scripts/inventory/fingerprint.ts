@@ -1,4 +1,5 @@
 // Matching a registration to a catalog row by what it launches: the package in its args, or the URL host and path.
+import { CHOICE } from '../core/constants.ts';
 import path from 'node:path';
 import { bridgeParts } from '../entries/entry.ts';
 import { launchOf } from '../entries/launcher.ts';
@@ -107,4 +108,4 @@ export function pinnedVersion(entry: ServerEntry, packageSpec: string): string |
 }
 
 // A registration this plugin manages: not the user's own, not an alfred-code leftover, not one left on its own (spec D6).
-export const isManaged = (registration: InvRegistration): boolean => !registration.own && !registration.alfredRetired && registration.choice !== 'own';
+export const isManaged = (registration: InvRegistration): boolean => !registration.own && !registration.alfredRetired && registration.choice !== CHOICE.own;

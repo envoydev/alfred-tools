@@ -7,13 +7,15 @@ import { errorMessage } from '../core/guards.ts';
 import { makeCtx, checkUpdates, renderUpdates } from './check.ts';
 import { questions } from './asks.ts';
 import { applyUpdates } from './apply.ts';
-import { EXIT_CODE } from './constants.ts';
-import type { Env } from '../core/types.ts';
+import { EXIT_CODE, INPUT_FLAG, SWITCHES, VALUED } from './constants.ts';
+import type { Env, MachineProbe } from '../core/types.ts';
 import type { RunCli } from '../apply/types.ts';
-import type { MachineProbe } from '../core/types.ts';
 import type { Registry, UpdateArgs } from './types.ts';
 
 // ---- CLI -------------------------------------------------------------------------------------------------------------
+
+const isSwitch = (word: string): word is keyof typeof SWITCHES => Object.hasOwn(SWITCHES, word);
+const isValued = (word: string): word is keyof typeof VALUED => Object.hasOwn(VALUED, word);
 
 export function parseArgs(argv: string[]): UpdateArgs
 {
@@ -22,22 +24,23 @@ export function parseArgs(argv: string[]): UpdateArgs
     const words = argv[Symbol.iterator]();
     for (const argument of words)
     {
-        if (['--check', '--questions', '--json', '--no-refresh'].includes(argument)) { args[argument.slice(2)] = true; continue; }
-        if (!['--apply', '--project', '--tmp', '--data', '--input'].includes(argument)) throw new Error(`unknown argument '${argument}'`);
+        if (isSwitch(argument)) { args[SWITCHES[argument]] = true; continue; }
+        if (!isValued(argument) && argument !== INPUT_FLAG) throw new Error(`unknown argument '${argument}'`);
         const flagValue = words.next().value;
         if (flagValue === undefined || flagValue.startsWith('--')) throw new Error(`${argument} needs a value`);
-        // fix.ts's rule: split on the first =, repeatable
-        if (argument === '--input')
+        // --input, fix.ts's rule: split on the first =, repeatable
+        if (!isValued(argument))
         {
             const separatorIndex = flagValue.indexOf('=');
             if (separatorIndex < 1) throw new Error('--input needs key=value');
             args.input[flagValue.slice(0, separatorIndex)] = flagValue.slice(separatorIndex + 1);
             continue;
         }
-        if (Object.hasOwn(args, argument.slice(2))) throw new Error(`${argument} is given twice`);
-        args[argument.slice(2)] = flagValue;
+        const field = VALUED[argument];
+        if (args[field] !== undefined) throw new Error(`${argument} is given twice`);
+        args[field] = flagValue;
     }
-    if (['check', 'questions', 'apply'].filter((mode) => args[mode]).length !== 1) throw new Error('give exactly one of --check, --questions or --apply');
+    if ([args.check, args.questions, args.apply].filter(Boolean).length !== 1) throw new Error('give exactly one of --check, --questions or --apply');
     return args;
 }
 

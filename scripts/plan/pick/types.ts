@@ -9,6 +9,12 @@ import type { KeyHit } from '../../keys/types.ts';
 import type { KeyState } from '../types.ts';
 import type { Reconnect } from '../steps/types.ts';
 
+// A pick that stopped before its steps, with the line it wrote to the plan's errors or `unchanged` (pick/stop.ts).
+export interface Stop
+{
+    stop: string;
+}
+
 // The pick's registration (configure's target, else none), route, scope, name and apps.
 export interface PickBase
 {

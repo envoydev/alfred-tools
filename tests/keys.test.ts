@@ -11,10 +11,10 @@ import * as keys from '../scripts/keys/keys.ts';
 import type { CatalogRow } from '../scripts/catalog/types.ts';
 
 const catalog = catalogLib.load();
-const row = (id: string) => catalog.byId.get(id);
-const val = () => `v-${crypto.randomBytes(8).toString('hex')}`;
-const S = 'SENTRY_ACCESS_TOKEN';
-const G = 'GITHUB_PERSONAL_ACCESS_TOKEN';
+const row = (id: string) => { const found = catalog.byId.get(id); assert.ok(found, id); return found; };
+const secretValue = () => `v-${crypto.randomBytes(8).toString('hex')}`;
+const SENTRY_KEY = 'SENTRY_ACCESS_TOKEN';
+const GITHUB_KEY = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const dotenv = (pairs: Record<string, string>) => `${Object.entries(pairs).map(([k, v]) => `${k}=${v}`).join('\n')}\n`;
 
 test('the dotenv grammar: comments, export, quotes', () => {
@@ -32,24 +32,24 @@ test('the dotenv grammar: comments, export, quotes', () => {
 });
 
 test('fillKeys writes each token field a stdio route defines: the ${VAR} form at project scope, the value at local and user; a hosted route has none', () => {
-    const v = `x%y^z"${val()}`;
+    const v = `x%y^z"${secretValue()}`;
     // a hosted route's key is read by mcp-headers.js: the entry holds no token field, and an old header is fix's to move
     const hosted = { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer old', 'X-Other': 'keep' } };
-    for (const scope of ['project', 'local', 'user']) assert.deepStrictEqual(keys.fillKeys(hosted, row('github'), 'remote', scope, { [G]: v }), hosted, scope);
-    const docker = { command: 'docker', args: ['run', '-i', '--rm', '-e', G, 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio'], env: { [G]: 'old' } };
-    assert.deepStrictEqual(keys.fillKeys(docker, row('github'), 'local', 'project', { [G]: v }).env, { [G]: `\${${G}}` }, 'a project registration already there keeps the reference');
-    assert.deepStrictEqual(keys.fillKeys(docker, row('github'), 'local', 'local', { [G]: v }).env, { [G]: v });
+    for (const scope of ['project', 'local', 'user']) assert.deepStrictEqual(keys.fillKeys(hosted, row('github'), 'remote', scope, { [GITHUB_KEY]: v }), hosted, scope);
+    const docker = { command: 'docker', args: ['run', '-i', '--rm', '-e', GITHUB_KEY, 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio'], env: { [GITHUB_KEY]: 'old' } };
+    assert.deepStrictEqual(keys.fillKeys(docker, row('github'), 'local', 'project', { [GITHUB_KEY]: v }).env, { [GITHUB_KEY]: `\${${GITHUB_KEY}}` }, 'a project registration already there keeps the reference');
+    assert.deepStrictEqual(keys.fillKeys(docker, row('github'), 'local', 'local', { [GITHUB_KEY]: v }).env, { [GITHUB_KEY]: v });
     assert.deepStrictEqual(keys.fillKeys(docker, row('github'), 'local', 'user', {}), docker, 'a missing key keeps what the entry holds');
     const c7 = { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.7.0'], env: { CONTEXT7_API_KEY: '${CONTEXT7_API_KEY}' } };
     assert.deepStrictEqual(keys.fillKeys(c7, row('context7'), 'local', 'local', { CONTEXT7_API_KEY: v }).env, { CONTEXT7_API_KEY: v });
     const c7old = { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.4.4', '--api-key', '${CONTEXT7_API_KEY}'] };
-    assert.deepStrictEqual(keys.fillKeys(c7old, row('context7'), 'local', 'local', { CONTEXT7_API_KEY: v }).args!.slice(-2), ['--api-key', v], 'a former --api-key is filled where it is');
+    assert.deepStrictEqual((keys.fillKeys(c7old, row('context7'), 'local', 'local', { CONTEXT7_API_KEY: v }).args ?? []).slice(-2), ['--api-key', v], 'a former --api-key is filled where it is');
     const noToken = { type: 'http', url: 'https://mcp.context7.com/mcp' };
     assert.deepStrictEqual(keys.fillKeys(noToken, row('context7'), 'remote', 'local', { CONTEXT7_API_KEY: v }), noToken, 'an optional token not asked for is not added');
-    const sentry = { command: 'npx', args: ['-y', '@sentry/mcp-server@0.42.0'], env: { [S]: 'old', OTHER: '1' } };
-    assert.deepStrictEqual(keys.fillKeys(sentry, row('sentry'), 'local', 'local', { [S]: v }).env, { [S]: v, OTHER: '1' });
-    assert.strictEqual(sentry.env[S], 'old', 'the entry given is not changed');
-    assert.deepStrictEqual(keys.fillKeys(sentry, row('serena'), 'local', 'local', { [S]: v }), sentry, 'a route with no token');
+    const sentry = { command: 'npx', args: ['-y', '@sentry/mcp-server@0.42.0'], env: { [SENTRY_KEY]: 'old', OTHER: '1' } };
+    assert.deepStrictEqual(keys.fillKeys(sentry, row('sentry'), 'local', 'local', { [SENTRY_KEY]: v }).env, { [SENTRY_KEY]: v, OTHER: '1' });
+    assert.strictEqual(sentry.env[SENTRY_KEY], 'old', 'the entry given is not changed');
+    assert.deepStrictEqual(keys.fillKeys(sentry, row('serena'), 'local', 'local', { [SENTRY_KEY]: v }), sentry, 'a route with no token');
 });
 
 // ---- .mcps-secrets chains (spec D3) ----------------------------------------------------------------------------------
@@ -57,15 +57,15 @@ test('fillKeys writes each token field a stdio route defines: the ${VAR} form at
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
 
 test('hosted chain per scope: the root beside the helper, the named global root at local scope only, then the two home files', () => {
-    const p = path.join(path.sep, 'w', 'p', '.alfred');
-    const k = path.join(path.sep, 'k');
-    const h = path.join(path.sep, 'h');
-    const homeFiles = [sec(path.join(h, '.alfred-tools')), sec(path.join(h, '.alfred'))];
-    assert.deepStrictEqual(keys.hostedChain({ scope: 'project', projectRoot: p, globalRoot: k, globalNamed: true, home: h }), [sec(p), ...homeFiles]);
-    assert.deepStrictEqual(keys.hostedChain({ scope: 'local', projectRoot: p, globalRoot: k, globalNamed: true, home: h }), [sec(p), sec(k), ...homeFiles]);
-    assert.deepStrictEqual(keys.hostedChain({ scope: 'local', projectRoot: p, globalRoot: k, globalNamed: false, home: h }), [sec(p), ...homeFiles], 'a global root that is not named is not the third argument');
-    assert.deepStrictEqual(keys.hostedChain({ scope: 'user', projectRoot: p, globalRoot: path.join(h, '.alfred-tools'), globalNamed: false, home: h }), homeFiles, 'duplicates dropped');
-    assert.deepStrictEqual(keys.hostedChain({ scope: 'user', projectRoot: p, globalRoot: k, globalNamed: true, home: h }), [sec(k), ...homeFiles]);
+    const projectRoot = path.join(path.sep, 'w', 'p', '.alfred');
+    const namedRoot = path.join(path.sep, 'k');
+    const home = path.join(path.sep, 'h');
+    const homeFiles = [sec(path.join(home, '.alfred-tools')), sec(path.join(home, '.alfred'))];
+    assert.deepStrictEqual(keys.hostedChain({ scope: 'project', projectRoot, globalRoot: namedRoot, globalNamed: true, home }), [sec(projectRoot), ...homeFiles]);
+    assert.deepStrictEqual(keys.hostedChain({ scope: 'local', projectRoot, globalRoot: namedRoot, globalNamed: true, home }), [sec(projectRoot), sec(namedRoot), ...homeFiles]);
+    assert.deepStrictEqual(keys.hostedChain({ scope: 'local', projectRoot, globalRoot: namedRoot, globalNamed: false, home }), [sec(projectRoot), ...homeFiles], 'a global root that is not named is not the third argument');
+    assert.deepStrictEqual(keys.hostedChain({ scope: 'user', projectRoot, globalRoot: path.join(home, '.alfred-tools'), globalNamed: false, home }), homeFiles, 'duplicates dropped');
+    assert.deepStrictEqual(keys.hostedChain({ scope: 'user', projectRoot, globalRoot: namedRoot, globalNamed: true, home }), [sec(namedRoot), ...homeFiles]);
 });
 
 test('a chain is built in the path form of the platform it is for, whatever the host', () => {
@@ -79,11 +79,11 @@ test('a chain is built in the path form of the platform it is for, whatever the 
 });
 
 test('stdio chain: local reads the project root then the global root; global reads the global root alone', () => {
-    const p = path.join(path.sep, 'w', 'p', '.alfred-tools');
-    const g = path.join(path.sep, 'h', '.alfred-tools');
-    assert.deepStrictEqual(keys.stdioChain({ scope: 'local', projectRoot: p, globalRoot: g }), [sec(p), sec(g)]);
-    assert.deepStrictEqual(keys.stdioChain({ scope: 'user', projectRoot: p, globalRoot: g }), [sec(g)]);
-    assert.deepStrictEqual(keys.stdioChain({ scope: 'project', projectRoot: p, globalRoot: g }), [], 'a stdio keyed route is not offered at project scope');
+    const projectRoot = path.join(path.sep, 'w', 'p', '.alfred-tools');
+    const globalRoot = path.join(path.sep, 'h', '.alfred-tools');
+    assert.deepStrictEqual(keys.stdioChain({ scope: 'local', projectRoot, globalRoot }), [sec(projectRoot), sec(globalRoot)]);
+    assert.deepStrictEqual(keys.stdioChain({ scope: 'user', projectRoot, globalRoot }), [sec(globalRoot)]);
+    assert.deepStrictEqual(keys.stdioChain({ scope: 'project', projectRoot, globalRoot }), [], 'a stdio keyed route is not offered at project scope');
 });
 
 test('valueIn: the first non-empty value wins, an empty value is missing, and the dotenv grammar is readDotenv\'s', () => {
@@ -92,7 +92,7 @@ test('valueIn: the first non-empty value wins, an empty value is missing, and th
     {
         const a = path.join(dir, 'a', '.mcps-secrets');
         const b = path.join(dir, 'b', '.mcps-secrets');
-        const v = val();
+        const v = secretValue();
         put(a, 'A=\n# comment\n');
         put(b, `A=${v}\n`);
         assert.deepStrictEqual(keys.valueIn([a, b], 'A'), { value: v, file: b });
@@ -109,7 +109,7 @@ test('valueIn: the first non-empty value wins, an empty value is missing, and th
         {
             const f = path.join(dir, name, '.mcps-secrets');
             put(f, bytes);
-            assert.strictEqual(keys.valueIn([f], 'A')!.value, (keys.readDotenv(f) as Record<string, string> & { A?: string }).A, name);
+            assert.strictEqual(keys.valueIn([f], 'A')?.value, keys.readDotenv(f)?.['A'], name);
         }
         assert.strictEqual(keys.valueIn([path.join(dir, 'equals', '.mcps-secrets')], 'A')!.value, 'b=c');
         assert.deepStrictEqual(keys.filledNames([a, b]), [{ file: a, names: [] }, { file: b, names: ['A'] }], 'names only');
@@ -124,13 +124,13 @@ test('oldHolding names the old file and never the value', () => {
     const w = world();
     try
     {
-        const v = val();
+        const v = secretValue();
         const store = path.join(w.project, '.alfred', '.secrets');
-        put(store, dotenv({ [G]: v }));
-        const found = keys.oldHolding(w.project, w.home, G);
+        put(store, dotenv({ [GITHUB_KEY]: v }));
+        const found = keys.oldHolding(w.project, w.home, GITHUB_KEY);
         assert.strictEqual(found, store);
         assert.ok(!JSON.stringify(found).includes(v));
-        assert.strictEqual(keys.oldHolding(w.project, w.home, S), null);
+        assert.strictEqual(keys.oldHolding(w.project, w.home, SENTRY_KEY), null);
         const files = keys.oldFiles(w.project, w.home);
         assert.deepStrictEqual(files.slice(0, 2), [store, path.join(w.project, '.alfred', '.sensitive-data')]);
         assert.ok(files.includes(path.join(w.project, '.alfred-tools', '.secrets')) && files.includes(path.join(w.home, '.alfred-tools', '.secrets')));
@@ -145,8 +145,8 @@ test('oldHolding finds a key in a parent folder\'s alfred-code store', () => {
         const child = path.join(w.project, 'api');
         fs.mkdirSync(child, { recursive: true });
         const rootStore = path.join(w.project, '.alfred', '.secrets');
-        put(rootStore, dotenv({ [G]: val() }));
-        assert.strictEqual(keys.oldHolding(child, w.home, G), rootStore);
+        put(rootStore, dotenv({ [GITHUB_KEY]: secretValue() }));
+        assert.strictEqual(keys.oldHolding(child, w.home, GITHUB_KEY), rootStore);
     }
     finally { w.clean(); }
 });
@@ -166,29 +166,29 @@ test('the 0.1.x key file is read at both folders', () => {
 });
 
 test('tokenFields and fillKeys see a key in a former place the route declares, and fill it there (spec D0)', () => {
-    const v = val();
-    const sentry = row('sentry')!;
-    const moved: CatalogRow = { ...sentry, routes: { ...sentry.routes, local: { ...sentry.routes['local']!, env: { SENTRY_AUTH_TOKEN: `\${${S}}` }, formerly: [{ env: { [S]: `\${${S}}` } }] } } };
+    const v = secretValue();
+    const sentry = row('sentry');
+    const moved: CatalogRow = { ...sentry, routes: { ...sentry.routes, local: { ...sentry.routes['local']!, env: { SENTRY_AUTH_TOKEN: `\${${SENTRY_KEY}}` }, formerly: [{ env: { [SENTRY_KEY]: `\${${SENTRY_KEY}}` } }] } } };
     const route = moved.routes['local'];
-    const old = { command: 'npx', args: ['-y', '@sentry/mcp-server@0.42.0'], env: { [S]: 'old' } };
+    const old = { command: 'npx', args: ['-y', '@sentry/mcp-server@0.42.0'], env: { [SENTRY_KEY]: 'old' } };
     const now = { command: 'npx', args: ['-y', '@sentry/mcp-server@0.49.0'], env: { SENTRY_AUTH_TOKEN: 'old' } };
-    assert.deepStrictEqual(keys.tokenFields(old, route), [{ at: ['env', S], template: `\${${S}}` }]);
-    assert.deepStrictEqual(keys.tokenFields(now, route), [{ at: ['env', 'SENTRY_AUTH_TOKEN'], template: `\${${S}}` }]);
-    assert.deepStrictEqual(keys.fillKeys(old, moved, 'local', 'local', { [S]: v }).env, { [S]: v }, 'a former field stays former');
-    assert.deepStrictEqual(keys.fillKeys(now, moved, 'local', 'local', { [S]: v }).env, { SENTRY_AUTH_TOKEN: v });
+    assert.deepStrictEqual(keys.tokenFields(old, route), [{ at: ['env', SENTRY_KEY], template: `\${${SENTRY_KEY}}` }]);
+    assert.deepStrictEqual(keys.tokenFields(now, route), [{ at: ['env', 'SENTRY_AUTH_TOKEN'], template: `\${${SENTRY_KEY}}` }]);
+    assert.deepStrictEqual(keys.fillKeys(old, moved, 'local', 'local', { [SENTRY_KEY]: v }).env, { [SENTRY_KEY]: v }, 'a former field stays former');
+    assert.deepStrictEqual(keys.fillKeys(now, moved, 'local', 'local', { [SENTRY_KEY]: v }).env, { SENTRY_AUTH_TOKEN: v });
     // an optional env pair, and a former optional args pair
     const c7 = row('context7')!;
     const c7moved: CatalogRow = { ...c7, routes: { ...c7.routes, local: { ...c7.routes['local']!, optionalArgs: {}, optionalEnv: { token: { CONTEXT7_API_KEY: '${CONTEXT7_API_KEY}' } }, formerly: [{ optionalArgs: { token: ['--api-key', '${CONTEXT7_API_KEY}'] } }] } } };
     const inArgs = { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.5.0', '--api-key', '${CONTEXT7_API_KEY}'] };
-    assert.deepStrictEqual(keys.fillKeys(inArgs, c7moved, 'local', 'local', { CONTEXT7_API_KEY: v }).args!.slice(-2), ['--api-key', v]);
+    assert.deepStrictEqual((keys.fillKeys(inArgs, c7moved, 'local', 'local', { CONTEXT7_API_KEY: v }).args ?? []).slice(-2), ['--api-key', v]);
     const inEnv = { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.7.0'], env: { npm_config_before: 'x', CONTEXT7_API_KEY: '${CONTEXT7_API_KEY}' } };
     assert.deepStrictEqual(keys.fillKeys(inEnv, c7moved, 'local', 'local', { CONTEXT7_API_KEY: v }).env, { npm_config_before: 'x', CONTEXT7_API_KEY: v });
     assert.deepStrictEqual(keys.tokenFields({ command: 'npx', args: ['-y', '@upstash/context7-mcp@4.7.0'] }, c7moved.routes['local']), [], 'a keyless entry holds no field');
 });
 
 test('renameSinceEnv renames a former env field from the pin that reads the new name, value kept (spec D2)', () => {
-    const route = row('sentry')!.routes['local']!;
-    const at = (version: string) => ({ command: 'npx', args: ['-y', `@sentry/mcp-server@${version}`], env: { npm_config_before: 'x', [S]: 'test-key-not-real' } });
+    const route = row('sentry').routes['local']!;
+    const at = (version: string) => ({ command: 'npx', args: ['-y', `@sentry/mcp-server@${version}`], env: { npm_config_before: 'x', [SENTRY_KEY]: 'test-key-not-real' } });
     assert.deepStrictEqual(keys.renameSinceEnv(at('0.42.0'), route, '0.49.0').env, { npm_config_before: 'x', SENTRY_AUTH_TOKEN: 'test-key-not-real' });
     assert.deepStrictEqual(keys.renameSinceEnv(at('0.42.0'), route, '0.48.0').env, { npm_config_before: 'x', SENTRY_AUTH_TOKEN: 'test-key-not-real' });
     const below = at('0.42.0');

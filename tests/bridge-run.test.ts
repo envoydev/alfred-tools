@@ -7,22 +7,35 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import * as keys from '../scripts/keys/keys.ts';
+import * as copiedBridge from '../scripts/copied/mcp-bridge.js';
+import type { Launch, RunError, RunLaunch } from '../scripts/copied/mcp-bridge.js';
 import { put } from './helpers.ts';
 
 const BRIDGE = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-bridge.js');
 const HELPER = path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js');
 const FAKE = path.join(import.meta.dirname, 'fake-mcp-server.ts');
-const requireCopied = createRequire(import.meta.url);
 const KEY = ['fake', 'run', 'value', String(process.pid)].join('-');
 const GITHUB = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const CONTEXT7 = 'CONTEXT7_API_KEY';
 const USAGE_START = 'mcp-bridge: usage: node mcp-bridge.js --run';
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
 const logged = (log: string) => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
-const bridge = () => requireCopied(BRIDGE);
+
+// A launch that must start, or one that must be refused: the other outcome fails the test by its text
+function started(result: RunLaunch | RunError): RunLaunch;
+function started(result: Launch | { error: string }): Launch;
+function started(result: RunLaunch | Launch | { error: string }): RunLaunch | Launch
+{
+    if ('error' in result) assert.fail(result.error);
+    return result;
+}
+const refused = (result: RunLaunch | RunError): RunError =>
+{
+    assert.ok('error' in result, 'the launch was refused');
+    return result;
+};
 
 function world({ withHelper = true } = {})
 {
@@ -111,9 +124,9 @@ test("the child's exit code is the bridge's", () => {
 test('runChain reads the files keys.stdioChain names, at Local and at Global', () => {
     const projectRoot = path.join(os.tmpdir(), 'pt-run-chain', 'project');
     const globalRoot = path.join(os.tmpdir(), 'pt-run-chain', 'global');
-    assert.deepStrictEqual(bridge().runChain(projectRoot, globalRoot), keys.stdioChain({ scope: 'local', projectRoot, globalRoot }));
-    assert.deepStrictEqual(bridge().runChain(globalRoot, null), keys.stdioChain({ scope: 'user', projectRoot: null, globalRoot }));
-    assert.deepStrictEqual(bridge().runChain(globalRoot, globalRoot), [sec(globalRoot)], 'duplicates are dropped');
+    assert.deepStrictEqual(copiedBridge.runChain(projectRoot, globalRoot), keys.stdioChain({ scope: 'local', projectRoot, globalRoot }));
+    assert.deepStrictEqual(copiedBridge.runChain(globalRoot, null), keys.stdioChain({ scope: 'user', projectRoot: null, globalRoot }));
+    assert.deepStrictEqual(copiedBridge.runChain(globalRoot, globalRoot), [sec(globalRoot)], 'duplicates are dropped');
 });
 
 test('on win32 a bare npx runs through ComSpec, and cmd or an .exe on the PATH runs as is', () => {
@@ -121,7 +134,7 @@ test('on win32 a bare npx runs through ComSpec, and cmd or an .exe on the PATH r
     try
     {
         const env = { HOME: w.home, ComSpec: 'C:\\Windows\\system32\\cmd.exe', PATH: 'C:\\bin' };
-        const at = (command: string, exists: (file: string) => boolean) => bridge().runLaunch([`${CONTEXT7}=${CONTEXT7}?`, '--', command, '-y', 'pkg@1'], env, { dir: w.root, platform: 'win32', exists });
+        const at = (command: string, exists: (file: string) => boolean) => started(copiedBridge.runLaunch([`${CONTEXT7}=${CONTEXT7}?`, '--', command, '-y', 'pkg@1'], env, { dir: w.root, platform: 'win32', exists }));
         assert.deepStrictEqual([at('npx', () => false).command, at('npx', () => false).args], ['C:\\Windows\\system32\\cmd.exe', ['/d', '/c', 'npx', '-y', 'pkg@1']]);
         assert.deepStrictEqual([at('cmd', () => false).command, at('cmd', () => false).args], ['cmd', ['-y', 'pkg@1']]);
         assert.strictEqual(at('docker', (file) => file === 'C:\\bin\\docker.exe').command, 'docker');
@@ -135,7 +148,7 @@ test("a start error names the inner command the registration gave, on win32 too"
     try
     {
         const env = { HOME: w.home, ComSpec: 'C:\\Windows\\system32\\cmd.exe', PATH: 'C:\\bin' };
-        const launch = bridge().runLaunch([`${CONTEXT7}=${CONTEXT7}?`, '--', 'npx', '-y', 'pkg@1'], env, { dir: w.root, platform: 'win32', exists: () => false });
+        const launch = started(copiedBridge.runLaunch([`${CONTEXT7}=${CONTEXT7}?`, '--', 'npx', '-y', 'pkg@1'], env, { dir: w.root, platform: 'win32', exists: () => false }));
         assert.strictEqual(launch.command, 'C:\\Windows\\system32\\cmd.exe', 'what is spawned is ComSpec');
         assert.strictEqual(launch.startName, 'npx', 'what an error names is the command the registration gave');
         const missing = w.run(['--run', `${CONTEXT7}=${CONTEXT7}?`, '--', path.join(w.dir, 'no-such-server')]);
@@ -155,9 +168,8 @@ test('hand-written .mcps-secrets lines give the exact value', () => {
         for (const text of [`\uFEFFNAME=${value}\r\n`, `export NAME="${value}"\n`, `NAME='${value}' # note\n`])
         {
             put(sec(w.root), text);
-            const r = bridge().runLaunch(['NAME=NAME', '--', 'node'], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
-            assert.ok(!r.error, 'the line was read');
-            assert.ok(r.childEnv.NAME === value, 'the value is exact');
+            const r = started(copiedBridge.runLaunch(['NAME=NAME', '--', 'node'], { HOME: w.home }, { dir: w.root, platform: 'darwin' }));
+            assert.ok(r.childEnv['NAME'] === value, 'the value is exact');
         }
     }
     finally { w.clean(); }
@@ -168,11 +180,10 @@ test('a shell value for the ENV does not stand in for a required key, and passes
     try
     {
         const env = { HOME: w.home, [GITHUB]: KEY };
-        const required = bridge().runLaunch([`${GITHUB}=${GITHUB}`, '--', 'node'], env, { dir: w.root, platform: 'darwin' });
+        const required = refused(copiedBridge.runLaunch([`${GITHUB}=${GITHUB}`, '--', 'node'], env, { dir: w.root, platform: 'darwin' }));
         assert.strictEqual(required.code, 1);
         assert.ok(!required.error.includes(KEY), 'the error names no value');
-        const optional = bridge().runLaunch([`${GITHUB}=${GITHUB}?`, '--', 'node'], env, { dir: w.root, platform: 'darwin' });
-        assert.ok(!optional.error, optional.error);
+        const optional = started(copiedBridge.runLaunch([`${GITHUB}=${GITHUB}?`, '--', 'node'], env, { dir: w.root, platform: 'darwin' }));
         assert.ok(optional.childEnv[GITHUB] === KEY, 'the shell value passes through');
     }
     finally { w.clean(); }
@@ -184,8 +195,7 @@ test('the URL mode is unchanged by the run mode', () => {
     {
         put(sec(w.root), 'SENTRY_ORG=acme\n');
         put(sec(w.global), `SENTRY_ACCESS_TOKEN=${KEY}\n`);
-        const r = bridge().launch(['https://mcp.sentry.dev/mcp/{SENTRY_ORG}', 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.16.0', w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' });
-        assert.ok(!r.error, r.error);
+        const r = started(copiedBridge.launch(['https://mcp.sentry.dev/mcp/{SENTRY_ORG}', 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.16.0', w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' }));
         assert.deepStrictEqual(r.args, ['-y', 'mcp-remote@0.16.0', 'https://mcp.sentry.dev/mcp/acme', '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only']);
         assert.strictEqual(r.command, 'npx');
     }

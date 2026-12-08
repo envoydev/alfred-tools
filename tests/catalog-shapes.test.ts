@@ -69,6 +69,6 @@ test('load refuses a tools.json with no retired list, or one retiring an id a ro
 });
 
 test('the shipped rules hold no age gate and no cut-off: the gate is AGE_DAYS in scripts/catalog/registry.ts (spec D5)', () => {
-    const rules = load().rules as unknown as Record<string, unknown>;
+    const rules = load().rules;
     assert.ok(!('ageGateDays' in rules) && !('cutoff' in rules), Object.keys(rules).join());
 });

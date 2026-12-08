@@ -14,7 +14,7 @@ import { parseJson } from '../core/json-file.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { pathFor } from '../entries/platform.ts';
 import { errorCode, errorMessage, isRecord } from '../core/guards.ts';
-import { BUN_SOURCE, DEFAULT_WINDOWS_ROOT, GIT_BASH_SHIM, HUD_NAME, LAUNCHER_FILE, NODE_SOURCE, PROGRAM_FILES_BASH, SKIPPED_GIT_FOLDERS } from './constants.ts';
+import { BUN_SOURCE, DEFAULT_WINDOWS_ROOT, ESCAPED_PLACEHOLDER_PATTERN, GIT_BASH_SHIM, HUD_NAME, LAUNCHER_FILE, NODE_SOURCE, PLACEHOLDER_PATTERN, PROGRAM_FILES_BASH, SKIPPED_GIT_FOLDERS } from './constants.ts';
 import type { Env } from '../core/types.ts';
 import type { Classified, Exists, Expected, ExpectedInput, ShapeVars } from './types.ts';
 
@@ -37,7 +37,7 @@ const unquote = (word: string): string => word.split("'\\''").join("'");
 export function fill(template: string, vars: ShapeVars): string
 {
     const values = new Map(Object.entries(vars));
-    return template.replace(/\{(RUNTIME_PATH|SOURCE|CMD_PATH|WRAPPER_PATH)\}/g, (match, placeholder: string) => values.get(placeholder) ?? match);
+    return template.replace(PLACEHOLDER_PATTERN, (match, placeholder: string) => values.get(placeholder) ?? match);
 }
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A shape as a matcher: the placeholders become captures, everything else literal.
@@ -45,7 +45,7 @@ function shapeRe(template: string, source: string): RegExp
 {
     const holes = new Map([['RUNTIME_PATH', '([^"]+)'], ['SOURCE', escapeRe(source || '')], ['CMD_PATH', '([^"]*cmd\\.exe)'], ['WRAPPER_PATH', '([^"]+)']]);
     // Windows paths compare without case; the bash shapes byte for byte.
-    return new RegExp(`^${escapeRe(template).replace(/\\\{(RUNTIME_PATH|SOURCE|CMD_PATH|WRAPPER_PATH)\\\}/g, (match, placeholder: string) => holes.get(placeholder) ?? match)}$`, template === CMD_SHAPE ? 'i' : '');
+    return new RegExp(`^${escapeRe(template).replace(ESCAPED_PLACEHOLDER_PATTERN, (match, placeholder: string) => holes.get(placeholder) ?? match)}$`, template === CMD_SHAPE ? 'i' : '');
 }
 
 // setup.md:478-485 - the label a statusLine that is not claude-hud's is reported under.
@@ -96,9 +96,9 @@ export function gitBash(env: Env, exists: Exists, cwd: string = process.cwd()): 
 // folder, or lies below it with node_modules / .venv / env among the path's folders.
 function projectGit(gitPath: string, cwd: string): boolean
 {
-    const norm = (windowsPath: string) => path.win32.normalize(windowsPath).replace(/\\+$/, '').toLowerCase();
-    const dir = norm(path.win32.dirname(gitPath));
-    const launch = norm(cwd);
+    const normalized = (windowsPath: string) => path.win32.normalize(windowsPath).replace(/\\+$/, '').toLowerCase();
+    const dir = normalized(path.win32.dirname(gitPath));
+    const launch = normalized(cwd);
     if (dir === launch) return true;
     return dir.startsWith(`${launch}\\`) && dir.split('\\').some((segment) => SKIPPED_GIT_FOLDERS.includes(segment));
 }
@@ -118,13 +118,13 @@ export function expected({ platform, configDir, runtime, env, exists, bash }: Ex
     return {
         shell: 'cmd',
         command: fill(CMD_SHAPE, { CMD_PATH: cmdPath(env, exists), RUNTIME_PATH: runtime, WRAPPER_PATH: wrapper }),
-        launcher: { file: path.join(configDir, 'plugins', HUD_NAME, LAUNCHER_FILE), wrapper },
+        launcher: { file: path.join(hudDir, LAUNCHER_FILE), wrapper },
         hudDir,
     };
 }
 
 // Git Bash spells a Windows path in mount form (`/c/...`, `/cygdrive/c/...`) - the regex is alfred-code's
-// stack/hooks/shell-writes.js MOUNT_RE, copied - and `command -v node` drops the .exe.
+// stack/hooks/shell-writes.mts MOUNT_RE, copied - and `command -v node` drops the .exe.
 const MOUNT_RE = /^(?:\/cygdrive)?\/([A-Za-z])(?=\/|$)/;
 const winRuntimeExists = (runtime: string, exists: Exists): boolean =>
 {
@@ -141,20 +141,20 @@ export function classify(statusLine: unknown, { platform, want, exists }: { plat
     const command = isRecord(statusLine) && typeof statusLine['command'] === 'string' ? statusLine['command'] : '';
     if (!command.trim()) return { state: 'absent' };
     if (!command.includes(HUD_NAME)) return { state: 'foreign', label: sourceLabel(command) };
-    const win = platform === 'win32';
+    const isWindows = platform === 'win32';
     // Windows takes node only (setup.md:128, :153), never the awk form (setup.md:194), and only the
     // form of the shell that will run it: a bash line cannot run without Git Bash, a cmd line under it.
-    const shapes: [string, string][] = !win ? [[SORT_V, NODE_SOURCE], [AWK_NODE, NODE_SOURCE], [AWK_BUN, BUN_SOURCE]]
+    const shapes: [string, string][] = !isWindows ? [[SORT_V, NODE_SOURCE], [AWK_NODE, NODE_SOURCE], [AWK_BUN, BUN_SOURCE]]
         : want.shell === 'bash' ? [[SORT_V, NODE_SOURCE]] : [[CMD_SHAPE, '']];
     // claude-hud 0.11's launcher lines: this account's own launcher copy, on disk, and (POSIX) a runtime that is.
     const hudDir = want.hudDir || '';
-    if (hudDir && !win)
+    if (hudDir && !isWindows)
     {
         // both quoted words are required parts of the pattern, so a match holds them
         const [, runtimeWord = '', , launcherWord = ''] = LAUNCHER_POSIX_RE.exec(command) ?? [];
         if (runtimeWord && exists(unquote(runtimeWord)) && unquote(launcherWord) === path.join(hudDir, LAUNCHER_FILE) && exists(unquote(launcherWord))) return { state: 'current' };
     }
-    if (hudDir && win && want.shell === 'bash' && command === LAUNCHER_GITBASH
+    if (hudDir && isWindows && want.shell === 'bash' && command === LAUNCHER_GITBASH
         && exists(path.join(hudDir, GIT_BASH_SHIM)) && exists(path.join(hudDir, LAUNCHER_FILE))) return { state: 'current' };
     for (const [shape, source] of shapes)
     {
@@ -170,7 +170,7 @@ export function classify(statusLine: unknown, { platform, want, exists }: { plat
         else
         {
             const [, runtime = ''] = match;
-            if (win ? winRuntimeExists(runtime, exists) : exists(runtime)) return { state: 'current' };
+            if (isWindows ? winRuntimeExists(runtime, exists) : exists(runtime)) return { state: 'current' };
         }
     }
     return { state: 'stale' };
@@ -183,7 +183,6 @@ export function resolveConfigDir({ flag, env = process.env }: { flag?: string | 
 
 // The account settings.json's statusLine taken out when it is claude-hud's own - a line of a shape claude-hud writes,
 // current or stale - and every other key kept; any other line is left and named. Written through a temporary file.
-// -> { removed, detail }
 export function removeHudStatusLine(configDir: string, { platform = process.platform, env = process.env, exists = fs.existsSync, cwd = process.cwd() }: { platform?: string; env?: Env; exists?: Exists; cwd?: string } = {}): { removed: boolean; detail: string }
 {
     const file = path.join(configDir, 'settings.json');

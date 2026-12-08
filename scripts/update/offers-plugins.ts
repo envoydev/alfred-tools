@@ -1,11 +1,11 @@
 // The plugin offers: each installed plugin behind its marketplace's release.
 import fs from 'node:fs';
 import path from 'node:path';
-import { bareName } from '../inventory/fingerprint.ts';
+import { bareName, pinnedVersion } from '../inventory/fingerprint.ts';
 import { clone } from '../core/json-file.ts';
 import { isRecord } from '../core/guards.ts';
 import { compareVersions } from '../core/versions.ts';
-import { pinnedVersion } from '../inventory/fingerprint.ts';
+import { PLUGIN_MANIFEST } from '../core/constants.ts';
 import { MARKETPLACE_LIST_UNREAD } from '../inventory/constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { PluginOffer, UpdateCheck, UpdateCtx } from './types.ts';
@@ -54,7 +54,7 @@ function listedVersion(installLocation: string | null | undefined, pluginName: s
     if (typeof source === 'string')
     {
         const dir = path.resolve(root, pluginRoot, source);
-        try { const version = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).version; if (version) return String(version); } catch { /* the entry's own */ }
+        try { const version = JSON.parse(fs.readFileSync(path.join(dir, PLUGIN_MANIFEST), 'utf8')).version; if (version) return String(version); } catch { /* the entry's own */ }
     }
     return entry['version'] ? String(entry['version']) : null;
 }

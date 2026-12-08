@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // THE TEMP-PROJECT HARNESS - runs the plugin's scripts against the REAL `claude` CLI in a throwaway world, with no model
-// in the loop. The walk's asks are stood in for by an answers object fed to plan.ts and apply.ts, so every matrix case is
-// a script run.
+// in the loop. The walk's asks are stood in for by an answers object fed to the plan and the apply (scripts/plan/plan.ts,
+// scripts/apply/run.ts), so every matrix case is a script run.
 //
 //   node tests/harness.ts --root <scratch dir>
 //
 // ISOLATION. Every child gets HOME (and USERPROFILE) and CLAUDE_CONFIG_DIR inside the root, so the CLI reads and writes
-// there. Before anything runs, `isolationCheck` proves it: a probe registration at user scope must land in the throwaway
-// account file and leave the real account files byte-identical (hashed here, never printed). If the CLI wrote to the
-// real account, user-scope cases are not run.
+// there. `node tests/harness.ts` runs `isolationCheck` first: a probe registration at user scope must land in the
+// throwaway account file and leave the real account files byte-identical (hashed here, never printed). It prints FAIL
+// when the CLI wrote to the real account: run no user-scope case then. Each matrix case checks realUntouched() again.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -80,13 +80,13 @@ const snapshot = () => Object.fromEntries([...REAL_FILES.map((f) => [f, hashFile
 
 export class Harness
 {
-    declare root: string;
-    declare home: string;
-    declare account: string;
-    declare projects: string;
-    declare data: string;
-    declare env: NodeJS.ProcessEnv;
-    declare before: Record<string, string>;
+    root: string;
+    home: string;
+    account: string;
+    projects: string;
+    data: string;
+    env: NodeJS.ProcessEnv;
+    before: Record<string, string>;
 
     constructor({ root }: { root: string })
     {
@@ -139,7 +139,7 @@ export class Harness
         const p = plan(inv, answers, { home: this.home, env: this.env, ...(catalog ? { catalog } : {}), ...planOpts });
         const lines: string[] = [];
         const report: RunReport = p.errors.length
-            ? { applied: [], failed: null, notRun: [], readback: [], noop: false, skipped: true } as unknown as RunReport
+            ? { applied: [], failed: null, notRun: [], readback: [], keys: [], noop: false, toFetch: [], fetch: null, fetchFile: null, tmp: null, appliedKeys: new Set(), cursorFiles: new Set(), lists: [], skipped: true }
             : apply(p, { env: this.env, tmp: tmp || path.join(this.root, 'tmp'), data: this.data, log: (...a) => lines.push(a.join(' ')) });
         return { inv, plan: p, report, text: lines.join('\n'), rendered: renderPlan(p) };
     }
@@ -184,7 +184,8 @@ export function isolationCheck(h: Harness)
 function main(argv: string[])
 {
     const at = argv.indexOf('--root');
-    const root = at >= 0 ? argv[at + 1]! : path.join(os.tmpdir(), `alfred-tools-harness-${Date.now()}`);
+    const root = at >= 0 ? argv[at + 1] : path.join(os.tmpdir(), `alfred-tools-harness-${Date.now()}`);
+    if (root === undefined) { console.error('usage: node tests/harness.ts [--root <scratch dir>]'); return 2; }
     const h = new Harness({ root });
     const r = isolationCheck(h);
     console.log(r.lines.join('\n'));

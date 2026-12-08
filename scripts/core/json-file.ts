@@ -7,6 +7,9 @@ import { isRecord } from './guards.ts';
 
 export const stripBom = (text: string): string => (typeof text === 'string' && text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text);
 
+// The line ending a text file already uses (CRLF where an editor on Windows saved it), so an edit writes the same one.
+export const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
+
 // JSON.parse of text that may start with a BOM; throws on anything unparseable.
 export const parseJson = (text: string): unknown => JSON.parse(stripBom(text));
 
@@ -32,8 +35,8 @@ function sortKeys(value: unknown): unknown
     if (isRecord(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]));
     return value;
 }
-// A JSON value copied through its text: no object of the copy is shared with the original.
-export const clone = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value));
+// A deep copy of a JSON value: no object of the copy is shared with the original.
+export const clone = <Value>(value: Value): Value => structuredClone(value);
 
 export const deepEqual = (left: unknown, right: unknown): boolean => JSON.stringify(sortKeys(left)) === JSON.stringify(sortKeys(right));
 

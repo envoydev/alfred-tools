@@ -14,7 +14,7 @@ const ROOT = path.join(import.meta.dirname, '..');
 const MCP_ROW = ['id', 'kind', 'group', 'label', 'summary', 'name', 'os', 'recommendedRoute', 'routes', 'dangerous'];
 const OSES = ['darwin', 'linux', 'win32'];
 const GROUPS = ['code', 'docs', 'browsers', 'machine'];
-const PLACEHOLDER = /\{(root|name|host|value|version|minor|contextFile)\}/g;
+const PLACEHOLDER = /^\{(root|name|host|value|version|minor|contextFile)\}$/;
 
 test('the catalog has 15 rows and no plugin kind', () => {
     const ids = cat.tools.map((r) => r.id);
@@ -91,8 +91,7 @@ test('every fingerprint is unique across the catalog', () => {
     const seen = new Map();
     for (const row of cat.tools)
     {
-        const prints = row.kind === 'plugin' ? [`plugin:${row.plugin}@${row.marketplace!.name}`]
-            : Object.values(row.routes).flatMap((r) => r.fingerprints.map(fingerprintKey));
+        const prints = Object.values(row.routes).flatMap((r) => r.fingerprints.map(fingerprintKey));
         for (const key of prints)
         {
             assert.ok(!seen.has(key), `${key} is claimed by ${seen.get(key)} and ${row.id}`);
@@ -108,7 +107,7 @@ test('every location root derives its paths from one root, in the row\'s locatio
     {
         const loc = row.locations!;
         assert.ok(['project', 'account'].includes(loc.defaultSide), row.id);
-        assert.strictEqual(typeof loc.relative, 'boolean', `${row.id}: relative - proven by tests/probes/relative-root.js`);
+        assert.strictEqual(typeof loc.relative, 'boolean', `${row.id}: relative - proven by tests/probes/relative-root.ts`);
         assert.ok(loc.alfred, `${row.id}: the alfred-code root it reads from original-mcps.json`);
         assert.ok(loc.derived.length >= 1 && loc.derived[0]!.sub !== undefined, row.id);
         for (const d of loc.derived) assert.ok(['arg', 'env'].includes(d.in) && d.key, row.id);
@@ -143,7 +142,7 @@ test('each Playwright engine is its own row with --browser and --no-webmcp', () 
 
 test('only placeholders the builder knows appear, and no file holds a secret', () => {
     const text = fs.readFileSync(path.join(CATALOG_DIR, 'tools.json'), 'utf8');
-    for (const m of text.matchAll(/(?<!\$)\{[a-zA-Z]+\}/g)) assert.ok(/^\{(root|name|host|value|version|minor|contextFile)\}$/.test(m[0]), `placeholder ${m[0]}`);
+    for (const m of text.matchAll(/(?<!\$)\{[a-zA-Z]+\}/g)) assert.ok(PLACEHOLDER.test(m[0]), `placeholder ${m[0]}`);
     // every ${VAR} is a bare reference
     for (const m of text.matchAll(/\$\{([^}]*)\}/g)) assert.match(m[1]!, /^[A-Z][A-Z0-9_]*$/, `\${${m[1]}}`);
     // known token shapes
@@ -152,7 +151,6 @@ test('only placeholders the builder knows appear, and no file holds a secret', (
         const body = fs.readFileSync(path.join(CATALOG_DIR, file), 'utf8');
         assert.doesNotMatch(body, /(ghp_|github_pat_|glpat-|sntrys_|sk-ant-|xox[bp]-)[A-Za-z0-9_]{8,}/, file);
     }
-    assert.ok(PLACEHOLDER);
 });
 
 test('os-restricted rows are the desktop servers', () => {

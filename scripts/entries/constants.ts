@@ -5,12 +5,15 @@ export const EXECUTABLE_PATH_FLAG = '--executable-path';
 export const API_KEY_FLAG = '--api-key';
 
 // Claude Code's server field that keeps a server's tools behind tool search when false (2.1.287 and later). A route sets it
-// in the catalog; the registration holds it as written, and Cursor's copy of the entry carries it with the rest.
+// in the catalog; the registration holds it as written, and Cursor's copy of the entry goes without it (scripts/cursor's
+// CLAUDE_ONLY_KEYS).
 export const ALWAYS_LOAD_KEY = 'alwaysLoad';
 
 // A bridge launch, `node <path>/mcp-bridge.js <template> <KEY> <SCHEME> <pkg> [<root>] [--header <pair>]...`: each
 // argument's place counted from the bridge's own path.
 export const BRIDGE_SLOT = { path: 0, template: 1, keyName: 2, scheme: 3, packageSpec: 4, globalRoot: 5 } as const;
+// the command a bridge, a launcher and a helper run under
+export const NODE_COMMAND = 'node';
 
 // macos-mcp's own config file under the home: when it is there, turning a tool off makes the server read the root's file in
 // its place (spec D4)

@@ -12,11 +12,10 @@ import { readAccount } from '../scripts/core/account.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { RestoreBlocked, keyToLauncherCursorSteps } from '../scripts/fix/key-to-launcher.ts';
-import { world, readJson, writeJson } from './helpers.ts';
+import { world, readJson, writeJson, present } from './helpers.ts';
 import { ctxOf, localEntry, logged, ptRoot as projectRoot, put, shownOf } from './fix-helpers.ts';
 import { run, installPlain } from './update-helpers.ts';
-import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf } from './launcher-helpers.ts';
-import type { Finding } from '../scripts/fix/types.ts';
+import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf, firstFinding } from './launcher-helpers.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
 
@@ -45,7 +44,8 @@ test("a server kept for Cursor alone moves to the launcher: the list entry and C
     {
         const key = keyValue();
         cursorOnlyGithub(w, key);
-        const [finding, ...rest] = found(w) as [Finding];
+        const [finding, ...rest] = found(w);
+        assert.ok(finding, 'a key-to-launcher finding');
         assert.deepStrictEqual([rest.length, finding.name, finding.scope, finding.keyName, finding.blocked], [0, 'github', 'user', GITHUB_KEY, undefined]);
         assert.match(finding.found, /Cursor/);
         assert.ok(!shownOf(detectAll(ctxOf(w))).includes(key), 'no value shown');
@@ -75,9 +75,9 @@ test("a server kept for Cursor alone is blocked when no .mcps-secrets holds the 
         const key = keyValue();
         cursorOnlyGithub(w, key);
         fs.rmSync(path.join(globalRoot(w), '.mcps-secrets'));
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding && finding.blocked, 'blocked');
-        assert.strictEqual(finding.blocked, `github holds a key no .mcps-secrets holds - put it in ${finding.chain![0]} as ${GITHUB_KEY}, then run fix again`);
+        assert.strictEqual(finding.blocked, `github holds a key no .mcps-secrets holds - put it in ${finding.chain?.[0]} as ${GITHUB_KEY}, then run fix again`);
         assert.ok(!`${finding.blocked}${finding.found}${shownOf(detectAll(ctxOf(w)))}`.includes(key));
         const [cursorText, list] = [fs.readFileSync(cursorFile(w), 'utf8'), fs.readFileSync(listFile(w), 'utf8')];
         assert.deepStrictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: () => {} }).skipped.map((skipped) => skipped.id), ['key-to-launcher']);
@@ -98,7 +98,7 @@ test("a server kept for Cursor alone is blocked when Cursor's copy holds a key t
         const doc = readJson(cursorFile(w));
         doc.mcpServers.github.env[GITHUB_KEY] = other;
         writeJson(cursorFile(w), doc);
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding && finding.blocked, 'blocked');
         assert.match(finding.blocked, new RegExp(`^github: Cursor's copy in ${cursorFile(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} holds a key that differs from the one in .*\\.mcps-secrets - put the key that works`));
         for (const value of [key, other]) assert.ok(!`${finding.blocked}${finding.found}${shownOf(detectAll(ctxOf(w)))}`.includes(value), 'no value shown');
@@ -118,7 +118,7 @@ test("a server kept for Cursor alone is blocked over an edited bridge, with the 
     {
         cursorOnlyGithub(w, keyValue());
         put(path.join(globalRoot(w), 'mcp-bridge.js'), `${roots.shippedSource('bridge')}// mine\n`);
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.strictEqual(finding.blocked, `mcp-bridge.js in ${globalRoot(w)} changed since alfred-tools wrote it - /alfred-tools:fix (helper-stale) rewrites it, or delete it, then run fix again`);
         const cursorText = fs.readFileSync(cursorFile(w), 'utf8');
         assert.deepStrictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: () => {} }).skipped.map((skipped) => skipped.id), ['key-to-launcher']);
@@ -196,7 +196,7 @@ test("a Cursor file the writer refuses blocks the move before anything is writte
             const key = keyValue();
             cursorOnlyGithub(w, key);
             spoil(w);
-            const [finding] = found(w) as [Finding];
+            const finding = firstFinding(w);
             assert.ok(finding && finding.blocked, `${label}: blocked`);
             assert.match(finding.blocked, text, label);
             assert.ok(!`${finding.blocked}${finding.found}${shownOf(detectAll(ctxOf(w)))}`.includes(key), 'no value shown');
@@ -218,7 +218,7 @@ test("a Cursor file spoiled after the detect is caught when the move is planned:
     try
     {
         cursorOnlyGithub(w, keyValue());
-        const [finding] = found(w) as [Finding];
+        const finding = firstFinding(w);
         assert.ok(finding && !finding.blocked, 'not blocked while the file reads');
         fs.writeFileSync(cursorFile(w), 'not json');
         assert.throws(() => keyToLauncherCursorSteps(finding, ctxOf(w)), (caught: unknown) => caught instanceof RestoreBlocked && /is not JSON/.test(caught.message));
@@ -232,12 +232,12 @@ test("the move for sentry (npx route) and for context7 local with a former --api
     const cases: [string, string, ServerEntry, (entry: ServerEntry) => void][] = [
         ['sentry', 'SENTRY_ACCESS_TOKEN', { command: 'npx', args: ['-y', '@sentry/mcp-server@0.49.0'], env: { npm_config_before: '2026-11-19T23:59:59Z', SENTRY_AUTH_TOKEN: '' } }, (entry) =>
         {
-            const parts = launcherParts(entry)!;
+            const parts = present(launcherParts(entry), 'the launcher parts');
             assert.strictEqual(`${parts.envVar}=${parts.keyName}`, 'SENTRY_AUTH_TOKEN=SENTRY_ACCESS_TOKEN');
         }],
         ['context7', 'CONTEXT7_API_KEY', { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.7.0', '--api-key', ''] }, (entry) =>
         {
-            const parts = launcherParts(entry)!;
+            const parts = present(launcherParts(entry), 'the launcher parts');
             assert.strictEqual(`${parts.envVar}=${parts.keyName}${parts.optional ? '?' : ''}`, 'CONTEXT7_API_KEY=CONTEXT7_API_KEY?');
             assert.ok(!(entry.args ?? []).slice((entry.args ?? []).indexOf('--')).includes('--api-key'), 'no --api-key after --');
         }],
@@ -250,7 +250,7 @@ test("the move for sentry (npx route) and for context7 local with a former --api
             const key = keyValue();
             const plain: ServerEntry = JSON.parse(JSON.stringify(shape).replace('""', JSON.stringify(key)));
             cursorOnlyServer(w, name, keyName, plain, key);
-            const [finding] = found(w) as [Finding];
+            const finding = firstFinding(w);
             assert.ok(finding && !finding.blocked, `${name}: found, not blocked: ${finding?.blocked}`);
             const out = logged();
             assert.strictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());

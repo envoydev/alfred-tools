@@ -341,8 +341,8 @@ export function tokenSyncFix(entry: ServerEntry, finding: Finding, context: FixC
 
 // ---- windows-mcp-one-per-desktop ------------------------------------------------------------------------------------
 // Advice only (`fix: null`): a second windows-mcp on the same desktop is the likely cause of a missed overlay
-// confirmation, which fails that call (0.9.0; 0.8.8 kept the failure for the process). The finding is always blocked: each server is dropped by its
-// owner's own command, and alfred-tools changes none of them.
+// confirmation, which fails that call (0.9.0; 0.8.8 kept the failure for the process). The finding is always blocked:
+// each server is dropped by its owner's own command, and alfred-tools changes none of them.
 function windowsMcpDrop(server: WindowsMcp, context: FixCtx): string
 {
     if (server.kind === 'plugin') return `claude plugin disable ${server.name} --scope ${server.scope}`;

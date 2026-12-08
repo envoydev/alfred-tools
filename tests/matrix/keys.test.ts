@@ -27,9 +27,9 @@ import { Harness } from '../harness.ts';
 import type { HarnessRun } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import { readJson } from '../helpers.ts';
-import { approveProjectServers, skipAll } from './matrix-helpers.ts';
+import { approveProjectServers, fill, skipAll, trust } from './matrix-helpers.ts';
 import { spawnSync } from 'node:child_process';
-const { stubCatalog, trust, fill } = fake;
+const { stubCatalog } = fake;
 
 const T = { skip: skipAll, timeout: 600000 };
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-keys-')));

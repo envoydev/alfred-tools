@@ -16,24 +16,25 @@ import { planMcp } from './pick.ts';
 import { SCOPES } from './cursor-steps.ts';
 import { isRegistration } from './files/shapes.ts';
 import { required } from './required.ts';
+import { refuse } from './pick/stop.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { OwnEntry } from '../mcps-list/types.ts';
-import type { Answers, PickAnswer, Plan, PlanCtx, RemoveAnswer, RootMove } from './types.ts';
+import type { Answers, PickAnswer, Plan, PlanCtx, RemoveAnswer, RootMove, Stop } from './types.ts';
 
 // ---- one configure change: an installed registration, by its key ----------------------------------------------------
 
-export function planChange(key: string, pick: PickAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): number | undefined
+export function planChange(key: string, pick: PickAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): Stop | undefined
 {
     const target = targetOf(inventory, key);
-    if (!target) return out.errors.push(`change: nothing is installed as '${key}' (a key is mcp:<name>~<scope>)`);
+    if (!target) return refuse(out, `change: nothing is installed as '${key}' (a key is mcp:<name>~<scope>)`);
     // an `mcp:` key names a registration
-    if (target.kind !== 'mcp' || !isRegistration(target.item)) return out.errors.push(`change: '${key}' is a plugin - the catalog lists none since 0.5.0, so it is not changed here`);
+    if (target.kind !== 'mcp' || !isRegistration(target.item)) return refuse(out, `change: '${key}' is a plugin - the catalog lists none since 0.5.0, so it is not changed here`);
     const registration = target.item;
     // a retired managed server has no row and is not the user's own: fix and update remove it
-    if (registration.retiredRow && !registration.own) return out.errors.push(`change: '${registration.name}' runs ${registration.retiredRow}, which the catalog retired - /alfred-tools:fix removes it; it is not changed here`);
-    if (!registration.rowId) return out.errors.push(`change: '${registration.name}' is your own (it matches no catalog row) - left alone`);
-    if (registration.alfredRetired) return out.errors.push(`change: '${registration.name}' is alfred-code's (retired) - left alone`);
+    if (registration.retiredRow && !registration.own) return refuse(out, `change: '${registration.name}' runs ${registration.retiredRow}, which the catalog retired - /alfred-tools:fix removes it; it is not changed here`);
+    if (!registration.rowId) return refuse(out, `change: '${registration.name}' is your own (it matches no catalog row) - left alone`);
+    if (registration.alfredRetired) return refuse(out, `change: '${registration.name}' is alfred-code's (retired) - left alone`);
     const row = required(catalog.byId.get(registration.rowId), `change: '${registration.name}' names the catalog row '${registration.rowId}', which the catalog lacks`);
     const { row: _row, ...answers } = pick;
     return planMcp(row, { ...answers, target: { name: registration.name, scope: registration.scope } }, inventory, context, catalog, out);
@@ -109,7 +110,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         // each one that names the old root is re-planned; a local server elsewhere is configured in its own project
         if (family === 'global')
         {
-            const standardOld = roots.standard('global', context).some((standardRoot) => standardRoot.root === used.path);
+            const standardOld = roots.standardRoots('global', context).some((standardRoot) => standardRoot.root === used.path);
             for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === 'local'))
             {
                 const launch = launcherParts(registration.entry);
@@ -158,13 +159,13 @@ export function planExisting(answers: Answers, inventory: Inventory, context: Pl
     context.recordLive = existing.liveOf(inventory, catalog, connectors);
 }
 
-export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, _catalog: Catalog, out: Plan): number | undefined
+export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, out: Plan): Stop | undefined
 {
-    if (removeAnswer.kind === 'plugin') return out.errors.push(`remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
+    if (removeAnswer.kind === 'plugin') return refuse(out, `remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
     const registration = inventory.registrations.find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
-    if (!registration) return out.errors.push(`remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
-    if (registration.own) return out.errors.push(`remove: '${removeAnswer.name}' is your own server (it matches no catalog row) - left alone`);
-    if (registration.alfredRetired) return out.errors.push(`remove: '${removeAnswer.name}' is alfred-code's (retired) - left alone`);
+    if (!registration) return refuse(out, `remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
+    if (registration.own) return refuse(out, `remove: '${removeAnswer.name}' is your own server (it matches no catalog row) - left alone`);
+    if (registration.alfredRetired) return refuse(out, `remove: '${removeAnswer.name}' is alfred-code's (retired) - left alone`);
     out.steps.push({ op: 'mcp-remove', name: registration.name, scope: removeAnswer.scope, old: registration.entry, row: registration.rowId, why: `remove '${removeAnswer.name}' (${registration.rowId ?? registration.retiredRow}) at ${removeAnswer.scope} scope` });
     return undefined;
 }

@@ -127,15 +127,9 @@ export interface WorkspaceRecord
     ignoredChildren: string[]; // alfred-code's - do not rename
 }
 // A record as read: the record, or why it could not be read.
-export interface RecordRead
-{
-    parent?: string;
-    role?: Role;
-    children?: string[];
-    ignoredChildren?: string[];
-    error?: string;
-    file?: string;
-}
+export type RecordRead = WorkspaceRecord | { error: string; file: string };
+// A file's text as read: the text, no file there, or the error code that stopped the read.
+export type TextRead = { kind: 'text'; text: string } | { kind: 'missing' } | { kind: 'error'; code: string | undefined };
 // The workspace a project is in: its root, its members, the folders above the project (nearest first, root last).
 export interface Workspace
 {

@@ -14,7 +14,7 @@ import * as roots from '../roots/roots.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
 import { fromHere, matchEntry } from '../inventory/inventory.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
-import { MCP_JSON } from '../core/constants.ts';
+import { MCP_JSON, CHOICE } from '../core/constants.ts';
 import { isRecord, isServerEntry } from '../core/guards.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { InvRegistration } from '../inventory/types.ts';
@@ -145,13 +145,13 @@ export function projectRelativePathFix(entry: ServerEntry, finding: Finding, con
 function parentOwn(context: FixCtx, dir: string): Set<string>
 {
     const names = new Set<string>();
-    for (const standardRoot of roots.standard('project', { project: dir, home: context.home, platform: context.platform }))
+    for (const standardRoot of roots.standardRoots('project', { project: dir, home: context.home, platform: context.platform }))
     {
         const pathApi = pathOf(context);
         const list = lists.readList(pathApi.join(standardRoot.root, roots.FILES.list));
         const record = list ? null : lists.readOldRecord(pathApi.join(standardRoot.root, roots.FILES.record));
         const own = list ? list.own : ((record && record.servers) || []);
-        for (const ownEntry of own) if (ownEntry.scope === 'project' && ownEntry.choice === 'own' && typeof ownEntry.name === 'string') names.add(ownEntry.name);
+        for (const ownEntry of own) if (ownEntry.scope === 'project' && ownEntry.choice === CHOICE.own && typeof ownEntry.name === 'string') names.add(ownEntry.name);
     }
     return names;
 }

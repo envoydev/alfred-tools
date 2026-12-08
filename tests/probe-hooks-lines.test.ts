@@ -2,7 +2,8 @@
 // step it never replays - and fires a hook only where Claude Code's matcher would.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { commandLines, matches } from './probes/alfred-hooks.ts';
+import { commandLines, judge, matches } from './probes/alfred-hooks.ts';
+import type { SpawnSyncReturns } from 'node:child_process';
 
 test('the hook replay reads every script call of the commands', () =>
 {
@@ -24,4 +25,14 @@ test('a hook matcher of plain names is a name or a list of names, and any other 
     assert.equal(matches(preTool('Edit'), { tool_name: 'NotebookEdit' }), false);
     assert.equal(matches(preTool('^Notebook'), { tool_name: 'NotebookEdit' }), true);
     assert.equal(matches(preTool('*'), { tool_name: 'Bash' }), true);
+});
+
+test('a hook run reads as one verdict: exit 2 and a JSON block are findings, plain SessionStart text is context, silence passes', () =>
+{
+    const ran = (status: number, stdout = '', stderr = ''): SpawnSyncReturns<string> => ({ pid: 1, output: [null, stdout, stderr], stdout, stderr, status, signal: null });
+    assert.equal(judge('PreToolUse', ran(2, '', 'not here')).verdict, 'FINDING');
+    assert.equal(judge('PreToolUse', ran(0, JSON.stringify({ decision: 'block', reason: 'not here' }))).verdict, 'FINDING');
+    assert.equal(judge('SessionStart', ran(0, 'a note for the session')).verdict, 'CONTEXT');
+    assert.equal(judge('PreToolUse', ran(0, 'a note for the session')).verdict, 'PASS', 'plain text on PreToolUse reaches no context');
+    assert.equal(judge('PreToolUse', ran(0)).verdict, 'PASS');
 });

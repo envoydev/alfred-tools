@@ -19,36 +19,35 @@ export interface OauthStub
 
 export const MCP_PATH = '/v2/mcp';
 
-// -> Promise<{ port, base, hits: { [path]: n }, grants: [grant_type], close }>
 export function oauthStub({ ttl = 5 } = {}): Promise<OauthStub>
 {
     const hits: Record<string, number> = {};
     const grants: (string | null)[] = [];
-    const codes = new Set();
-    const refresh = new Set();
-    const access = new Map(); // token -> expiry (ms)
+    const codes = new Set<string>();
+    const refresh = new Set<string>();
+    const access = new Map<string, number>(); // token -> expiry (ms)
     let clients = 0;
     let base = '';
     const json = (res: http.ServerResponse, status: number, body: unknown, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
     const token = () => crypto.randomBytes(16).toString('hex');
     const issue = (res: http.ServerResponse) =>
     {
-        const a = token();
-        const r = token();
-        access.set(a, Date.now() + ttl * 1000);
-        refresh.add(r);
-        json(res, 200, { access_token: a, token_type: 'Bearer', expires_in: ttl, refresh_token: r });
+        const accessToken = token();
+        const refreshToken = token();
+        access.set(accessToken, Date.now() + ttl * 1000);
+        refresh.add(refreshToken);
+        json(res, 200, { access_token: accessToken, token_type: 'Bearer', expires_in: ttl, refresh_token: refreshToken });
     };
     const server = http.createServer((req, res) =>
     {
         let body = '';
-        req.on('data', (d) => (body += d));
+        req.on('data', (chunk) => (body += chunk));
         req.on('end', () =>
         {
-            const url = new URL(req.url!, base);
-            const p = url.pathname;
-            const key = p.startsWith('/.well-known/oauth-protected-resource') ? '/.well-known/oauth-protected-resource'
-                : p.startsWith('/.well-known/oauth-authorization-server') ? '/.well-known/oauth-authorization-server' : p;
+            const url = new URL(req.url ?? '/', base);
+            const pathname = url.pathname;
+            const key = pathname.startsWith('/.well-known/oauth-protected-resource') ? '/.well-known/oauth-protected-resource'
+                : pathname.startsWith('/.well-known/oauth-authorization-server') ? '/.well-known/oauth-authorization-server' : pathname;
             hits[key] = (hits[key] || 0) + 1;
             if (key === '/.well-known/oauth-protected-resource') return json(res, 200, { resource: `${base}${MCP_PATH}`, authorization_servers: [base], bearer_methods_supported: ['header'] });
             if (key === '/.well-known/oauth-authorization-server') return json(res, 200, {
@@ -56,14 +55,14 @@ export function oauthStub({ ttl = 5 } = {}): Promise<OauthStub>
                 response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
                 code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
             });
-            if (p === '/register' && req.method === 'POST')
+            if (pathname === '/register' && req.method === 'POST')
             {
                 let meta = {};
                 try { meta = JSON.parse(body); } catch { /* not JSON */ }
                 clients += 1;
                 return json(res, 201, { ...meta, client_id: `client-${clients}`, client_id_issued_at: Math.floor(Date.now() / 1000), token_endpoint_auth_method: 'none' });
             }
-            if (p === '/authorize')
+            if (pathname === '/authorize')
             {
                 const redirect = url.searchParams.get('redirect_uri');
                 if (!redirect || url.searchParams.get('response_type') !== 'code' || !url.searchParams.get('code_challenge')) { res.writeHead(400); return res.end(); }
@@ -71,42 +70,45 @@ export function oauthStub({ ttl = 5 } = {}): Promise<OauthStub>
                 codes.add(code);
                 const to = new URL(redirect);
                 to.searchParams.set('code', code);
-                if (url.searchParams.get('state')) to.searchParams.set('state', url.searchParams.get('state')!);
+                const state = url.searchParams.get('state');
+                if (state) to.searchParams.set('state', state);
                 res.writeHead(302, { location: to.toString() });
                 return res.end();
             }
-            if (p === '/token' && req.method === 'POST')
+            if (pathname === '/token' && req.method === 'POST')
             {
                 const form = new URLSearchParams(body);
                 const grant = form.get('grant_type');
                 grants.push(grant);
-                if (grant === 'authorization_code' && codes.delete(form.get('code'))) return issue(res);
-                if (grant === 'refresh_token' && refresh.has(form.get('refresh_token'))) return issue(res);
+                if (grant === 'authorization_code' && codes.delete(form.get('code') ?? '')) return issue(res);
+                if (grant === 'refresh_token' && refresh.has(form.get('refresh_token') ?? '')) return issue(res);
                 return json(res, 400, { error: 'invalid_grant' });
             }
-            if (p === MCP_PATH)
+            if (pathname === MCP_PATH)
             {
                 const auth = req.headers.authorization || '';
-                const t = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-                if (!access.has(t) || access.get(t) < Date.now())
+                const presented = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+                if ((access.get(presented) ?? 0) < Date.now())
                 {
                     res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${MCP_PATH}"` });
                     return res.end();
                 }
                 if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
-                let m: RpcMessage = {};
-                try { m = JSON.parse(body); } catch { /* not JSON */ }
-                return answerRpc(res, m, 'oauth-probe', [{ name: 'probe_tool', description: 'a stub tool', inputSchema: { type: 'object', properties: {} } }]);
+                let message: RpcMessage = {};
+                try { message = JSON.parse(body); } catch { /* not JSON */ }
+                return answerRpc(res, message, 'oauth-probe', [{ name: 'probe_tool', description: 'a stub tool', inputSchema: { type: 'object', properties: {} } }]);
             }
             res.writeHead(404);
             res.end();
         });
     });
-    return new Promise<OauthStub>((resolve) => server.listen(0, '127.0.0.1', () =>
+    return new Promise<OauthStub>((resolve, reject) => server.listen(0, '127.0.0.1', () =>
     {
-        const port = (server.address() as { port: number }).port;
+        const address = server.address();
+        if (address === null || typeof address === 'string') { reject(new Error('the stub has no port')); return; }
+        const port = address.port;
         base = `http://127.0.0.1:${port}`;
-        resolve({ port, base, hits, grants, close: () => new Promise<void>((r) => { server.closeAllConnections(); server.close(r as () => void); }) });
+        resolve({ port, base, hits, grants, close: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }) });
     }));
 }
 
@@ -114,7 +116,8 @@ export function oauthStub({ ttl = 5 } = {}): Promise<OauthStub>
 // so the shared sign-in form reads back as atlassian's `remote` route
 export const stubOAuthCatalog = (port: number) => catalogWith((raw) =>
 {
-    const remote = raw.tools.find((r) => r.id === 'atlassian')!.routes.remote!;
+    const remote = raw.tools.find((r) => r.id === 'atlassian')?.routes.remote;
+    if (!remote) throw new Error('atlassian has no remote route');
     remote.url = `http://127.0.0.1:${port}${MCP_PATH}`;
     remote.fingerprints = [{ host: '127.0.0.1', pathPrefix: MCP_PATH }];
 });

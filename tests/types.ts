@@ -33,23 +33,8 @@ declare global
             PT_CURSOR_AGENT?: string | undefined;
             PT_PROOF_DIR?: string | undefined;
             UV_CACHE_DIR?: string | undefined;
-            ANDROID_HOME?: string | undefined;
-            JAVA_HOME?: string | undefined;
-            NO_UI?: string | undefined;
-        }
-    }
-}
-
-// seat C
-declare global
-{
-    namespace NodeJS
-    {
-        interface ProcessEnv
-        {
             CLAUDE_CODE_MCP_SERVER_NAME?: string | undefined;
             CLAUDE_CODE_MCP_SERVER_URL?: string | undefined;
-            PT_TEST_CACHE?: string | undefined;
             PT_UNSET_TOKEN?: string | undefined;
         }
     }

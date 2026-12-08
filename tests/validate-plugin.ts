@@ -10,25 +10,26 @@ import { spawnSync } from 'node:child_process';
 import { runClaude } from '../scripts/core/claude-cli.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
-const ls = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' });
-if (ls.error || ls.status !== 0) { console.error(`validate: cannot list the repo's files (${ls.error ? ls.error.message : ls.stderr.trim()})`); process.exit(2); }
+const listing = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' });
+if (listing.error || listing.status !== 0) { console.error(`validate: cannot list the repo's files (${listing.error ? listing.error.message : listing.stderr.trim()})`); process.exit(2); }
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'alfred-tools-validate-'));
 const copy = path.join(scratch, 'alfred-tools');
 let code = 0;
 try
 {
-    // a file deleted in the working tree but still in the index is not shipped either
-    const files = ls.stdout.split('\0').filter(Boolean).filter((f) => fs.existsSync(path.join(root, f)));
+    // a file deleted in the working tree but still in the index is not shipped either, nor a git checkout nested in
+    // this one (a worktree), which git lists as one `<folder>/` entry and never adds as files
+    const files = listing.stdout.split('\0').filter(Boolean).filter((f) => !f.endsWith('/') && fs.existsSync(path.join(root, f)));
     for (const f of files)
     {
         fs.mkdirSync(path.dirname(path.join(copy, f)), { recursive: true });
         fs.copyFileSync(path.join(root, f), path.join(copy, f));
     }
     // through runClaude: npm's claude.cmd on Windows starts only through cmd.exe
-    const r = runClaude(['plugin', 'validate', copy, '--profile', 'directory', '--strict']);
-    if (r.error) { console.error(`validate: cannot run claude (${r.error.message})`); code = 2; }
-    else if (r.status !== 0) { console.error(`${r.stdout}${r.stderr}`.trim()); code = 1; }
+    const validation = runClaude(['plugin', 'validate', copy, '--profile', 'directory', '--strict']);
+    if (validation.error) { console.error(`validate: cannot run claude (${validation.error.message})`); code = 2; }
+    else if (validation.status !== 0) { console.error(`${validation.stdout}${validation.stderr}`.trim()); code = 1; }
     else console.log(`validate: passed (--profile directory --strict, nothing to report) on the ${files.length} files git would ship`);
 }
 finally { fs.rmSync(scratch, { recursive: true, force: true }); }

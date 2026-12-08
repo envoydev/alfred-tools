@@ -69,9 +69,9 @@ export function compareDist(root: string, built: Map<string, string>): string[]
     return problems;
 }
 
-async function main(argv: string[]): Promise<number>
+// The repo root by default; a test passes a copy, so the write is proven away from the repo's own dist/
+export async function main(argv: string[], root = path.join(import.meta.dirname, '..')): Promise<number>
 {
-    const root = path.join(import.meta.dirname, '..');
     const built = await buildInMemory(root);
     if (argv.includes(CHECK_FLAG))
     {

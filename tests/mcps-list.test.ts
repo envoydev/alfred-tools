@@ -20,14 +20,14 @@ const srv = (name: string, scope: string, extra: Partial<ListServer> = {}): List
 const githubDockerEntry = (value: string) => ({ type: 'stdio', command: 'docker', args: ['run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: value } });
 
 test('readList: missing is null, not JSON is bad, newer is kept', () => {
-    assert.equal(readList(join(dir, 'none.json')), null);
-    write('bad.json', '{'); assert.equal(readList(join(dir, 'bad.json'))!.state, 'bad');
-    write('new.json', '{"version":2,"servers":[],"own":[]}'); assert.equal(readList(join(dir, 'new.json'))!.state, 'newer');
+    assert.strictEqual(readList(join(dir, 'none.json')), null);
+    write('bad.json', '{'); assert.strictEqual(readList(join(dir, 'bad.json'))!.state, 'bad');
+    write('new.json', '{"version":2,"servers":[],"own":[]}'); assert.strictEqual(readList(join(dir, 'new.json'))!.state, 'newer');
     write('ok.json', JSON.stringify({ version: 1, servers: [srv('serena', 'project')], own: [], cursorOffer: 'declined' }));
     const ok = readList(join(dir, 'ok.json'))!;
-    assert.equal(ok.state, undefined);
-    assert.equal(ok.servers.length, 1);
-    assert.equal(ok.cursorOffer, 'declined');
+    assert.strictEqual(ok.state, undefined);
+    assert.strictEqual(ok.servers.length, 1);
+    assert.strictEqual(ok.cursorOffer, 'declined');
 });
 
 test('readList: a server or own entry not in the shape the plugin writes is not read', () => {
@@ -44,7 +44,7 @@ test('writeList: unchanged is not rewritten', () => {
     writeList(f, doc, null);
     const m = fs.statSync(f).mtimeMs;
     assert.match(writeList(f, doc, readList(f)).detail, /left as it is/);
-    assert.equal(fs.statSync(f).mtimeMs, m);
+    assert.strictEqual(fs.statSync(f).mtimeMs, m);
 });
 
 test('writeList: a non-JSON file is kept as .bak first', () => {
@@ -52,8 +52,8 @@ test('writeList: a non-JSON file is kept as .bak first', () => {
     fs.writeFileSync(f, '{');
     const r = writeList(f, { version: LIST_VERSION, servers: [srv('memory', 'project')], own: [] }, readList(f));
     assert.ok(r.ok);
-    assert.equal(fs.readFileSync(`${f}.bak`, 'utf8'), '{');
-    assert.equal(readList(f)!.servers[0]!.name, 'memory');
+    assert.strictEqual(fs.readFileSync(`${f}.bak`, 'utf8'), '{');
+    assert.strictEqual(readList(f)!.servers[0]!.name, 'memory');
 });
 
 test('writeList: a newer list is never replaced', () => {
@@ -61,7 +61,7 @@ test('writeList: a newer list is never replaced', () => {
     const text = '{"version":2,"servers":[],"own":[]}';
     fs.writeFileSync(f, text);
     const r = writeList(f, { version: LIST_VERSION, servers: [srv('memory', 'project')], own: [] }, readList(f));
-    assert.equal(fs.readFileSync(f, 'utf8'), text);
+    assert.strictEqual(fs.readFileSync(f, 'utf8'), text);
     assert.match(r.detail, /newer/);
 });
 
@@ -93,29 +93,29 @@ test('mergeList: an upsert replaces by name and scope, a drop removes, own repla
     assert.deepStrictEqual(doc.servers.map(serverKey), ['mcp:serena~project', 'mcp:memory~project', 'mcp:context7~user']);
     assert.deepStrictEqual(doc.servers[0]!.clients, ['claude', 'cursor']);
     assert.deepStrictEqual(doc.own, [{ name: 'y', scope: 'user', choice: 'own' }]);
-    assert.equal(doc.version, LIST_VERSION);
+    assert.strictEqual(doc.version, LIST_VERSION);
     assert.deepStrictEqual(mergeList(list, {}).own, list.own, 'no own given keeps the list\'s');
-    assert.equal(mergeList({ ...list, cursorOffer: 'declined' }, {}).cursorOffer, 'declined');
+    assert.strictEqual(mergeList({ ...list, cursorOffer: 'declined' }, {}).cursorOffer, 'declined');
 });
 
 test('serverKey and regKey: mcp:<name>~<scope>, the destination of a move', () => {
-    assert.equal(serverKey({ name: 'serena', scope: 'local' }), 'mcp:serena~local');
-    assert.equal(regKey({ op: 'mcp-add', name: 'a', scope: 'user' }), 'mcp:a~user');
-    assert.equal(regKey({ op: 'mcp-move', name: 'a', scope: 'local', to: { name: 'b', scope: 'project' } }), 'mcp:b~project');
-    assert.equal(regKey({ op: 'fetch' }), null);
+    assert.strictEqual(serverKey({ name: 'serena', scope: 'local' }), 'mcp:serena~local');
+    assert.strictEqual(regKey({ op: 'mcp-add', name: 'a', scope: 'user' }), 'mcp:a~user');
+    assert.strictEqual(regKey({ op: 'mcp-move', name: 'a', scope: 'local', to: { name: 'b', scope: 'project' } }), 'mcp:b~project');
+    assert.strictEqual(regKey({ op: 'fetch' }), null);
 });
 
 test('listFile: <root>/mcps.json', () => {
-    assert.equal(listFile('/work/shop/.alfred-tools'), path.join('/work/shop/.alfred-tools', 'mcps.json'));
+    assert.strictEqual(listFile('/work/shop/.alfred-tools'), path.join('/work/shop/.alfred-tools', 'mcps.json'));
 });
 
 test('fromRegistration: a stdio key is the kept marker, never the value', () => {
     const s = fromRegistration({ name: 'github', scope: 'user', route: 'local', entry: githubDockerEntry('ghp_' + 'x'.repeat(36)) }, row('github'), ['claude']);
     assert.ok(JSON.stringify(s).includes(kept.MARKER));
     assert.ok(!JSON.stringify(s).includes('ghp_'));
-    assert.equal(s.key, 'GITHUB_PERSONAL_ACCESS_TOKEN');
+    assert.strictEqual(s.key, 'GITHUB_PERSONAL_ACCESS_TOKEN');
     assert.deepStrictEqual(s.clients, ['claude']);
-    assert.equal(s.row, 'github');
+    assert.strictEqual(s.row, 'github');
 });
 
 test('fromRegistration: the name a key file gives the value wins over the route\'s variable', () => {
@@ -123,19 +123,19 @@ test('fromRegistration: the name a key file gives the value wins over the route\
     const value = 'ghp_' + 'y'.repeat(36);
     fs.writeFileSync(file, `WORK_GITHUB_TOKEN=${value}\n`);
     const s = fromRegistration({ name: 'github', scope: 'user', route: 'local', entry: githubDockerEntry(value) }, row('github'), ['claude'], [file]);
-    assert.equal(s.key, 'WORK_GITHUB_TOKEN');
+    assert.strictEqual(s.key, 'WORK_GITHUB_TOKEN');
 });
 
 test('fromRegistration: a route with no key in the entry has key null', () => {
     const s = fromRegistration({ name: 'memory', scope: 'project', route: 'local', entry: { type: 'stdio', command: 'uvx', args: ['mcp-memory-service'] } }, row('memory'), ['claude', 'cursor']);
-    assert.equal(s.key, null);
+    assert.strictEqual(s.key, null);
 });
 
 test('a list holding the old marker reads as the new one', () => {
     const old = '${PREFERRED_TOOLS_KEPT}';
     write('old-marker.json', JSON.stringify({ version: 1, servers: [srv('github', 'local', { entry: { type: 'stdio', command: 'npx', args: ['-y', 'gh'], env: { GITHUB_TOKEN: old } } })], own: [] }));
     const read = readList(join(dir, 'old-marker.json'))!;
-    assert.equal(kept.OLD_MARKER, old);
-    assert.equal(read.servers[0]!.entry.env!['GITHUB_TOKEN'], kept.MARKER);
+    assert.strictEqual(kept.OLD_MARKER, old);
+    assert.strictEqual(read.servers[0]!.entry.env!['GITHUB_TOKEN'], kept.MARKER);
     assert.ok(!JSON.stringify(read).includes(old));
 });

@@ -1,5 +1,6 @@
-// The command rules tests/lint.ts applies to commands/, skills/ and README.md, apart from the lint so a test can feed each
-// one a bad line. A command runs the bundles in dist/ (built from scripts/ by npm run build).
+// The rules tests/lint.ts applies, apart from the lint so a test can feed each one a bad line: the command rules over
+// commands/, skills/ and README.md (a command runs the bundles in dist/, built from scripts/ by npm run build), the
+// copied files' first lines, and the names rules over scripts/.
 
 // a script call must go through the plugin root: `node` then a plugin folder reached any other way
 export const PLUGIN_ROOT_CALL = /\bnode\s+(?!"\$\{CLAUDE_PLUGIN_ROOT\}\/)["']?(\.\/)?(?:scripts|dist)\//;
@@ -28,3 +29,23 @@ export const LOCAL_PATH = /\/Users\/[^\/\\\s'"`<>${}*]+\/|\/home\/[^\/\\\s'"`<>$
 // every command is manual: disable-model-invocation: true in its frontmatter keeps its description out of every session
 export const isManualCommand = (text: string): boolean =>
     /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1]?.split('\n').some((line) => /^disable-model-invocation:\s*true\s*$/.test(line)) ?? false;
+
+// a catalog file named in a command line that runs node or passes --catalog
+export const CATALOG_PATH = /(?<!CLAUDE_PLUGIN_ROOT\}\/)catalog\/[a-z-]+\.json/;
+
+// a read-only flag of a bundle call, which must be its first argument
+export const READ_ONLY_FLAG = /--(?:detect|questions|check)\b/;
+
+// the first line of each copied file, which carries its version
+export const HELPER_FIRST_LINE = /^\/\/ alfred-tools mcp-headers (\d+)\r?$/m;
+export const BRIDGE_FIRST_LINE = /^\/\/ alfred-tools mcp-bridge (\d+)\r?$/m;
+export const SERENA_FIRST_LINE = /^# alfred-tools serena-context (\d+)\r?$/;
+
+// the one-letter names scripts/ may use, and the abbreviations it may not
+export const ONE_LETTER_OK = new Set(['i', 'j', 'k', '_']);
+export const ABBREVIATIONS = new Set(['inv', 'res', 'ret', 'opts', 'cfg', 'fn', 'cb', 'obj', 'arr', 'str', 'val', 'acc', 'cur', 'idx', 'el', 'tmpl', 'rctx', 'ws', 'ctx']);
+// i, j and k name a numeric index only: a for loop's counter, the result of an index lookup, the index parameter of an
+// array callback, a parameter typed number, or the index of `for (const [i, item] of list.entries())` (never a key of
+// `Object.entries(object)`). INDEX_CALLBACKS gives each callback's index parameter by its position.
+export const INDEX_LOOKUPS = new Set(['indexOf', 'lastIndexOf', 'findIndex', 'findLastIndex']);
+export const INDEX_CALLBACKS: Record<string, number> = { map: 1, flatMap: 1, filter: 1, forEach: 1, find: 1, findIndex: 1, findLast: 1, findLastIndex: 1, some: 1, every: 1, reduce: 2 };

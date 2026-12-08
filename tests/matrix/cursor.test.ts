@@ -27,7 +27,7 @@ import { keepWritten } from '../proof/matrix-keep.ts';
 import { makeCtx, checkUpdates } from '../../scripts/update/check.ts';
 import { applyUpdates } from '../../scripts/update/apply.ts';
 import * as inventory from '../../scripts/inventory/inventory.ts';
-import { NETWORK, START_MS, approveProjectServers, expand, skipAll, stop, which } from './matrix-helpers.ts';
+import { NETWORK, START_MS, approveProjectServers, expand, skipAll, stop, which, trust, fill } from './matrix-helpers.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-cursor-'));
 const h = new Harness({ root });
@@ -209,7 +209,7 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
         fs.mkdirSync(acct2, { recursive: true });
         approveProjectServers(acct2);
         const h2 = { env: { ...env, CLAUDE_CONFIG_DIR: acct2 } };
-        fake.trust(h2, p);
+        trust(h2, p);
         const got = await fake.claude(p, ['mcp', 'get', 'atlassian'], h2.env, 240000);
         const status = (got.out.split('\n').find((l) => /Status:/.test(l)) || '').trim();
         t.diagnostic(`second account: ${status}; hits ${JSON.stringify(s.hits)}`);
@@ -302,7 +302,7 @@ test('M2 Cursor CLI: each server enabled starts and lists its tools; serena list
         const r = hh.run(p, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'project' }, context7: { route: 'remote', scope: 'user', token: true } } }, { catalog });
         assert.deepStrictEqual(r.plan.errors, [], r.rendered);
         assert.strictEqual(r.report.failed, null, r.text);
-        fake.fill(path.join(hh.home, '.alfred-tools', '.mcps-secrets'), 'CONTEXT7_API_KEY', KEY);
+        fill(path.join(hh.home, '.alfred-tools', '.mcps-secrets'), 'CONTEXT7_API_KEY', KEY);
         if (r.report.fetchFile)
         {
             const f = await hh.fetch(r.report.fetchFile);
@@ -505,7 +505,7 @@ test('M4 serena\'s manual names no tool outside the allow-list', { skip: skipAll
     if (f.warnings.some((w) => NETWORK.test(w))) return t.skip(`NOT RUN: no network (${f.warnings[0]!.slice(0, 160)})`);
     assert.deepStrictEqual(f.warnings, [], f.text);
     const config = path.join(reg.entry.env!.SERENA_HOME!, 'serena_config.yml');
-    assert.ok(/^base_modes: \[\]\r?$/m.test(fs.readFileSync(config, 'utf8')), 'fetch.js set base_modes: [] (only the key is read here, never printed)');
+    assert.ok(/^base_modes: \[\]\r?$/m.test(fs.readFileSync(config, 'utf8')), 'fetch.ts set base_modes: [] (only the key is read here, never printed)');
 
     const got = await session(reg.entry, p, [
         { method: 'tools/list', params: {} },

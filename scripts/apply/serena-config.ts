@@ -5,6 +5,7 @@
 // byte, writes through a temporary file with the file's own mode, and never prints, returns or logs the file's text.
 import fs from 'node:fs';
 import path from 'node:path';
+import { eolOf } from '../core/json-file.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { alfredSerenaHome } from '../entries/locations.ts';
 import { pathApiOf } from '../entries/platform.ts';
@@ -69,14 +70,14 @@ export function baseModesState(file: string): 'absent' | 'empty' | 'set'
     return 'set';
 }
 
-// base_modes: [] in place of the key and its items (or appended when the file has no key). -> { changed, detail }
+// base_modes: [] in place of the key and its items (or appended when the file has no key).
 export function emptyBaseModes(file: string): { changed: boolean; detail: string }
 {
     const text = readText(file);
     if (text === null) return { changed: false, detail: `${file} is not there yet - serena writes it at its first start` };
     const lines = linesOf(text);
     const location = locate(lines);
-    const lineEnd = text.includes('\r\n') ? '\r\n' : '\n';
+    const lineEnd = eolOf(text);
     let next: string;
     if (!location) next = `${text}${text === '' || /\n$/.test(text) ? '' : lineEnd}base_modes: []${lineEnd}`;
     else
@@ -134,7 +135,7 @@ export function folderCurrent(file: string): string | null
     return line ? folderOfLine(line[0]) : null;
 }
 
-// The key's value in place of the first one (or appended when the file has none); a missing file is not created. -> { changed, detail }
+// The key's value in place of the first one (or appended when the file has none); a missing file is not created.
 export function setProjectFolder(file: string, home: string): { changed: boolean; detail: string }
 {
     const wanted = folderValue(home);
@@ -143,7 +144,7 @@ export function setProjectFolder(file: string, home: string): { changed: boolean
     if (text === null) return { changed: false, detail: `${file} not found` };
     const lines = linesOf(text);
     const at = lines.findIndex(([body]) => FOLDER_LINE.test(body));
-    const lineEnd = text.includes('\r\n') ? '\r\n' : '\n';
+    const lineEnd = eolOf(text);
     let next: string;
     if (at < 0) next = `${text}${text === '' || /\n$/.test(text) ? '' : lineEnd}${FOLDER_KEY}: ${wanted.value}${lineEnd}`;
     else
@@ -155,7 +156,7 @@ export function setProjectFolder(file: string, home: string): { changed: boolean
     return { changed: true, detail: `set ${FOLDER_KEY} in ${file}` };
 }
 
-// A file for a home serena has not started in yet: the three keys, only when there is none. -> { wrote, detail }
+// A file for a home serena has not started in yet: the three keys, only when there is none.
 export function writeMinimalConfig(file: string, home: string): { wrote: boolean; detail: string }
 {
     const wanted = folderValue(home);
@@ -168,7 +169,7 @@ export function writeMinimalConfig(file: string, home: string): { wrote: boolean
 
 // Which homes the edit may touch (D7): never an alfred-code 2.x home (.alfred/serena/home), shared with its old setup;
 // on Windows the home is Serena's own default (<profile>\.serena) or a typed space-free folder, which every other Serena
-// on the machine reads too. -> { ok, shared?, reason? }
+// on the machine reads too.
 export function editableHome(home: string, context: { platform?: string; home?: string } = {}): { ok: false; reason: string; shared?: undefined } | { ok: true; shared: boolean; reason?: undefined }
 {
     if (alfredSerenaHome(home))
@@ -177,7 +178,6 @@ export function editableHome(home: string, context: { platform?: string; home?: 
 }
 
 // The plan line for a serena add, replace or move: what the edit will do to its home, before the user confirms.
-// -> string | null
 export function planNote(entry: ServerEntry | null | undefined, context: { platform?: string; home?: string } = {}): string | null
 {
     const home = entry && entry.env && entry.env.SERENA_HOME;

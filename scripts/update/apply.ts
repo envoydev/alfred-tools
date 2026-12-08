@@ -97,14 +97,14 @@ function updateCursorPin(context: UpdateCtx, offer: CursorPinOffer, tmp: string,
 }
 
 // A helper or bridge copy rewritten with this plugin's, if it is still the lower one the check offered; read back. The
-// root's package.json says CommonJS when it has none (apply.ts ensureCommonjs).
+// root's package.json says CommonJS when it has none (apply/file-steps.ts ensureCommonjs).
 function updateHelper(offer: FileOffer, log: Log): boolean
 {
     const kind = offer.kind === 'bridge' ? 'bridge' : offer.kind === 'context' ? 'serenaContext' : 'helper';
     const before = roots.shippedState(kind, offer.file);
     if (before.state !== 'lower') { log(`CHECK  ${offer.label}: now ${before.state} - left as it is`); return false; }
     try { fs.writeFileSync(offer.file, roots.shippedSource(kind)); }
-    catch (caught) { log(`FAILED ${offer.label}: ${caught instanceof Error ? caught.message : String(caught)}`); return false; }
+    catch (caught) { log(`FAILED ${offer.label}: ${errorMessage(caught)}`); return false; }
     // a YAML file needs no package.json
     const note = kind === 'serenaContext' ? null : ensureCommonjs(path.dirname(offer.file)).note;
     if (note) log(`note   ${note}`);
@@ -166,7 +166,7 @@ function applyCursorOffer(context: ApplyCtx, cursorOffer: CursorOffer, answer: s
     return !result.failed;
 }
 
-// One picked offer, by its kind. -> whether it read back as done
+// One picked offer, by its kind: true when it read back as done.
 function applyOffer(context: ApplyCtx, offer: Offer, dir: string, log: Log): boolean
 {
     switch (offer.kind)
@@ -179,7 +179,6 @@ function applyOffer(context: ApplyCtx, offer: Offer, dir: string, log: Log): boo
     }
 }
 
-// -> { applied: [id], failed: [id], unknown: [id], fetchFile }
 export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck, { tmp, log = console.log, input = {} }: { tmp?: string | undefined; log?: Log; input?: Record<string, string> } = {}): UpdateRun
 {
     const result: UpdateRun = { applied: [], failed: [], unknown: [], fetchFile: null, dir: null };

@@ -2,21 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { world, writeJson, FETCH_NPX as NPX, FETCH_UVX as UVX } from './helpers.ts';
+import { world, writeJson, FETCH_NPX as NPX, FETCH_UVX as UVX, stepOf } from './helpers.ts';
 import { fetchStep } from '../scripts/entries/names.ts';
 import { writeJob, fetchJob, runFetchJob, fetchSpawnArgs } from '../scripts/apply/fetch.ts';
 import { cmdArg } from '../scripts/core/cmd-line.ts';
 import type { CliResult } from '../scripts/core/types.ts';
 
 test('a fetch step fetches exactly what the registration launches, and nothing for a launch with nothing to fetch', () => {
-    assert.deepStrictEqual(fetchStep('pw', NPX, 'playwright-chrome')!.argv, ['npm', 'exec', '--yes', '--package', '@playwright/mcp@0.0.83', '--', 'node', '-e', '0']);
-    const uvx = fetchStep('serena', UVX, 'serena')!;
+    assert.deepStrictEqual(stepOf('pw', NPX, 'playwright-chrome').argv, ['npm', 'exec', '--yes', '--package', '@playwright/mcp@0.0.83', '--', 'node', '-e', '0']);
+    const uvx = stepOf('serena', UVX, 'serena');
     assert.deepStrictEqual(uvx.argv, ['uvx', '--python', '3.13', '--exclude-newer', '2026-10-20', '--from', 'serena-agent@2.1.0', 'serena', '--help'], 'the same python, cut-off and pin; the tool runs nothing but --help');
     assert.strictEqual(uvx.what, 'serena-agent@2.1.0');
-    const docker = fetchStep('gh', { command: 'docker', args: ['run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server:v1.2.3'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_PERSONAL_ACCESS_TOKEN}' } }, 'github')!;
+    const docker = stepOf('gh', { command: 'docker', args: ['run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server:v1.2.3'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_PERSONAL_ACCESS_TOKEN}' } }, 'github');
     assert.deepStrictEqual(docker.argv, ['docker', 'pull', 'ghcr.io/github/github-mcp-server:v1.2.3']);
     // Windows: cmd /c stays in front, so npx.cmd resolves the way the registration resolves it
-    assert.deepStrictEqual(fetchStep('pw', { command: 'cmd', args: ['/c', 'npx', ...NPX.args] })!.argv.slice(0, 4), ['cmd', '/c', 'npm', 'exec']);
+    assert.deepStrictEqual(stepOf('pw', { command: 'cmd', args: ['/c', 'npx', ...NPX.args] }).argv.slice(0, 4), ['cmd', '/c', 'npm', 'exec']);
     assert.strictEqual(fetchStep('c7', { type: 'http', url: 'https://mcp.context7.com/mcp' }), null, 'a hosted URL');
     assert.strictEqual(fetchStep('ls', { command: 'csharp-ls' }), null, 'a binary');
 });
@@ -37,16 +37,16 @@ test('a change that keeps the package fetches nothing; a new pin, a new python o
     assert.ok(fetchStep('pw', NPX, 'playwright-chrome', { type: 'http', url: 'https://x/mcp' }), 'a hosted route that becomes a local one');
 });
 
-test('fetch.js fetches and then starts each server in turn, from its registration as read, then asks the CLI for each status', async () => {
+test('fetch fetches and then starts each server in turn, from its registration as read, then asks the CLI for each status', async () => {
     const w = world();
     try
     {
         const TOKEN = { command: 'npx', args: ['-y', '@sentry/mcp-server@0.42.0'], env: { SENTRY_ACCESS_TOKEN: '${PT_UNSET_TOKEN}' } };
         writeJson(path.join(w.project, '.mcp.json'), { mcpServers: { pw: NPX, serena: UVX, sentry: TOKEN } });
         const steps = [
-            { ...fetchStep('pw', NPX, 'playwright-chrome')!, scope: 'project' },
-            { ...fetchStep('serena', UVX, 'serena')!, env: { UV_CACHE_DIR: '${PT_TEST_CACHE:-/fallback}' }, scope: 'project' },
-            { ...fetchStep('sentry', TOKEN, 'sentry')!, scope: 'project' },
+            { ...stepOf('pw', NPX, 'playwright-chrome'), scope: 'project' },
+            { ...stepOf('serena', UVX, 'serena'), env: { UV_CACHE_DIR: '${PT_TEST_CACHE:-/fallback}' }, scope: 'project' },
+            { ...stepOf('sentry', TOKEN, 'sentry'), scope: 'project' },
         ];
         const file = writeJob(path.join(w.dir, 'tmp', 'fetch.json'), fetchJob(w.project, steps, ['pw', 'serena', 'sentry', 'c7', 'pw']));
         const order: unknown[][] = [];
@@ -64,11 +64,11 @@ test('fetch.js fetches and then starts each server in turn, from its registratio
             ['fetch', 'npm', w.env.UV_CACHE_DIR, w.project],
         ], 'one at a time, each fetch then its start, ${VAR} expanded; a start that needs an unset variable is left out');
         assert.deepStrictEqual(res.started, ['pw', 'serena']);
-        assert.match(res.skipped[0]!, /'sentry' not started: \$\{PT_UNSET_TOKEN\} is not set/);
+        assert.match((res.skipped[0] ?? ''), /'sentry' not started: \$\{PT_UNSET_TOKEN\} is not set/);
         assert.deepStrictEqual(res.warnings, []);
         assert.deepStrictEqual(res.status.map((s) => s.name), ['pw', 'serena', 'sentry', 'c7'], 'each server once');
         assert.deepStrictEqual(w.calls().filter((a) => a[1] === 'get').map((a) => a[2]), ['pw', 'serena', 'sentry', 'c7']);
-        assert.deepStrictEqual(w.writes(), [], 'fetch.js writes no registration');
+        assert.deepStrictEqual(w.writes(), [], 'fetch writes no registration');
     }
     finally { w.clean(); }
 });
@@ -79,7 +79,7 @@ test('a step with `from` reads its registration from that folder\'s .mcp.json an
     {
         const parent = path.dirname(w.project);
         writeJson(path.join(parent, '.mcp.json'), { mcpServers: { pw: NPX } });
-        const step = { ...fetchStep('pw', NPX, 'playwright-chrome')!, scope: 'project', from: parent };
+        const step = { ...stepOf('pw', NPX, 'playwright-chrome'), scope: 'project', from: parent };
         const file = writeJob(path.join(w.dir, 'tmp', 'fetch.json'), fetchJob(w.project, [step], ['pw']));
         assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).fetch[0].from, parent, 'kept in the file');
         const started: unknown[][] = [];
@@ -87,7 +87,7 @@ test('a step with `from` reads its registration from that folder\'s .mcp.json an
             env: w.env,
             runFetch: () => ({ status: 0 }),
             start: async (entry, o) => { started.push([entry.args![1], o.cwd]); return { ok: true, ms: 900 }; },
-            runCli: () => ({ status: 0, stdout: 'Status: ✔ Connected\n' }) as CliResult,
+            runCli: (): CliResult => ({ status: 0, stdout: 'Status: ✔ Connected\n', stderr: '', error: null, signal: null }),
             log: () => {},
         });
         assert.deepStrictEqual(started, [['@playwright/mcp@0.0.83', w.project]]);
@@ -102,10 +102,10 @@ test('writeJob with append adds to a fetch file already there: its steps stay as
     try
     {
         const file = path.join(w.dir, 'tmp', 'fetch.json');
-        const serena = { ...fetchStep('serena', UVX, 'serena')!, scope: 'user' };
+        const serena = { ...stepOf('serena', UVX, 'serena'), scope: 'user' };
         writeJob(file, fetchJob(w.project, [serena], ['serena']));
         const first = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const pw = { ...fetchStep('pw', NPX, 'playwright-chrome')!, scope: 'project' };
+        const pw = { ...stepOf('pw', NPX, 'playwright-chrome'), scope: 'project' };
         assert.strictEqual(writeJob(file, fetchJob(w.project, [pw], ['pw', 'serena']), { append: true }), file);
         const both = JSON.parse(fs.readFileSync(file, 'utf8'));
         assert.deepStrictEqual(both.fetch[0], first.fetch[0], 'the step already there is not rewritten');
@@ -115,6 +115,11 @@ test('writeJob with append adds to a fetch file already there: its steps stay as
         const fresh = path.join(w.dir, 'tmp2', 'fetch.json');
         writeJob(fresh, fetchJob(w.project, [pw], ['pw']), { append: true });
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(fresh, 'utf8')).check, ['pw']);
+        // a file there that is not a fetch job is replaced, never appended to
+        fs.writeFileSync(fresh, '{}\n');
+        writeJob(fresh, fetchJob(w.project, [pw], ['pw']), { append: true });
+        const replaced = JSON.parse(fs.readFileSync(fresh, 'utf8'));
+        assert.deepStrictEqual([replaced.fetch.length, replaced.check], [1, ['pw']]);
     }
     finally { w.clean(); }
 });
@@ -122,11 +127,11 @@ test('writeJob with append adds to a fetch file already there: its steps stay as
 test('a bridge entry fetches its mcp-remote pin with its cut-off', () => {
     const env = { npm_config_before: '2026-11-11T23:59:59Z' };
     const tail = ['https://mcp.sentry.dev/mcp/{SENTRY_ORG}', 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.16.0'];
-    const posix = fetchStep('sentry', { command: 'node', args: ['/work/shop/.alfred-tools/mcp-bridge.js', ...tail], env }, 'sentry')!;
+    const posix = stepOf('sentry', { command: 'node', args: ['/work/shop/.alfred-tools/mcp-bridge.js', ...tail], env }, 'sentry');
     assert.deepStrictEqual(posix.argv, ['npm', 'exec', '--yes', '--package', 'mcp-remote@0.16.0', '--', 'node', '-e', '0']);
     assert.strictEqual(posix.what, 'mcp-remote@0.16.0');
     assert.deepStrictEqual(posix.env, env);
-    const win = fetchStep('sentry', { command: 'node', args: ['C:\\work\\shop\\.alfred-tools\\mcp-bridge.js', ...tail], env }, 'sentry')!;
+    const win = stepOf('sentry', { command: 'node', args: ['C:\\work\\shop\\.alfred-tools\\mcp-bridge.js', ...tail], env }, 'sentry');
     assert.deepStrictEqual(win.argv.slice(0, 4), ['cmd', '/c', 'npm', 'exec']);
 });
 
@@ -136,7 +141,7 @@ test('the fetch job fetches a bridge\'s mcp-remote but never starts the bridge',
     {
         const BRIDGE = { command: 'node', args: [path.join(w.project, '.alfred-tools', 'mcp-bridge.js'), 'https://mcp.sentry.dev/mcp/{SENTRY_ORG}', 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.16.0'], env: { npm_config_before: '2026-11-11T23:59:59Z' } };
         writeJson(path.join(w.project, '.mcp.json'), { mcpServers: { sentry: BRIDGE } });
-        const file = writeJob(path.join(w.dir, 'tmp', 'fetch.json'), fetchJob(w.project, [{ ...fetchStep('sentry', BRIDGE, 'sentry')!, scope: 'project' }], []));
+        const file = writeJob(path.join(w.dir, 'tmp', 'fetch.json'), fetchJob(w.project, [{ ...stepOf('sentry', BRIDGE, 'sentry'), scope: 'project' }], []));
         const started: unknown[] = [];
         const lines: string[] = [];
         const res = await runFetchJob(JSON.parse(fs.readFileSync(file, 'utf8')), {
@@ -158,7 +163,7 @@ test('fetch fetches mcp-remote for a shared sign-in entry and does not start it'
     {
         const SIGNIN = { type: 'stdio', command: 'npx', args: ['-y', 'mcp-remote@0.16.0', 'https://mcp.atlassian.com/v1/mcp'], env: { npm_config_before: '2026-11-11T23:59:59Z', MCP_REMOTE_CONFIG_DIR: path.join(w.project, '.alfred-tools') } };
         writeJson(path.join(w.project, '.mcp.json'), { mcpServers: { atlassian: SIGNIN } });
-        const step = fetchStep('atlassian', SIGNIN, 'atlassian')!;
+        const step = stepOf('atlassian', SIGNIN, 'atlassian');
         assert.strictEqual(step.what, 'mcp-remote@0.16.0');
         const file = writeJob(path.join(w.dir, 'tmp', 'fetch.json'), fetchJob(w.project, [{ ...step, scope: 'project' }], []));
         const started: unknown[] = [];
@@ -171,8 +176,8 @@ test('fetch fetches mcp-remote for a shared sign-in entry and does not start it'
         assert.deepStrictEqual(res.fetched, ['mcp-remote@0.16.0']);
         assert.deepStrictEqual(started, []);
         assert.strictEqual(res.skipped.length, 1);
-        assert.match(res.skipped[0]!, /^'atlassian' not started: its first start opens the sign-in/);
-        assert.ok(res.skipped[0]!.includes('dist/sign-in.mjs atlassian project'), 'the skip line names the sign-in command with the server and its scope');
+        assert.match((res.skipped[0] ?? ''), /^'atlassian' not started: its first start opens the sign-in/);
+        assert.ok((res.skipped[0] ?? '').includes('dist/sign-in.mjs atlassian project'), 'the skip line names the sign-in command with the server and its scope');
     }
     finally { w.clean(); }
 });
@@ -186,7 +191,7 @@ test('Windows passes one quoted command line', () => {
     // the `cmd /c` fetchStep puts in front on Windows would add a third read: dropped
     assert.deepStrictEqual(fetchSpawnArgs(['cmd', '/c', 'npm', 'exec', '--yes'], 'win32'), { file: 'npm ^^^"exec^^^" ^^^"--yes^^^"', args: [], shell: true });
     // fetchStep's uvx and docker argvs are real .exe programs, which get one cmd read: one caret level, never the shim's two
-    const uvxArgv = fetchStep('serena', { command: 'uvx', args: ['--from', 'git+https://example.com/acme/serena@v1', 'serena', 'start-mcp-server'] }, 'serena')!.argv;
+    const uvxArgv = stepOf('serena', { command: 'uvx', args: ['--from', 'git+https://example.com/acme/serena@v1', 'serena', 'start-mcp-server'] }, 'serena').argv;
     assert.deepStrictEqual(fetchSpawnArgs(uvxArgv, 'win32'), { file: 'uvx ^"--from^" ^"git+https://example.com/acme/serena@v1^" ^"serena^" ^"--help^"', args: [], shell: true });
     assert.deepStrictEqual(fetchSpawnArgs(['docker', 'pull', 'ghcr.io/acme/tool:v1'], 'win32'), { file: 'docker ^"pull^" ^"ghcr.io/acme/tool:v1^"', args: [], shell: true });
     assert.deepStrictEqual(fetchSpawnArgs(['cmd', '/c', 'uvx', '--help'], 'win32'), { file: 'uvx ^"--help^"', args: [], shell: true });

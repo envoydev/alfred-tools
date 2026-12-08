@@ -1,4 +1,5 @@
 import { pathApiOf } from '../entries/platform.ts';
+import { CHOICE } from '../core/constants.ts';
 import { installedOf } from '../inventory/inventory.ts';
 import * as roots from '../roots/roots.ts';
 import { RECOMMENDED_SUFFIX } from './asks-keys.ts';
@@ -23,8 +24,8 @@ export function ownStep(item: { key: string; name?: string | undefined; scope?: 
     const file = pathApi.join(root, roots.FILES.list);
     const where = item.scope === 'project' ? '; in .mcp.json it sits with your own servers, after the managed ones' : '';
     const options = [
-        { label: `alfred-tools${RECOMMENDED_SUFFIX}`, description: 'configure, update and fix look after it', choice: 'manage' },
-        { label: 'Leave it on its own', description: `nothing in this plugin changes its entry again${where}; saved in ${file}`, choice: 'own' },
+        { label: `alfred-tools${RECOMMENDED_SUFFIX}`, description: 'configure, update and fix look after it', choice: CHOICE.manage },
+        { label: 'Leave it on its own', description: `nothing in this plugin changes its entry again${where}; saved in ${file}`, choice: CHOICE.own },
     ];
     return {
         question: { id: `${PREFIX.own}${item.key}`, header: 'Looked after', multiSelect: false, question: `Who looks after ${item.name}?`, options: options.map(({ label, description }) => ({ label, description })) },
@@ -111,7 +112,7 @@ export function nextQuestion(inventory: Inventory, picks: Picks | null | undefin
             const rootStep = () =>
             {
                 if (!needsRoot(row, routeId)) return;
-                const scope = (picks.scopes || {})[id] || scopeOrder(row, inventory, { route: routeId, context: null, copyOf: installedOf(inventory, id) })[0];
+                const scope = (picks.scopes || {})[id] || scopeOrder(row, { route: routeId, context: null, copyOf: installedOf(inventory, id) })[0];
                 const family = roots.familyOf(scope);
                 if (asked.has(family)) return;
                 asked.add(family);

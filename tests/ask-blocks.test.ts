@@ -3,13 +3,11 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseAskBlocks, problemsOf, staticAsk } from './ask-blocks.ts';
-import type { AskBlock } from './ask-blocks.ts';
-import type { Question } from '../scripts/plan/types.ts';
+import { present } from './helpers.ts';
 import { logicalRoot } from '../scripts/entries/locations.ts';
-import { currentOf } from '../scripts/entries/entry.ts';
 import { STATIC } from '../scripts/plan/asks-other.ts';
 
-const block = (body: string, id: string | null = 'menu') => parseAskBlocks(`\`\`\`ask${id ? ` ${id}` : ''}\n${body}\n\`\`\``)[0] as AskBlock;
+const block = (body: string, id: string | null = 'menu') => present(parseAskBlocks(`\`\`\`ask${id ? ` ${id}` : ''}\n${body}\n\`\`\``)[0], 'the ask block');
 const GOOD = "What do you want to change?\n- 'Change tools (Recommended)' - a\n- 'Remove tools' - b\n- 'Done' - d";
 
 test('a sound block parses and has no problems; a block may omit an option the walk omits, never reorder one', () =>
@@ -35,7 +33,7 @@ test('every way a block can break the limits is named', () =>
     assert.match(bad("Q?\n- A (Recommended) - a\n- 'B' - b", null), /not written as/);
     assert.match(bad(GOOD, 'no-such-ask'), /not a key of asks\.STATIC/);
     assert.match(bad(GOOD, null), /no id after/);
-    assert.match(problemsOf(parseAskBlocks('```ask menu\nQ?\n- \'A (Recommended)\' - a')[0] as AskBlock).join(), /never closed/);
+    assert.match(problemsOf(present(parseAskBlocks('```ask menu\nQ?\n- \'A (Recommended)\' - a')[0], 'the ask block')).join(), /never closed/);
 });
 
 test('a command file with CRLF line endings - a Windows checkout under Git\'s default autocrlf - parses as with LF', () => {
@@ -81,30 +79,29 @@ test('install has no step for servers already set up', () => {
     assert.ok(!text.includes('existing.calls'));
 });
 
-test('asks.js never requires plan.js: the shared readers (currentOf, logicalRoot) live in entries.js, so there is no require cycle', () => {
+test('the asks files and walk.ts import nothing of plan.ts, context.ts, pick.ts, change.ts, render.ts or command.ts: the shared readers (currentOf, logicalRoot) live in scripts/entries/, so there is no import cycle', () => {
     const plan = path.join(import.meta.dirname, '..', 'scripts', 'plan');
     const asks = fs.readdirSync(plan).filter((x) => /^(asks-.*|walk)\.ts$/.test(x));
     assert.ok(asks.length >= 8, `the asks split: ${asks.join(', ')}`);
     for (const f of asks)
         assert.doesNotMatch(fs.readFileSync(path.join(plan, f), 'utf8'), /^\s*(?:import|export)\b[^;]*?\bfrom\s+'(?:\.\/|\.\.\/plan\/)(plan|context|pick|change|render|command)\.ts'/m, f);
-    assert.strictEqual(typeof currentOf, 'function');
     assert.deepStrictEqual(logicalRoot('/work/shop/.alfred-tools/serena', { platform: 'darwin', project: '/work/shop', home: '/Users/me' }), { kind: 'project', rel: '.alfred-tools/serena' });
     assert.deepStrictEqual(logicalRoot('/Users/me/.alfred-tools/serena', { platform: 'darwin', project: '/work/shop', home: '/Users/me' }), { kind: 'home', rel: '.alfred-tools/serena' });
 });
 
 test('staticAsk fills a STATIC function\'s own placeholders', () => {
     assert.deepStrictEqual(STATIC['cursor-name-taken'].placeholders, ['<file>', '<name>']);
-    const q = staticAsk('cursor-name-taken') as Question;
+    const q = present(staticAsk('cursor-name-taken'), 'cursor-name-taken');
     assert.match(q.question, /^Cursor's <file> already has a server named <name> that alfred-tools did not write/);
     assert.deepStrictEqual(q.options.map((o) => o.label), ["Replace it with the plugin's (Recommended)", "Keep Cursor's own"]);
     // a function with no placeholders of its own still gets '<n>', '<m>', '<k>'
-    assert.match((staticAsk('prereqMissing') as Question).question, /^<n> needs <m>, which is missing/);
+    assert.match(present(staticAsk('prereqMissing'), 'prereqMissing').question, /^<n> needs <m>, which is missing/);
     // install and configure both carry the block, and it is sound
     for (const cmd of ['install.md', 'configure.md'])
     {
         const blocks = parseAskBlocks(fs.readFileSync(path.join(import.meta.dirname, '..', 'commands', cmd), 'utf8')).filter((b) => b.id === 'cursor-name-taken');
         assert.strictEqual(blocks.length, 1, cmd);
-        assert.deepStrictEqual(problemsOf(blocks[0] as AskBlock), [], cmd);
+        assert.deepStrictEqual(problemsOf(present(blocks[0], `${cmd}'s block`)), [], cmd);
     }
 });
 
@@ -114,5 +111,5 @@ test('STATIC.prereqInstalled asks whether a prerequisite installed by hand is th
         options: [
             { label: 'Check again (Recommended)', description: 'run the prerequisite check again' },
             { label: 'Skip this tool', description: 'leave it out of the plan' } ] });
-    assert.match((staticAsk('prereqInstalled') as Question).question, /^Is <m> installed for <n> now\?$/);
+    assert.match(present(staticAsk('prereqInstalled'), 'prereqInstalled').question, /^Is <m> installed for <n> now\?$/);
 });

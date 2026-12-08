@@ -5,7 +5,7 @@ import path from 'node:path';
 import { FILES } from '../core/constants.ts';
 import { errorCode } from '../core/guards.ts';
 import { signInParts } from '../entries/sign-in.ts';
-import { AUTH_TIMEOUT_FLAG, AUTH_TIMEOUT_SECONDS, CLIENT_BIN, TIMEOUT_ERROR_CODE, TOKENS_SUFFIX } from './constants.ts';
+import { AUTH_TIMEOUT_FLAG, AUTH_TIMEOUT_SECONDS, CLIENT_BIN, CMD_RUN, NPX, NPX_FLAGS, TIMEOUT_ERROR_CODE, TOKENS_SUFFIX } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { RunResult, SignInCommand } from './types.ts';
 
@@ -15,8 +15,9 @@ export function signInCommand(entry: ServerEntry, platform: string): SignInComma
 {
     const parts = signInParts(entry);
     if (!parts) return null;
-    const args = ['-y', '-p', parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS)];
-    const launch = platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...args] } : { command: 'npx', args };
+    const args = [...NPX_FLAGS, parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS)];
+    const [shell, runFlag] = CMD_RUN;
+    const launch = platform === 'win32' ? { command: shell, args: [runFlag, NPX, ...args] } : { command: NPX, args };
     const env: Record<string, string> = {};
     for (const [variableName, value] of Object.entries(entry.env || {})) if (typeof value === 'string') env[variableName] = value;
     return { ...launch, env };

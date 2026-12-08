@@ -25,8 +25,8 @@ function machine({ files = [], bins = {}, out = {}, real = {}, node = '24.1.0' }
         run: (cmd: string, args: string[]) => { calls.push([cmd, ...args].join(' ')); const r = out[[cmd, ...args].join(' ')] || out[cmd]; return r ? { status: 0, ...r } as RunResult : { status: 1, stdout: '', stderr: '' }; },
     };
 }
-const ctx = (m: MachineProbe, over: Partial<PrereqCtx> = {}): PrereqCtx => ({ platform: 'darwin', env: {}, home: '/Users/dev', machine: m, ...over });
-const one = (id: string, c: PrereqCtx) => CHECKS[id]!(c);
+const contextOf = (m: MachineProbe, over: Partial<PrereqCtx> = {}): PrereqCtx => ({ platform: 'darwin', env: {}, home: '/Users/dev', machine: m, ...over });
+const runCheck = (id: string, c: PrereqCtx) => CHECKS[id]!(c);
 
 test('every prerequisite id the catalog uses has a check', () =>
 {
@@ -39,36 +39,36 @@ test('every prerequisite id the catalog uses has a check', () =>
 
 test('uvx and npx: found on the PATH, or the vendor page is named', () =>
 {
-    assert.deepStrictEqual(one('uvx', ctx(machine({ bins: { uvx: '/bin/uvx' }, out: { 'uvx --version': { stdout: 'uv 0.9.2\n' } } }))), { ok: true, found: 'uvx 0.9.2' });
-    const no = one('uvx', ctx(machine()));
+    assert.deepStrictEqual(runCheck('uvx', contextOf(machine({ bins: { uvx: '/bin/uvx' }, out: { 'uvx --version': { stdout: 'uv 0.9.2\n' } } }))), { ok: true, found: 'uvx 0.9.2' });
+    const no = runCheck('uvx', contextOf(machine()));
     assert.strictEqual(no.ok, false);
     assert.strictEqual(no.install!.url, 'https://docs.astral.sh/uv/getting-started/installation/');
     assert.ok(!no.install!.command, 'no command is printed that the vendor docs did not give');
-    assert.strictEqual(one('npx', ctx(machine({ bins: { npx: '/usr/bin/npx' } }))).ok, true);
-    assert.strictEqual(one('npx', ctx(machine())).install!.url, 'https://nodejs.org/en/download');
+    assert.strictEqual(runCheck('npx', contextOf(machine({ bins: { npx: '/usr/bin/npx' } }))).ok, true);
+    assert.strictEqual(runCheck('npx', contextOf(machine())).install!.url, 'https://nodejs.org/en/download');
 });
 
 test('browser-chrome and browser-msedge: where each OS installs them', () =>
 {
-    assert.strictEqual(one('browser-chrome', ctx(machine({ files: ['/Applications/Google Chrome.app'] }))).ok, true);
-    assert.strictEqual(one('browser-msedge', ctx(machine({ files: ['/Applications/Microsoft Edge.app'] }))).ok, true);
-    assert.strictEqual(one('browser-chrome', ctx(machine({ files: ['/Applications/Microsoft Edge.app'] }))).ok, false);
-    assert.strictEqual(one('browser-chrome', ctx(machine({ bins: { 'google-chrome-stable': '/usr/bin/google-chrome-stable' } }), { platform: 'linux' })).ok, true);
-    assert.strictEqual(one('browser-chrome', ctx(machine(), { platform: 'linux' })).ok, false);
-    const win = (files: string[]) => ctx(machine({ files }), { platform: 'win32', env: { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local' }, home: 'C:\\Users\\dev' });
-    assert.strictEqual(one('browser-chrome', win(['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'])).ok, true);
-    assert.strictEqual(one('browser-msedge', win(['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'])).ok, true);
-    assert.strictEqual(one('browser-msedge', win([])).ok, false);
-    assert.match(one('browser-chrome', ctx(machine())).install!.note!, /name a browser binary/);
+    assert.strictEqual(runCheck('browser-chrome', contextOf(machine({ files: ['/Applications/Google Chrome.app'] }))).ok, true);
+    assert.strictEqual(runCheck('browser-msedge', contextOf(machine({ files: ['/Applications/Microsoft Edge.app'] }))).ok, true);
+    assert.strictEqual(runCheck('browser-chrome', contextOf(machine({ files: ['/Applications/Microsoft Edge.app'] }))).ok, false);
+    assert.strictEqual(runCheck('browser-chrome', contextOf(machine({ bins: { 'google-chrome-stable': '/usr/bin/google-chrome-stable' } }), { platform: 'linux' })).ok, true);
+    assert.strictEqual(runCheck('browser-chrome', contextOf(machine(), { platform: 'linux' })).ok, false);
+    const win = (files: string[]) => contextOf(machine({ files }), { platform: 'win32', env: { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local' }, home: 'C:\\Users\\dev' });
+    assert.strictEqual(runCheck('browser-chrome', win(['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'])).ok, true);
+    assert.strictEqual(runCheck('browser-msedge', win(['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'])).ok, true);
+    assert.strictEqual(runCheck('browser-msedge', win([])).ok, false);
+    assert.match(runCheck('browser-chrome', contextOf(machine())).install!.note!, /name a browser binary/);
 });
 
 test('docker-or-github-binary: docker, else the binary, else the page - and the plan is told which', () =>
 {
-    assert.deepStrictEqual(one('docker-or-github-binary', ctx(machine({ bins: { docker: '/usr/bin/docker' } }))).machine, { docker: true });
-    const bin = one('docker-or-github-binary', ctx(machine({ bins: { 'github-mcp-server': '/usr/bin/github-mcp-server' } })));
+    assert.deepStrictEqual(runCheck('docker-or-github-binary', contextOf(machine({ bins: { docker: '/usr/bin/docker' } }))).machine, { docker: true });
+    const bin = runCheck('docker-or-github-binary', contextOf(machine({ bins: { 'github-mcp-server': '/usr/bin/github-mcp-server' } })));
     assert.strictEqual(bin.ok, true);
     assert.deepStrictEqual(bin.machine, { docker: false }, 'no docker: the binary fallback');
-    const none = one('docker-or-github-binary', ctx(machine()));
+    const none = runCheck('docker-or-github-binary', contextOf(machine()));
     assert.strictEqual(none.ok, false);
     assert.match(none.install!.note!, /github-mcp-server\/releases/);
 });
@@ -76,16 +76,16 @@ test('docker-or-github-binary: docker, else the binary, else the page - and the 
 test('android-sdk and jdk: looked up as the appium fix looks them up', () =>
 {
     const m = machine({ files: ['/Users/dev/Library/Android/sdk', '/opt/jdk', '/opt/jdk/bin/java'], out: { '/usr/libexec/java_home': { stdout: '/opt/jdk\n' } } });
-    assert.deepStrictEqual(one('android-sdk', ctx(m)), { ok: true, found: '/Users/dev/Library/Android/sdk' });
-    assert.deepStrictEqual(one('jdk', ctx(m)), { ok: true, found: '/opt/jdk' });
-    assert.strictEqual(one('android-sdk', ctx(machine())).install!.url, 'https://developer.android.com/studio');
-    assert.strictEqual(one('jdk', ctx(machine())).ok, false);
+    assert.deepStrictEqual(runCheck('android-sdk', contextOf(m)), { ok: true, found: '/Users/dev/Library/Android/sdk' });
+    assert.deepStrictEqual(runCheck('jdk', contextOf(m)), { ok: true, found: '/opt/jdk' });
+    assert.strictEqual(runCheck('android-sdk', contextOf(machine())).install!.url, 'https://developer.android.com/studio');
+    assert.strictEqual(runCheck('jdk', contextOf(machine())).ok, false);
 });
 
 test('check: each pick on its own route; a remote route needs nothing; the machine facts come back for the plan', () =>
 {
     const m = machine({ bins: { npx: '/usr/bin/npx' } });
-    const res = checkPrereqs([{ row: 'context7', route: 'remote' }, { row: 'context7', route: 'local' }, { row: 'github', route: 'local' }], ctx(m), catalog);
+    const res = checkPrereqs([{ row: 'context7', route: 'remote' }, { row: 'context7', route: 'local' }, { row: 'github', route: 'local' }], contextOf(m), catalog);
     assert.deepStrictEqual(res.tools.map((t) => [t.row, t.route, t.needs.map((n) => `${n.id}:${n.ok}`)]), [
         ['context7', 'remote', []], ['context7', 'local', ['npx:true']], ['github', 'local', ['docker-or-github-binary:false']],
     ]);
@@ -164,7 +164,7 @@ test('audit: the package is audited in a temp folder with --ignore-scripts and t
         },
     });
     const pick = [{ row: 'appium', route: 'local' }];
-    const res = checkPrereqs(pick, ctx(mk()), catalog, { withAudit: true });
+    const res = checkPrereqs(pick, contextOf(mk()), catalog, { withAudit: true });
     assert.deepStrictEqual(res.tools[0]!.audit, { package: 'appium-mcp@2.1.3', ok: true, counts: { critical: 3, high: 17, moderate: 0, low: 2, total: 22 } });
     const install = seen.find((s) => /^npm install/.test(s.line));
     assert.match(install!.line, /--package-lock-only --ignore-scripts/);
@@ -174,13 +174,13 @@ test('audit: the package is audited in a temp folder with --ignore-scripts and t
     assert.match(renderPrereqs(res), /^appium: audit - appium-mcp@2\.1\.3 has 22 known vulnerabilities in its dependency tree \(3 critical, 17 high, 0 moderate, 2 low\)$/m);
     // not asked for: not run, no npm call
     seen.length = 0;
-    assert.strictEqual(checkPrereqs(pick, ctx(mk()), catalog).tools[0]!.audit, undefined);
+    assert.strictEqual(checkPrereqs(pick, contextOf(mk()), catalog).tools[0]!.audit, undefined);
     assert.strictEqual(seen.filter((x) => /^npm /.test(x.line)).length, 0, 'no npm call without --audit');
     // offline, or output that is not npm's JSON: 'not run', never 'clean'
-    const offline = checkPrereqs(pick, ctx(mk({ lock: 1 })), catalog, { withAudit: true }).tools[0]!.audit;
+    const offline = checkPrereqs(pick, contextOf(mk({ lock: 1 })), catalog, { withAudit: true }).tools[0]!.audit;
     assert.strictEqual(offline!.ok, false);
-    assert.match(offline!.note!, /audit not run: npm install --package-lock-only failed: ENOTFOUND/);
-    assert.match(checkPrereqs(pick, ctx(mk({ json: 'oops' })), catalog, { withAudit: true }).tools[0]!.audit!.note!, /audit not run: npm audit gave no result/);
+    assert.match(offline!.note, /audit not run: npm install --package-lock-only failed: ENOTFOUND/);
+    assert.match(checkPrereqs(pick, contextOf(mk({ json: 'oops' })), catalog, { withAudit: true }).tools[0]!.audit!.note!, /audit not run: npm audit gave no result/);
     // a row that is not marked for audit is not audited
-    assert.strictEqual(checkPrereqs([{ row: 'sentry', route: 'local' }], ctx(mk()), catalog, { withAudit: true }).tools[0]!.audit, undefined);
+    assert.strictEqual(checkPrereqs([{ row: 'sentry', route: 'local' }], contextOf(mk()), catalog, { withAudit: true }).tools[0]!.audit, undefined);
 });

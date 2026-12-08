@@ -1,5 +1,5 @@
-// plan.ts --record, --rewind and --skip (spec D1, D1b, D1c): the file reads and writes and the refusals. The mappings
-// themselves are tests/record*.test.ts's.
+// plan.ts --record, --rewind and --skip (spec D1, D1b, D1c), and --out and --data in plan mode: the file reads and writes
+// and the refusals. The mappings themselves are tests/record*.test.ts's.
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert';
@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { makeTempDir } from '../scripts/core/tmpdir.ts';
+import { errorCode } from '../scripts/core/guards.ts';
+import { isAnswersFile, isPicksFile } from '../scripts/plan/files/shapes.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { mapKey } from '../scripts/roots/roots.ts';
 import { makePlanRunner } from './plan-helpers.ts';
@@ -39,24 +41,36 @@ function work(t: TestContext, inventory: Inventory, picks: Picks, answers: Answe
     return { dir, home, ...files, run, read: (file) => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 
-const I = inv(MAC);
+const INVENTORY = inv(MAC);
 const EACH: Picks = { rows: ['gitlab'], walk: 'each', done: ['clients', 'settings'] };
+// the picks and answers files as plan.ts writes them, read through their own guards
+const picksOf = (w: Work): Picks => { const value = w.read(w.picks); assert.ok(isPicksFile(value), 'a picks file'); return value; };
+const answersOf = (w: Work): Answers => { const value = w.read(w.answers); assert.ok(isAnswersFile(value), 'an answers file'); return value; };
+// whether this host can make a symbolic link: Windows without Developer Mode cannot (EPERM)
+const SYMLINKS = (() =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-symlink-'));
+    try { fs.symlinkSync(dir, path.join(dir, 'link')); return true; }
+    catch (caught) { if (errorCode(caught) === 'EPERM') return false; throw caught; }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+})();
+const NO_SYMLINKS = !SYMLINKS && 'NOT RUN: this host cannot make a symbolic link (Windows without Developer Mode)';
 const files = (w: Work) => [w.inventory, w.picks, w.answers, w.step];
 const record = (w: Work) => w.run('--record', ...files(w));
 const listing = (dir: string) => fs.readdirSync(dir).sort();
 const firstLabels = (next: { call: Question[] }) => Object.fromEntries(next.call.map((question) => [question.id, question.options[0]!.label]));
 
 test('record writes both files and prints the next step', (t) => {
-    const w = work(t, I, EACH);
+    const w = work(t, INVENTORY, EACH);
     const next = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout).next;
     assert.strictEqual(next.id, 'gitlab:questions');
     fs.writeFileSync(w.step, JSON.stringify({ id: next.id, answers: firstLabels(next) }));
     const done = record(w);
     assert.strictEqual(done.status, 0, done.stderr);
-    const written = w.read(w.picks) as Picks;
+    const written = picksOf(w);
     assert.ok(written.done!.includes('gitlab:questions'));
     assert.ok(written.scopes?.['gitlab']);
-    assert.deepStrictEqual(w.read(w.answers), { picks: { gitlab: { scope: written.scopes!['gitlab'], name: 'keep', params: { host: 'gitlab.com' }, token: true } } });
+    assert.deepStrictEqual(w.read(w.answers), { picks: { gitlab: { scope: written.scopes['gitlab'], name: 'keep', params: { host: 'gitlab.com' }, token: true } } });
     const printed = JSON.parse(done.stdout);
     assert.notStrictEqual(printed.next.id, 'gitlab:questions');
     assert.deepStrictEqual(printed, JSON.parse(w.run('--questions', w.inventory, w.picks).stdout));
@@ -64,7 +78,7 @@ test('record writes both files and prints the next step', (t) => {
 });
 
 test('the walk prints no static ask texts: each command carries them in its own ask blocks', (t) => {
-    const w = work(t, I, EACH);
+    const w = work(t, INVENTORY, EACH);
     const asked = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout);
     assert.ok(!Object.hasOwn(asked, 'static') && asked.next, 'the questions print the walk without static');
     fs.writeFileSync(w.step, JSON.stringify({ id: asked.next.id, answers: firstLabels(asked.next) }));
@@ -75,7 +89,7 @@ test('the walk prints no static ask texts: each command carries them in its own 
 
 test('files outside a tmpdir folder are refused and untouched', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'not-ours-'));
-    const w = work(t, I, EACH, { picks: {} }, dir);
+    const w = work(t, INVENTORY, EACH, { picks: {} }, dir);
     const next = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout).next;
     fs.writeFileSync(w.step, JSON.stringify({ id: next.id, answers: firstLabels(next) }));
     const before = files(w).map((file) => fs.readFileSync(file, 'utf8'));
@@ -90,15 +104,15 @@ test('files outside a tmpdir folder are refused and untouched', (t) => {
 });
 
 test('files in two different folders are refused even when both are ours', (t) => {
-    const w = work(t, I, EACH, {});
-    const other = work(t, I, EACH, {});
+    const w = work(t, INVENTORY, EACH, {});
+    const other = work(t, INVENTORY, EACH, {});
     const refused = w.run('--skip', w.inventory, w.picks, other.answers, 'gitlab');
     assert.strictEqual(refused.status, 2);
     assert.match(refused.stderr, /files must sit in one folder tmpdir\.mjs made/);
 });
 
 test('a refusal exits 2 and writes nothing', (t) => {
-    const w = work(t, I, EACH, { picks: { gitlab: {} } });
+    const w = work(t, INVENTORY, EACH, { picks: { gitlab: {} } });
     const stepFile = (content: string) => fs.writeFileSync(w.step, content);
     const snapshot = () => [w.inventory, w.picks, w.answers].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
     const before = snapshot();
@@ -131,7 +145,7 @@ test('a refusal exits 2 and writes nothing', (t) => {
 });
 
 test('a step.json that is not { id, answers } is refused before anything is recorded', (t) => {
-    const w = work(t, I, EACH, {});
+    const w = work(t, INVENTORY, EACH, {});
     const before = fs.readFileSync(w.picks, 'utf8');
     for (const content of [{ id: 'gitlab:questions' }, { id: 'gitlab:questions', answers: null }, { id: 'gitlab:questions', answers: ['x'] }, { id: 7, answers: {} }, [], null, 'text'])
     {
@@ -145,7 +159,7 @@ test('a step.json that is not { id, answers } is refused before anything is reco
 });
 
 test('a walk that is done has no step to record', (t) => {
-    const w = work(t, I, { rows: ['gitlab'], walk: 'recommended', done: ['clients', 'settings'] }, {});
+    const w = work(t, INVENTORY, { rows: ['gitlab'], walk: 'recommended', done: ['clients', 'settings'] }, {});
     assert.strictEqual(JSON.parse(w.run('--questions', w.inventory, w.picks).stdout).next.id, 'done');
     fs.writeFileSync(w.step, JSON.stringify({ id: 'done', answers: {} }));
     const refused = record(w);
@@ -155,7 +169,7 @@ test('a walk that is done has no step to record', (t) => {
 });
 
 test('rewind with no pick prints the which-pick ask and writes nothing', (t) => {
-    const w = work(t, I, EACH);
+    const w = work(t, INVENTORY, EACH);
     const next = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout).next;
     fs.writeFileSync(w.step, JSON.stringify({ id: next.id, answers: firstLabels(next) }));
     assert.strictEqual(record(w).status, 0);
@@ -172,14 +186,14 @@ test('rewind with no pick prints the which-pick ask and writes nothing', (t) => 
 });
 
 test('rewind with a pick drops its steps and prints that pick first again', (t) => {
-    const w = work(t, I, EACH);
+    const w = work(t, INVENTORY, EACH);
     const next = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout).next;
     fs.writeFileSync(w.step, JSON.stringify({ id: next.id, answers: firstLabels(next) }));
     assert.strictEqual(record(w).status, 0);
     const rewound = w.run('--rewind', w.inventory, w.picks, w.answers, 'gitlab');
     assert.strictEqual(rewound.status, 0, rewound.stderr);
     assert.strictEqual(JSON.parse(rewound.stdout).next.id, 'gitlab:questions');
-    assert.deepStrictEqual((w.read(w.picks) as Picks).done, ['clients', 'settings']);
+    assert.deepStrictEqual(picksOf(w).done, ['clients', 'settings']);
     assert.deepStrictEqual(w.read(w.answers), { picks: { gitlab: {} } });
     const unknown = w.run('--rewind', w.inventory, w.picks, w.answers, 'sentry');
     assert.strictEqual(unknown.status, 2);
@@ -187,19 +201,19 @@ test('rewind with a pick drops its steps and prints that pick first again', (t) 
 });
 
 test('skip removes the tool and prints it', (t) => {
-    const w = work(t, I, { ...EACH, rows: ['gitlab', 'sentry'] }, { picks: { gitlab: { scope: 'user' }, sentry: {} } });
+    const w = work(t, INVENTORY, { ...EACH, rows: ['gitlab', 'sentry'] }, { picks: { gitlab: { scope: 'user' }, sentry: {} } });
     const skipped = w.run('--skip', w.inventory, w.picks, w.answers, 'gitlab');
     assert.strictEqual(skipped.status, 0, skipped.stderr);
     assert.strictEqual(skipped.stdout.trim(), 'gitlab');
-    assert.deepStrictEqual((w.read(w.picks) as Picks).skipped, ['gitlab']);
+    assert.deepStrictEqual(picksOf(w).skipped, ['gitlab']);
     assert.deepStrictEqual(w.read(w.answers), { picks: { sentry: {} } });
     const refused = w.run('--skip', w.inventory, w.picks, w.answers, 'nothing');
     assert.strictEqual(refused.status, 2);
-    assert.deepStrictEqual((w.read(w.picks) as Picks).skipped, ['gitlab']);
+    assert.deepStrictEqual(picksOf(w).skipped, ['gitlab']);
 });
 
 test('a missing pick, or a missing file count, is a usage error', (t) => {
-    const w = work(t, I, EACH, {});
+    const w = work(t, INVENTORY, EACH, {});
     assert.strictEqual(w.run('--skip', w.inventory, w.picks, w.answers).status, 2);
     assert.strictEqual(w.run('--record', w.inventory, w.picks, w.answers).status, 2);
     assert.strictEqual(w.run('--rewind', w.inventory, w.picks).status, 2);
@@ -223,15 +237,15 @@ function drive(w: Work, label: (question: Question) => string = (question) => qu
 
 test('a recommended install walk through --record plans the same as answers with every pick {}', (t) => {
     const rows = ['context7', 'gitlab', 'serena', 'sonarqube'];
-    const w = work(t, I, { rows });
+    const w = work(t, INVENTORY, { rows });
     const steps = drive(w, (question) => (question.id === 'settings' ? question.options.find((option) => option.label === 'Set each tool')!.label : question.options[0]!.label));
     assert.ok(steps > 8, `${steps} steps`);
-    const picks = w.read(w.picks) as Picks;
+    const picks = picksOf(w);
     assert.ok(Object.values(picks.recorded!).some((step) => step.tool === 'gitlab'));
-    const answers = w.read(w.answers) as Answers;
+    const answers = answersOf(w);
     const opts = { env: {}, home: HOME };
     const expected = { picks: Object.fromEntries(rows.map((row) => [row, {}])), clients: answers.clients };
-    assert.deepStrictEqual(plan(I, answers, opts), plan(I, expected as Answers, opts));
+    assert.deepStrictEqual(plan(INVENTORY, answers, opts), plan(INVENTORY, expected as Answers, opts));
 });
 
 test('a configure walk that keeps everything through --record has no change entry', (t) => {
@@ -240,17 +254,17 @@ test('a configure walk that keeps everything through --record has no change entr
     const w = work(t, inv(MAC, { registrations: [registration] }), { targets: [key] });
     const steps = drive(w);
     assert.ok(steps >= 1);
-    const answers = w.read(w.answers) as Answers;
+    const answers = answersOf(w);
     assert.strictEqual(answers.change?.[key], undefined);
-    assert.deepStrictEqual((w.read(w.picks) as Picks).existing, { [key]: 'manage' });
+    assert.deepStrictEqual(picksOf(w).existing, { [key]: 'manage' });
 });
 
 test('plan mode reads the roots map from --data, as it did before the modes', (t) => {
-    const w = work(t, I, {}, {});
+    const w = work(t, INVENTORY, {}, {});
     const data = path.join(w.dir, 'data');
     fs.mkdirSync(data);
     const named = '/work/shop/.alfred-tools';
-    fs.writeFileSync(path.join(data, 'roots.json'), JSON.stringify({ version: 1, global: null, projects: { [mapKey(I.project)]: named } }));
+    fs.writeFileSync(path.join(data, 'roots.json'), JSON.stringify({ version: 1, global: null, projects: { [mapKey(INVENTORY.project)]: named } }));
     fs.writeFileSync(w.answers, JSON.stringify({ picks: { gitlab: {} } }));
     const recordsOf = (...extra: string[]) =>
     {
@@ -263,8 +277,8 @@ test('plan mode reads the roots map from --data, as it did before the modes', (t
     assert.deepStrictEqual(recordsOf('--data', data), [], 'the map names it already');
 });
 
-test('a link planted at <file>.tmp does not let a write leave the folder', (t) => {
-    const w = work(t, I, { ...EACH, rows: ['gitlab', 'sentry'] }, { picks: { gitlab: {}, sentry: {} } });
+test('a link planted at <file>.tmp does not let a write leave the folder', { skip: NO_SYMLINKS }, (t) => {
+    const w = work(t, INVENTORY, { ...EACH, rows: ['gitlab', 'sentry'] }, { picks: { gitlab: {}, sentry: {} } });
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
     t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     const victim = path.join(outside, 'victim.txt');
@@ -274,12 +288,12 @@ test('a link planted at <file>.tmp does not let a write leave the folder', (t) =
     const skipped = w.run('--skip', w.inventory, w.picks, w.answers, 'gitlab');
     assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'untouched', skipped.stderr);
     assert.strictEqual(skipped.status, 0, skipped.stderr);
-    assert.deepStrictEqual((w.read(w.picks) as Picks).skipped, ['gitlab']);
+    assert.deepStrictEqual(picksOf(w).skipped, ['gitlab']);
     assert.ok(!fs.lstatSync(w.picks).isSymbolicLink());
 });
 
 test('rewind with a pick stops at the former-name folder before it writes', (t) => {
-    const w = work(t, I, EACH);
+    const w = work(t, INVENTORY, EACH);
     const next = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout).next;
     fs.writeFileSync(w.step, JSON.stringify({ id: next.id, answers: firstLabels(next) }));
     assert.strictEqual(record(w).status, 0);
@@ -292,7 +306,7 @@ test('rewind with a pick stops at the former-name folder before it writes', (t) 
 });
 
 test('the which-pick ask labels the walk\'s own two picks', (t) => {
-    const w = work(t, I, { rows: ['gitlab'] });
+    const w = work(t, INVENTORY, { rows: ['gitlab'] });
     drive(w);
     const asked = JSON.parse(w.run('--rewind', w.inventory, w.picks, w.answers).stdout);
     const labels = asked.call[0].options.map((option: { label: string }) => option.label);
@@ -318,16 +332,16 @@ test('--skip takes a row id when one configure target has that row, and refuses 
     const several = w.run('--skip', w.inventory, w.picks, w.answers, 'sentry');
     assert.strictEqual(several.status, 2);
     assert.match(several.stderr, /'sentry' names 2 targets/);
-    assert.strictEqual((w.read(w.picks) as Picks).skipped, undefined);
+    assert.strictEqual(picksOf(w).skipped, undefined);
     const one = w.run('--skip', w.inventory, w.picks, w.answers, 'gitlab');
     assert.strictEqual(one.status, 0, one.stderr);
     assert.strictEqual(one.stdout.trim(), other);
-    assert.deepStrictEqual((w.read(w.picks) as Picks).skipped, [other]);
-    assert.strictEqual((w.read(w.answers) as Answers).change?.[other], undefined);
+    assert.deepStrictEqual(picksOf(w).skipped, [other]);
+    assert.strictEqual((answersOf(w)).change?.[other], undefined);
 });
 
 test('--out outside a folder tmpdir.mjs made is refused with exit 2 and writes nothing', (t) => {
-    const w = work(t, I, {}, { picks: { gitlab: {} } });
+    const w = work(t, INVENTORY, {}, { picks: { gitlab: {} } });
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
     t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     const target = path.join(outside, 'plan.json');
@@ -340,8 +354,8 @@ test('--out outside a folder tmpdir.mjs made is refused with exit 2 and writes n
     assert.strictEqual(relative.status, 2, relative.stderr);
 });
 
-test('--out replaces a link planted at the file or its .tmp name instead of writing through it', (t) => {
-    const w = work(t, I, {}, { picks: { gitlab: {} } });
+test('--out replaces a link planted at the file or its .tmp name instead of writing through it', { skip: NO_SYMLINKS }, (t) => {
+    const w = work(t, INVENTORY, {}, { picks: { gitlab: {} } });
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
     t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     const victim = path.join(outside, 'victim.txt');
@@ -356,8 +370,8 @@ test('--out replaces a link planted at the file or its .tmp name instead of writ
     assert.ok(Array.isArray((w.read(target) as { steps: unknown[] }).steps));
 });
 
-test('--out and the record files resolve through the checked folder, so <dir>/<link>/../x lands nowhere outside it', (t) => {
-    const w = work(t, I, {}, { picks: { gitlab: {} } });
+test('--out and the record files resolve through the checked folder, so <dir>/<link>/../x lands nowhere outside it', { skip: NO_SYMLINKS }, (t) => {
+    const w = work(t, INVENTORY, {}, { picks: { gitlab: {} } });
     const elsewhere = makeTempDir();
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
     t.after(() => { fs.rmSync(elsewhere, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); });
@@ -393,7 +407,7 @@ test('--out and the record files resolve through the checked folder, so <dir>/<l
 });
 
 test('--out with no file name (a folder, ..) is refused with exit 2, not a crash', (t) => {
-    const w = work(t, I, {}, { picks: { gitlab: {} } });
+    const w = work(t, INVENTORY, {}, { picks: { gitlab: {} } });
     for (const out of [`${w.dir}${path.sep}..`, `${w.dir}${path.sep}.`, w.dir])
     {
         const refused = w.run(w.inventory, w.answers, '--out', out);

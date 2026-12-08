@@ -11,21 +11,22 @@ import { pickEntry } from './pick/entry.ts';
 import { pickCursor } from './pick/cursor.ts';
 import { pickKeyUse } from './pick/key-use.ts';
 import { pickSteps } from './pick/steps.ts';
+import { isStop, refuse } from './pick/stop.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
-import type { PickAnswer, Plan, PlanCtx } from './types.ts';
+import type { PickAnswer, Plan, PlanCtx, Stop } from './types.ts';
 
 // ---- one MCP pick ---------------------------------------------------------------------------------------------------
 
-// -> undefined when steps are planned, else the length of the list the refusal or the unchanged line went to
-export function planMcp(row: CatalogRow, pick: PickAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): number | undefined
+// Undefined when steps are planned, else the stop whose line went to the plan's errors or `unchanged`.
+export function planMcp(row: CatalogRow, pick: PickAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): Stop | undefined
 {
     const base = pickTarget(row, pick, inventory, context, catalog, out);
-    if (typeof base === 'number') return base;
-    const answers = pickAnswers(base, pick, inventory, context, out);
-    if (typeof answers === 'number') return answers;
+    if (isStop(base)) return base;
+    const answers = pickAnswers(base, pick, context, out);
+    if (isStop(answers)) return answers;
     const built = pickEntry(base, answers, pick, context, catalog, out);
-    if (typeof built === 'number') return built;
+    if (isStop(built)) return built;
     const cursor = pickCursor(base, answers, built.entry, context, catalog, out);
     const { current, route, scope, name } = base;
     const entry = pick.settings && !built.hostedSettings ? mergeSettings(cursor.entry, route, pick.settings) : cursor.entry;
@@ -38,7 +39,7 @@ export function planMcp(row: CatalogRow, pick: PickAnswer, inventory: Inventory,
         const own = new Set(keys.tokenFields(entry, route).map((field) => field.at.join('.')));
         const held = kept.credentialPaths(entry, row).filter((credentialPath) => !own.has(credentialPath));
         const viaFix = route.helper && held.every((credentialPath) => /^headers\.authorization$/i.test(credentialPath));
-        if (held.length) return out.errors.push(`${row.id}: '${current.name}' holds a credential in ${held.join(', ')}, which the committed .mcp.json must not carry - keep it at ${current.scope} scope, or ${viaFix ? 'run /alfred-tools:fix first: key-to-helper moves the key into mcp-headers.js' : `take it out of ${held.join(', ')} first`}`);
+        if (held.length) return refuse(out, `${row.id}: '${current.name}' holds a credential in ${held.join(', ')}, which the committed .mcp.json must not carry - keep it at ${current.scope} scope, or ${viaFix ? 'run /alfred-tools:fix first: key-to-helper moves the key into mcp-headers.js' : `take it out of ${held.join(', ')} first`}`);
     }
 
     const keyUse = pickKeyUse(base, answers, entry, inventory, context, out);

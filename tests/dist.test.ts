@@ -12,14 +12,14 @@ import { EXPECTED, mismatches, startsOf } from './dist-smoke.mjs';
 import { load } from '../scripts/catalog/catalog.ts';
 import { pluginRoot } from '../scripts/core/plugin-root.ts';
 import { plan } from '../scripts/plan/plan.ts';
-import { MAC, inv, opts, pickOne } from './plan-helpers.ts';
+import { MAC, inventoryFor, planOptions, pickOne } from './plan-helpers.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const STUB_VERSION = '2.1.330 (Claude Code)';
-// a `dist` or `scripts` folder in a path, or the variable a command file uses for the plugin's folder
 // fixes.json fields that tell a person where something came from: the note names scripts/fix/, the source of one row
 // names alfred-code's own scripts/ folder - neither is a path a registration or a fix runs
 const PROSE_KEYS = new Set(['note', 'source', 'verifiedOn', 'hold', 'symptom']);
+// a `dist` or `scripts` folder in a path, or the variable a command file uses for the plugin's folder
 const PLUGIN_FOLDER = /(^|[\\/"'\s=])(dist|scripts)[\\/]|\$\{?CLAUDE_PLUGIN_ROOT\}?/;
 
 // every string below a JSON value, but those under a prose key
@@ -133,11 +133,12 @@ test('no registration names dist/ or scripts/', () =>
     for (const row of catalog.tools)
         for (const [routeName, route] of Object.entries(row.routes ?? {}))
         {
-            const launch = [...((route as { run?: string[] }).run ?? []), ...(((route as { command?: string }).command) ? [(route as { command?: string }).command as string] : [])];
+            const { run = [], command } = route as typeof route & { command?: string };
+            const launch = [...run, ...(command ? [command] : [])];
             for (const part of launch) found.push(...hits(`catalog ${row.id}/${routeName}`, part));
             // a registration the plan builds for the row, on a platform the row is offered on
             if (!row.os.includes(MAC.os)) continue;
-            const built = plan(inv(MAC), pickOne(row.id, { route: routeName }), opts('/Users/me'));
+            const built = plan(inventoryFor(MAC), pickOne(row.id, { route: routeName }), planOptions('/Users/me'));
             assert.deepStrictEqual(built.errors, [], `${row.id}/${routeName} plans`);
             for (const step of built.steps)
                 if (step.op === 'mcp-add') found.push(...hits(`plan ${row.id}/${routeName}`, JSON.stringify(step.entry)));

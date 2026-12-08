@@ -421,6 +421,7 @@ var errorMessage = (caught) => caught instanceof Error ? caught.message : String
 
 // scripts/core/json-file.ts
 var stripBom = (text) => typeof text === "string" && text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+var eolOf = (text) => text.includes("\r\n") ? "\r\n" : "\n";
 var parseJson = (text) => JSON.parse(stripBom(text));
 function blockingStdio(streams = [process.stdout, process.stderr]) {
   for (const stream of streams) {
@@ -799,7 +800,7 @@ function emptyBaseModes(file) {
   if (text === null) return { changed: false, detail: `${file} is not there yet - serena writes it at its first start` };
   const lines = linesOf(text);
   const location = locate(lines);
-  const lineEnd = text.includes("\r\n") ? "\r\n" : "\n";
+  const lineEnd = eolOf(text);
   let next;
   if (!location) next = `${text}${text === "" || /\n$/.test(text) ? "" : lineEnd}base_modes: []${lineEnd}`;
   else {
@@ -852,7 +853,7 @@ function setProjectFolder(file, home) {
   if (text === null) return { changed: false, detail: `${file} not found` };
   const lines = linesOf(text);
   const at = lines.findIndex(([body]) => FOLDER_LINE.test(body));
-  const lineEnd = text.includes("\r\n") ? "\r\n" : "\n";
+  const lineEnd = eolOf(text);
   let next;
   if (at < 0) next = `${text}${text === "" || /\n$/.test(text) ? "" : lineEnd}${FOLDER_KEY}: ${wanted.value}${lineEnd}`;
   else {

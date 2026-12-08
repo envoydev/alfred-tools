@@ -85,7 +85,8 @@ test('cursor-mcp keeps Claude Code\'s alwaysLoad out of Cursor\'s entry', () => 
 });
 
 test('cursor-mcp puts catalog.order first, then the user\'s', () => {
-    const managed = new Map<string, Managed>([['serena', { entry: SERENA, row: 'serena' } as Managed], ['context7', { entry: C7, row: 'context7' } as Managed]]);
+    const managedOf = (entry: ServerEntry, row: string): Managed => ({ entry, scope: 'local', list: 'own', row, route: null, key: null });
+    const managed = new Map<string, Managed>([['serena', managedOf(SERENA, 'serena')], ['context7', managedOf(C7, 'context7')]]);
     const doc = C.compose({ mcpServers: { zz: { command: 'z' }, aa: { command: 'a' } } }, managed, { before: [], skip: [], order: catalog.order }) as { mcpServers: ServerMap };
     const want = ['serena', 'context7'].sort((a, b) => catalog.order.indexOf(a) - catalog.order.indexOf(b));
     assert.deepStrictEqual(Object.keys(doc.mcpServers), [...want, 'zz', 'aa']);
@@ -250,19 +251,21 @@ test('cursor-mcp loads before and after inventory without a partial export', () 
 // ---- hosted routes (spec D5) ----------------------------------------------------------------------------------------
 const HOSTED_CTX = { platform: 'darwin', project: '/work/shop', home: '/Users/me', roots: { project: '/work/shop/.alfred-tools', global: '/Users/me/.alfred-tools' } };
 const helperEntry = (id: string, scope = 'user', ctx = HOSTED_CTX) => buildEntry(catalog.byId.get(id)!, 'remote', { scope, token: true, params: { host: 'gitlab.com' } }, ctx, catalog.rules);
-const MR = catalog.byId.get('sentry')!.routes!.bridge!.package!;
+const MR = catalog.byId.get('sentry')!.routes.bridge!.package!;
+// Cursor's bridge form of an entry, read once: a form with no args fails here, not at the first read of one
+const bridgeOf = (...args: Parameters<typeof C.bridgeFormOf>) => { const b = C.bridgeFormOf(...args); assert.ok(b?.args); return { ...b, args: b.args }; };
 
 for (const id of ['context7', 'github', 'gitlab', 'atlassian', 'sentry'])
 {
     test(`${id}: Claude keeps the helper form; Cursor's copy is the bridge with the catalog pin`, () => {
         const e = helperEntry(id);
-        const b = C.bridgeFormOf(e, catalog) as ServerEntry & { args: string[] };
-        assert.equal(b.command, 'node');
+        const b = bridgeOf(e, catalog);
+        assert.strictEqual(b.command, 'node');
         assert.strictEqual(b.args[4], `mcp-remote@${MR.version}`);
         assert.match(b.args[4], /^mcp-remote@0\.17\.2$/);
-        assert.equal(b.args[0], '/Users/me/.alfred-tools/mcp-bridge.js');
-        assert.equal(b.args[1], e.url);
-        assert.deepEqual(b.args.slice(2, 4), helperParts(e.headersHelper)!.args.slice(0, 2));
+        assert.strictEqual(b.args[0], '/Users/me/.alfred-tools/mcp-bridge.js');
+        assert.strictEqual(b.args[1], e.url);
+        assert.deepStrictEqual(b.args.slice(2, 4), helperParts(e.headersHelper)!.args.slice(0, 2));
         assert.deepStrictEqual(b.env, { npm_config_before: MR.cutoff });
         assert.ok(bridgeParts(b), 'the bridge form parses as a bridge');
     });
@@ -272,7 +275,7 @@ test('the bridge form is the object buildEntry makes for sentry\'s bridge route,
     const ctx = { ...HOSTED_CTX, roots: { ...HOSTED_CTX.roots, globalNamed: true } };
     const e = helperEntry('sentry', 'local', ctx);
     const built = buildEntry(catalog.byId.get('sentry')!, 'bridge', { scope: 'local', urlNames: {} }, ctx, catalog.rules);
-    const b = C.bridgeFormOf(e, catalog) as ServerEntry & { args: string[] };
+    const b = bridgeOf(e, catalog);
     assert.deepStrictEqual(Object.keys(b), Object.keys(built));
     assert.deepStrictEqual({ ...b, args: [...b.args.slice(0, 1), ...b.args.slice(2)] }, { ...built, args: [...built.args!.slice(0, 1), ...built.args!.slice(2)] });
     assert.strictEqual(b.args[5], '/Users/me/.alfred-tools');
@@ -281,7 +284,7 @@ test('the bridge form is the object buildEntry makes for sentry\'s bridge route,
 test('bridgeFormOf keeps a prior copy\'s pin, cut-off and the args and env pairs it does not set', () => {
     const e = helperEntry('context7');
     const prior = { command: 'node', args: ['--no-warnings', '/old/mcp-bridge.js', 'https://old.example/mcp', 'OLD', 'Bearer', 'mcp-remote@0.17.0'], env: { npm_config_before: '2026-12-01T00:00:00Z', MINE: '1' } };
-    const b = C.bridgeFormOf(e, catalog, prior) as ServerEntry & { args: string[] };
+    const b = bridgeOf(e, catalog, prior);
     assert.deepStrictEqual(b.args, ['--no-warnings', '/Users/me/.alfred-tools/mcp-bridge.js', e.url, 'CONTEXT7_API_KEY', 'Bearer', 'mcp-remote@0.17.0']);
     assert.deepStrictEqual(b.env, { npm_config_before: '2026-12-01T00:00:00Z', MINE: '1' });
 });
@@ -292,17 +295,17 @@ const PAIRS = ['--header', 'SONARQUBE_ORG=SONARQUBE_ORG', '--header', 'SONARQUBE
 
 test('the bridge form keeps the helper\'s pairs', () => {
     const e = sonarEntry({ SONARQUBE_READ_ONLY: 'true' });
-    const b = C.bridgeFormOf(e, catalog) as ServerEntry & { args: string[] };
+    const b = bridgeOf(e, catalog);
     assert.deepStrictEqual(b.args.slice(4), [`mcp-remote@${MR.version}`, ...PAIRS]);
     assert.deepStrictEqual(bridgeParts(b)!.pairs, ['SONARQUBE_ORG=SONARQUBE_ORG', 'SONARQUBE_READ_ONLY:true']);
     assert.strictEqual(bridgeParts(b)!.globalRoot, null);
 
     const prior = { command: 'node', args: ['/old/mcp-bridge.js', 'https://old.example/mcp', 'OLD', 'Bearer', 'mcp-remote@0.17.0'], env: { npm_config_before: '2026-12-01T00:00:00Z', MINE: '1' } };
-    const kept = C.bridgeFormOf(e, catalog, prior) as ServerEntry & { args: string[] };
+    const kept = bridgeOf(e, catalog, prior);
     assert.deepStrictEqual(kept.args.slice(4), ['mcp-remote@0.17.0', ...PAIRS]);
     assert.deepStrictEqual(kept.env, prior.env);
 
-    const rooted = C.bridgeFormOf(sonarEntry({ SONARQUBE_READ_ONLY: 'true' }, NAMED_CTX, 'local'), catalog) as ServerEntry & { args: string[] };
+    const rooted = bridgeOf(sonarEntry({ SONARQUBE_READ_ONLY: 'true' }, NAMED_CTX, 'local'), catalog);
     assert.deepStrictEqual(rooted.args.slice(5), ['/Users/me/.alfred-tools', ...PAIRS]);
     assert.strictEqual(bridgeParts(rooted)!.globalRoot, '/Users/me/.alfred-tools');
     assert.strictEqual(bridgeParts(rooted)!.pairs.length, 2);
@@ -311,10 +314,10 @@ test('the bridge form keeps the helper\'s pairs', () => {
 test('a prior bridge with pairs and a root gets the new pairs once', () => {
     const e = sonarEntry({});
     const prior = { command: 'node', args: ['/old/mcp-bridge.js', 'https://old.example/mcp', 'OLD', 'Bearer', 'mcp-remote@0.17.0', '/old/root', '--header', 'SONARQUBE_READ_ONLY:true'], env: {} };
-    const b = C.bridgeFormOf(e, catalog, prior) as ServerEntry & { args: string[] };
+    const b = bridgeOf(e, catalog, prior);
     assert.deepStrictEqual(b.args.slice(4), ['mcp-remote@0.17.0', '--header', 'SONARQUBE_ORG=SONARQUBE_ORG']);
     assert.ok(!b.args.join(' ').includes('SONARQUBE_READ_ONLY'));
-    const withRoot = C.bridgeFormOf(sonarEntry({}, NAMED_CTX, 'local'), catalog, prior) as ServerEntry & { args: string[] };
+    const withRoot = bridgeOf(sonarEntry({}, NAMED_CTX, 'local'), catalog, prior);
     assert.deepStrictEqual(withRoot.args.slice(4), ['mcp-remote@0.17.0', '/Users/me/.alfred-tools', '--header', 'SONARQUBE_ORG=SONARQUBE_ORG']);
 });
 

@@ -8,11 +8,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as account from '../core/account.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
-import { parseJson, deepEqual } from '../core/json-file.ts';
+import { deepEqual, eolOf, parseJson } from '../core/json-file.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { errorCode, isRecord, isServerEntry } from '../core/guards.ts';
 import { bridgeParts, helperParts, withoutPairs } from '../entries/entry.ts';
 import { pathApiOf, pathFor } from '../entries/platform.ts';
+import { BRIDGE_SLOT, NODE_COMMAND } from '../entries/constants.ts';
+import { findOnPath } from '../core/machine.ts';
 import { mcpRemotePackage } from '../entries/sign-in.ts';
 import * as kept from '../core/kept.ts';
 import * as keys from '../keys/keys.ts';
@@ -40,7 +42,7 @@ const isCursorDoc = (value: unknown): value is CursorDoc => isRecord(value) && i
 // The entries of the shape Claude Code writes, the ones a reader may take.
 const serversIn = (doc: CursorDoc): ServerMap => Object.fromEntries(Object.entries(doc.mcpServers).filter((pair): pair is [string, ServerEntry] => isServerEntry(pair[1])));
 
-// -> { state: 'absent' | 'ok' | 'symlink' | 'bad' | 'shape', doc, lineEnd }
+// Cursor's file as read: absent, a symbolic link, not JSON, of another shape or ok, with its line ending.
 export function readCursor(file: string): CursorRead
 {
     let stats: fs.Stats;
@@ -50,7 +52,7 @@ export function readCursor(file: string): CursorRead
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); }
     catch (caught) { return { state: 'bad', doc: null, lineEnd: '\n', error: errorCode(caught) }; }
-    const lineEnd = text.includes('\r\n') ? '\r\n' : '\n';
+    const lineEnd = eolOf(text);
     let doc: unknown;
     try { doc = parseJson(text); }
     catch { return { state: 'bad', doc: null, lineEnd: lineEnd }; }
@@ -69,15 +71,15 @@ export function refusal(read: CursorRead): string | null
 
 // The servers this file holds from the lists: those set up for Cursor, the nearest list first. `sources`: [{ file,
 // scopes, servers }] - the family's own list (local and project scope; local wins one name) and, for a project, the
-// lists above it (project scope only). -> Map<name, { entry, scope, list, row }>
+// lists above it (project scope only).
 export function managedSet(sources: ListSource[]): Map<string, Managed>
 {
     const out = new Map<string, Managed>();
-    for (const src of sources)
+    for (const source of sources)
     {
         const rank = (server: ListServer) => (server.scope === 'local' ? 0 : 1);
-        const mine = (src.servers || []).filter((server) => (server.clients || []).includes('cursor') && (src.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: src.file, row: server.row, route: server.route, key: server.key || null });
+        const mine = (source.servers || []).filter((server) => (server.clients || []).includes('cursor') && (source.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
+        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null });
     }
     return out;
 }
@@ -123,9 +125,8 @@ export function compose(doc: CursorDoc | null, managed: Map<string, Managed>, { 
 
 const textOf = (doc: unknown, lineEnd: string): string => `${JSON.stringify(doc, null, 2)}\n`.replace(/\n/g, lineEnd);
 
-// The cursor-write step: the managed set from its lists, composed into the file, written, read back.
-// step: { file, family, lists: [{ file, scopes }], before, skip, replace, only? }. A name the file holds as the user's own
-// (not in `before`) is replaced only when `replace` names it.
+// The cursor-write step: the managed set from its lists, composed into the file, written, read back. A name the file
+// holds as the user's own (not in `before`) is replaced only when `replace` names it.
 export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | undefined): Outcome
 {
     const read = readCursor(step.file);
@@ -217,8 +218,7 @@ export function matchesRow(entry: ServerEntry, row: CatalogRow | null | undefine
 }
 
 // The Cursor file of a family as the inventory gives it: its state, every name it holds, and the entries of the names
-// its list marks for Cursor, kept (every key value the marker) - what update and drift read Cursor's copy from.
-// `marked`: [{ name, row }] -> { file, state, names, entries }
+// its list marks for Cursor (`marked`), kept (every key value the marker) - what update and drift read Cursor's copy from.
 export function cursorOf(file: string, marked: { name: string; row: string | null }[], catalog: Catalog): CursorOf
 {
     const read = readCursor(file);
@@ -258,11 +258,11 @@ export function bridgeFormOf(entry: ServerEntry | null | undefined, catalog: Cat
     if (prior && priorParts && priorParts.packageSpec)
     {
         const at = priorArgs.findIndex((argument) => String(argument) === priorParts.path);
-        const rest = priorParts.globalRoot !== null ? withoutPairs(priorArgs.slice(at + 6)) : [];
-        return { ...prior, command: 'node', args: [...priorArgs.slice(0, at), ...own, priorParts.packageSpec, ...globalRoot, ...rest, ...pairs], env: { ...(prior.env || {}) } };
+        const rest = priorParts.globalRoot !== null ? withoutPairs(priorArgs.slice(at + BRIDGE_SLOT.globalRoot + 1)) : [];
+        return { ...prior, command: NODE_COMMAND, args: [...priorArgs.slice(0, at), ...own, priorParts.packageSpec, ...globalRoot, ...rest, ...pairs], env: { ...(prior.env || {}) } };
     }
     const packageSpec = mcpRemotePackage(catalog);
-    return { command: 'node', args: [...own, `${packageSpec.name}@${packageSpec.version}`, ...globalRoot, ...pairs], env: { npm_config_before: packageSpec.cutoff } };
+    return { command: NODE_COMMAND, args: [...own, `${packageSpec.name}@${packageSpec.version}`, ...globalRoot, ...pairs], env: { npm_config_before: packageSpec.cutoff } };
 }
 
 // Is Cursor on this machine (spec D3)? `~/.cursor` exists, `cursor-agent` or `cursor` is on PATH (with .exe or .cmd on
@@ -273,9 +273,7 @@ export function cursorFound(context: CursorPlace, inventory: { lists?: Record<st
     const env: Env = context.env || {};
     const home = context.home || account.homeDir(env);
     if (home && fs.existsSync(pathApi.join(home, CURSOR_FOLDER))) return true;
-    const exts = context.platform === 'win32' ? WINDOWS_COMMAND_EXTENSIONS : [''];
-    const dirs = String(env.PATH || env.Path || '').split(pathApi.delimiter).filter(Boolean);
-    for (const dir of dirs) for (const name of CURSOR_COMMANDS) for (const extension of exts) if (fs.existsSync(pathApi.join(dir, `${name}${extension}`))) return true;
+    if (findOnPath(CURSOR_COMMANDS, context.platform === 'win32' ? WINDOWS_COMMAND_EXTENSIONS : [''], env, context.platform) !== null) return true;
     return FAMILIES.some((family) => { const list = inventory && inventory.lists && inventory.lists[family]; return Boolean(list) && ((list && list.servers) || []).some((server) => (server.clients || []).includes('cursor')); });
 }
 

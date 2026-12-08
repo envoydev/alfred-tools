@@ -5,7 +5,7 @@ import { checkHostedSettings, currentHostedSettings, defaultHostedSettings } fro
 import { buildEntry, applyContext, bridgeParts, helperParts, helperGlobalRoot, bridgePathFor, launcherPlace, renameTemplate, helperFor, subst, rebridgedArgs } from '../../entries/entry.ts';
 import { EXECUTABLE_PATH_FLAG } from '../../entries/constants.ts';
 import { withExclude } from '../../entries/exclude.ts';
-import { launcherParts, relaunchedArgs, unlaunched } from '../../entries/launcher.ts';
+import { launcherParts, launchOf, relaunchedArgs } from '../../entries/launcher.ts';
 import { launcherForm, launcherRoute } from '../../entries/launcher-form.ts';
 import { pathFor } from '../../entries/platform.ts';
 import * as roots from '../../roots/roots.ts';
@@ -14,10 +14,11 @@ import * as keys from '../../keys/keys.ts';
 import * as kept from '../../core/kept.ts';
 import { wantedRoot } from './root.ts';
 import { required } from '../required.ts';
+import { refuse } from './stop.ts';
 import type { ServerEntry } from '../../core/types.ts';
 import type { Catalog } from '../../catalog/types.ts';
 import type { Current } from '../../entries/types.ts';
-import type { PickAnswer, PickAnswers, PickBase, PickEntry, Plan, PlanCtx } from '../types.ts';
+import type { PickAnswer, PickAnswers, PickBase, PickEntry, Plan, PlanCtx, Stop } from '../types.ts';
 
 // The registration's entry with this pick's answers: the data folder, serena's context, the browser binary, the bridge's
 // path, template and key name, a launcher's path, root and key name, the hosted helper, the optional key and the host.
@@ -68,7 +69,7 @@ function editedEntry(base: PickBase, answers: PickAnswers, current: Current, edi
     {
         // a launcher keeps its form where a key is sent: its two slots follow the scope and its pair the key's name, and
         // nothing after `--` changes. At Project, or with the key off, it is the plain entry again
-        if (scope === 'project' || !sendNow) entry = unlaunched(entry);
+        if (scope === 'project' || !sendNow) entry = launchOf(entry);
         else
         {
             const place = launcherPlace(scope, context);
@@ -85,9 +86,8 @@ function editedEntry(base: PickBase, answers: PickAnswers, current: Current, edi
     return entry;
 }
 
-// -> the entry and its data folder, or - for a refused setting or folder - the length of the errors list, which planMcp
-// returns
-export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer, context: PlanCtx, catalog: Catalog, out: Plan): PickEntry | number
+// The entry and its data folder, or - for a refused setting or folder - the stop, which planMcp returns.
+export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer, context: PlanCtx, catalog: Catalog, out: Plan): PickEntry | Stop
 {
     const { row, current, routeId, route, scope, name } = base;
     // the server's settings (spec D9): pairs merged into a stdio route's env - never a key, and no machine path in the
@@ -98,17 +98,17 @@ export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer
     if (pick.settings && hostedSettings)
     {
         const checked = checkHostedSettings(route, pick.settings);
-        if ('error' in checked) return out.errors.push(`${row.id}: ${checked.error}`);
+        if ('error' in checked) return refuse(out, `${row.id}: ${checked.error}`);
         chosenSettings = checked.settings;
     }
     else if (pick.settings)
     {
-        if (routeId === 'remote') return out.errors.push(`${row.id}: a hosted route takes no settings - its options are its route and host`);
+        if (routeId === 'remote') return refuse(out, `${row.id}: a hosted route takes no settings - its options are its route and host`);
         for (const [settingName, value] of Object.entries(pick.settings))
         {
-            if (!keys.NAME_RULE.test(settingName)) return out.errors.push(`${row.id}: '${settingName}' is not a setting name - a name matches ${keys.NAME_RULE.source}`);
-            if (keys.credentialName(settingName)) return out.errors.push(`${row.id}: ${settingName} looks like a key - keep a key in .mcps-secrets and pick it as the key's name`);
-            if (kept.looksLikeKey(value)) return out.errors.push(`${row.id}: ${settingName}'s value looks like a key - keep a key in .mcps-secrets and pick its name as the key's name`);
+            if (!keys.NAME_RULE.test(settingName)) return refuse(out, `${row.id}: '${settingName}' is not a setting name - a name matches ${keys.NAME_RULE.source}`);
+            if (keys.credentialName(settingName)) return refuse(out, `${row.id}: ${settingName} looks like a key - keep a key in .mcps-secrets and pick it as the key's name`);
+            if (kept.looksLikeKey(value)) return refuse(out, `${row.id}: ${settingName}'s value looks like a key - keep a key in .mcps-secrets and pick its name as the key's name`);
         }
     }
     // a fresh add with no answer takes the recommended settings; a change with no answer keeps the pairs it has
@@ -120,7 +120,7 @@ export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer
     if (row.locations)
     {
         const wanted = wantedRoot(row, pick, current, name, scope, context);
-        if (wanted.error !== undefined) return out.errors.push(`${row.id}: ${wanted.error}`);
+        if (wanted.error !== undefined) return refuse(out, `${row.id}: ${wanted.error}`);
         rootStr = formatRoot(wanted.root, scope, context).value;
         dataAbs = rootStr;
         if (!wanted.existing) ensure = dataAbs;
@@ -141,7 +141,7 @@ export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer
     if (launcherRoute(route, routeId, scope) && (route.authMode === 'token' || sendNow) && launcherParts(entry) === null && (fresh || keys.tokenFields(current?.entry, route).length === 0))
     {
         const wrapped = launcherForm(route, required(keyName, `${row.id}: its stdio route names no key`), launcherPlace(scope, context), entry);
-        if (!wrapped) return out.errors.push(`${name}: its entry holds no key field - remove it with /alfred-tools:configure, then add it again with /alfred-tools:install`);
+        if (!wrapped) return refuse(out, `${name}: its entry holds no key field - remove it with /alfred-tools:configure, then add it again with /alfred-tools:install`);
         entry = wrapped;
     }
     const launcher = launcherParts(entry);
@@ -149,7 +149,7 @@ export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer
     {
         // shippedState reads the disk itself when the context brings no existence check
         if (roots.shippedState('bridge', launcher.path, context.exists).state === 'edited')
-            return out.errors.push(`${row.id}: mcp-bridge.js in ${pathFor(context.platform).dirname(launcher.path)} changed since alfred-tools wrote it - a launcher there would not start; /alfred-tools:fix (helper-stale) rewrites it, or delete it, then run this again`);
+            return refuse(out, `${row.id}: mcp-bridge.js in ${pathFor(context.platform).dirname(launcher.path)} changed since alfred-tools wrote it - a launcher there would not start; /alfred-tools:fix (helper-stale) rewrites it, or delete it, then run this again`);
     }
     return { entry, fresh, rootStr, ensure, dataAbs, hostedSettings: Boolean(hostedSettings) };
 }

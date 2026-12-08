@@ -1,7 +1,7 @@
 // The stdio key launcher's form: which routes run as a launcher, and a built entry wrapped for the bridge's run mode. Pure.
 // It reads keys.ts, which reads entries/launcher.ts, so these two functions live apart from launcher.ts (no import cycle).
 import * as keys from '../keys/keys.ts';
-import { RUN } from './constants.ts';
+import { NODE_COMMAND, RUN } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { CatalogRoute } from '../catalog/types.ts';
 import type { LauncherPlace } from './types.ts';
@@ -22,7 +22,7 @@ export function launcherForm(route: CatalogRoute, keyName: string, place: Launch
     if (!first || fields.some((field) => field.at[0] === 'args')) return null;
     const pair = `${first.at[1]}=${keyName}${route.authMode === 'optional-token' ? RUN.optional : ''}`;
     return {
-        command: 'node',
+        command: NODE_COMMAND,
         args: [place.bridgePath, RUN.flag, pair, ...(place.globalRoot ? [place.globalRoot] : []), RUN.end, moved.command ?? '', ...(moved.args ?? [])],
         env: keys.withoutTokenFields(moved, route).env ?? {},
     };

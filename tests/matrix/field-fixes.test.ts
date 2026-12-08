@@ -8,8 +8,10 @@
 //       catalog.order, the user's server last
 //   X4  fix on a 0.2.0 project file - relative paths, a relative helper, out of order: absolute and in order, the pins
 //       and the cut-off kept
-//   X5  a 0.2.0 record of managed servers: the install plan cleans it, and the file is gone after the apply
-//   X6  configure answered 'Leave it on its own': one record in the family root; update and fix list it, not checked
+//   X5  a 0.2.0 record of managed servers: the install plan moves it into the list, and the list holds no `own` entry
+//       after the apply
+//   X6  configure answered 'Leave it on its own': the list's `own` holds it in the family root; update and fix list it,
+//       not checked
 //   X7  a refused key: what `claude mcp get` prints for a 401 and a 403 from a hosted server whose key is filled
 import test from 'node:test';
 import assert from 'node:assert';
@@ -31,7 +33,7 @@ import { Harness } from '../harness.ts';
 import type { HarnessRun } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import { readJson } from '../helpers.ts';
-import { approveProjectServers, skipAll } from './matrix-helpers.ts';
+import { approveProjectServers, skipAll, trust, fill } from './matrix-helpers.ts';
 
 const T = { skip: skipAll, timeout: 900000 };
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-x-')));
@@ -163,7 +165,7 @@ test('X6 - configure answered \'Leave it on its own\': one own entry in the fami
 });
 
 
-test('X7 - a refused key: claude mcp get on a hosted server that answers 401 or 403 with its key filled', T, async () =>
+test('X7 - a refused key: claude mcp get on a hosted server that answers 401 or 403 with its key filled', T, async (t) =>
 {
     for (const status of [401, 403])
     {
@@ -173,14 +175,14 @@ test('X7 - a refused key: claude mcp get on a hosted server that answers 401 or 
         try
         {
             const dir = h.project('p');
-            fake.trust(h, dir);
+            trust(h, dir);
             ok(h.run(dir, { picks: { github: { route: 'remote', scope: 'local', token: true } } }, { catalog }));
-            fake.fill(path.join(dir, '.alfred-tools', roots.FILES.secrets), G, KEY);
+            fill(path.join(dir, '.alfred-tools', roots.FILES.secrets), G, KEY);
             // the first get in a fresh world was once seen to print no Issue line (docs/sources.md): one more get, then the words
             let out = '';
             for (let i = 0; i < 2 && !/^\s*Issue:/m.test(out); i++) out = (await fake.claude(dir, ['mcp', 'get', 'github'], h.env)).out;
             const line = (re: RegExp) => (out.split('\n').find((l) => re.test(l)) || '').trim();
-            console.log(`X7 ${status}: ${line(/Status:/)} | ${line(/Issue:/).slice(0, 120)}`);
+            t.diagnostic(`X7 ${status}: ${line(/Status:/)} | ${line(/Issue:/).slice(0, 120)}`);
             assert.ok(s.seen.some((x) => x.auth === 'expected'), 'the key reached the server');
             // the glyph is the console's: ✘ on macOS, × on Windows (2.1.309, 2026-11-12) - fetch.ts passes the line on as written
             assert.match(line(/Status:/), /^Status: \S+ Failed to connect$/);

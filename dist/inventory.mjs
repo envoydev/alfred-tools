@@ -51,7 +51,7 @@ var require_mcp_headers = __commonJS({
     var crypto = __require("node:crypto");
     var HELPER_VERSION2 = 6;
     var SECRETS2 = ".mcps-secrets";
-    var NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
     var FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
@@ -97,7 +97,7 @@ var require_mcp_headers = __commonJS({
       const header = text.slice(0, at2);
       const rest = text.slice(at2 + 1);
       if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
-      if (text[at2] === "=") return NAME_RULE.test(rest) ? { header, var: rest } : null;
+      if (text[at2] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
       return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
     }
     function parsePairs2(argv) {
@@ -118,7 +118,7 @@ var require_mcp_headers = __commonJS({
       if (!env.CLAUDE_CODE_MCP_SERVER_NAME)
         return { out: {}, note: "mcp-headers: prints a header only when Claude Code runs it as a headersHelper (CLAUDE_CODE_MCP_SERVER_NAME is unset) - no key file read" };
       const [name, scheme] = argv;
-      if (!name || !NAME_RULE.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE };
+      if (!name || !NAME_RULE2.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE };
       const parsed = parsePairs2(argv.slice(2));
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
@@ -163,7 +163,7 @@ var require_mcp_bridge = __commonJS({
     var BRIDGE_VERSION2 = 4;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
-    var NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
     var PACKAGE_RULE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@[0-9A-Za-z][0-9A-Za-z.+-]*$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
@@ -192,16 +192,16 @@ var require_mcp_bridge = __commonJS({
     function templateNames2(template) {
       const parts = partsOf(template);
       if (!parts) return null;
-      const names2 = [];
+      const names = [];
       for (const [i, s] of parts.segments.entries()) {
         const m = PLACEHOLDER2.exec(s);
         if (!m) continue;
-        if (!NAME_RULE.test(m[1])) return null;
+        if (!NAME_RULE2.test(m[1])) return null;
         if (m[2] && i !== parts.segments.length - 1) return null;
-        if (names2.some((n) => n.name === m[1])) return null;
-        names2.push({ name: m[1], optional: Boolean(m[2]) });
+        if (names.some((n) => n.name === m[1])) return null;
+        names.push({ name: m[1], optional: Boolean(m[2]) });
       }
-      return names2;
+      return names;
     }
     function fillTemplate(template, values) {
       const parts = partsOf(template);
@@ -238,7 +238,7 @@ var require_mcp_bridge = __commonJS({
       const header = text.slice(0, at2);
       const rest = text.slice(at2 + 1);
       if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
-      if (text[at2] === "=") return NAME_RULE.test(rest) ? { header, var: rest } : null;
+      if (text[at2] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
       return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
     }
     function parsePairs2(argv) {
@@ -257,14 +257,14 @@ var require_mcp_bridge = __commonJS({
     }
     function launch(argv, env, { dir, platform, helper: helper2 } = {}) {
       const [template, keyName, scheme, pkg, ...extra] = argv;
-      if (!template || !keyName || !NAME_RULE.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE };
+      if (!template || !keyName || !NAME_RULE2.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE };
       const parsed = parsePairs2(extra);
       if (!parsed) return { error: USAGE };
       const { root: globalRoot, pairs } = parsed;
-      const names2 = templateNames2(template);
-      if (!names2) return { error: USAGE };
+      const names = templateNames2(template);
+      if (!names) return { error: USAGE };
       if (!originAllowed(partsOf(template).origin)) return { error: "the URL template is not https - mcp-remote takes http only on 127.0.0.1 or localhost" };
-      const keyLike = names2.find((n) => n.name === keyName || CREDENTIAL.test(n.name));
+      const keyLike = names.find((n) => n.name === keyName || CREDENTIAL.test(n.name));
       if (keyLike) return { error: `${keyLike.name} in the URL template names a key - a key never goes in a URL` };
       const keyPair = pairs.find((p) => p.var === keyName);
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
@@ -281,7 +281,7 @@ var require_mcp_bridge = __commonJS({
         return null;
       };
       const values = {};
-      for (const n of names2) {
+      for (const n of names) {
         const v = n.optional ? nearest(n.name) : h.valueIn(n.name, files);
         if (!v) {
           if (n.optional) continue;
@@ -314,7 +314,7 @@ var require_mcp_bridge = __commonJS({
         url: filled.url,
         keyName,
         keyFile: key.file,
-        names: names2,
+        names,
         auth: h.authValue(scheme, key.value),
         command: win ? env.ComSpec || "cmd.exe" : "npx",
         args: win ? ["/d", "/c", "npx", ...tail] : tail,
@@ -425,6 +425,7 @@ var errorMessage = (caught) => caught instanceof Error ? caught.message : String
 
 // scripts/core/json-file.ts
 var stripBom = (text) => typeof text === "string" && text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+var eolOf = (text) => text.includes("\r\n") ? "\r\n" : "\n";
 var parseJson = (text) => JSON.parse(stripBom(text));
 function blockingStdio(streams = [process.stdout, process.stderr]) {
   for (const stream of streams) {
@@ -451,6 +452,7 @@ var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "prefe
 var ROOT_NAME = ".alfred-tools";
 var FORMER_ROOT_NAME = ".preferred-tools";
 var ALFRED_DATA = ".alfred";
+var CHOICE = { own: "own", manage: "manage", add: "add" };
 var MCP_JSON = ".mcp.json";
 var ALL_SCOPES = ["local", "project", "user"];
 var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
@@ -534,6 +536,11 @@ var isToolsFile = (value) => isRecord(value) && isRowList(value["tools"]) && isR
 var isReservedFile = (value) => isRecord(value) && isTextList(value["names"]);
 var isFixesFile = (value) => isRecord(value) && isRowList(value["fixes"]);
 
+// scripts/catalog/constants.ts
+var TOOLS_FILE = "tools.json";
+var RESERVED_FILE = "reserved-names.json";
+var FIXES_FILE = "fixes.json";
+
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path4.join(pluginRoot(), "catalog");
 function readChecked(file, isDoc) {
@@ -547,10 +554,10 @@ function readChecked(file, isDoc) {
   return value;
 }
 function load(dir = CATALOG_DIR) {
-  const tools = readChecked(path4.join(dir, "tools.json"), isToolsFile);
-  const reserved = new Set(readChecked(path4.join(dir, "reserved-names.json"), isReservedFile).names);
+  const tools = readChecked(path4.join(dir, TOOLS_FILE), isToolsFile);
+  const reserved = new Set(readChecked(path4.join(dir, RESERVED_FILE), isReservedFile).names);
   const byId = new Map(tools.tools.map((row) => [row.id, row]));
-  return { ...tools, reserved, byId, fixes: readChecked(path4.join(dir, "fixes.json"), isFixesFile).fixes };
+  return { ...tools, reserved, byId, fixes: readChecked(path4.join(dir, FIXES_FILE), isFixesFile).fixes };
 }
 function fingerprintKey(fingerprint) {
   if (fingerprint.bridge) return `bridge:${fingerprint.bridge}`;
@@ -948,7 +955,7 @@ function readMap(dataDir) {
   return { version: MAP_VERSION, global: typeof global === "string" && global ? global : null, projects };
 }
 var mapKey = (project) => projectKey(localRoot(project));
-function standard(family, context) {
+function standardRoots(family, context) {
   const pathApi = pathFor(context.platform);
   if (family === "global") return [{ id: "alfred-tools", root: pathApi.join(context.home, ROOT_NAME) }, { id: "home-alfred", root: pathApi.join(context.home, ALFRED_DATA) }];
   return [{ id: "alfred", root: pathApi.join(context.project, ALFRED_DATA) }, { id: "alfred-tools", root: pathApi.join(context.project, ROOT_NAME) }];
@@ -966,7 +973,7 @@ function helperPathOf(command) {
   const parsed = helperParts(command);
   return parsed ? parsed.path : null;
 }
-var managed = (registration, family) => registration.rowId && !registration.alfredRetired && registration.choice !== "own" && SCOPES[family].includes(registration.scope);
+var isManagedIn = (registration, family) => Boolean(registration.rowId) && !registration.alfredRetired && registration.choice !== CHOICE.own && SCOPES[family].includes(registration.scope);
 function dataParentOf(row, entry, context) {
   if (!row || !row.locations || !entry) return null;
   let rootText;
@@ -981,13 +988,13 @@ function dataParentOf(row, entry, context) {
 function registrationRoots(inventory, family, context) {
   const pathApi = pathFor(context.platform);
   const exists = existsOf(context);
-  const managedRegistrations = (inventory.registrations || []).filter((registration) => managed(registration, family));
+  const managedRegistrations = (inventory.registrations || []).filter((registration) => isManagedIn(registration, family));
   const out = [];
   for (const registration of managedRegistrations) {
     const file = helperPathOf(registration.entry && registration.entry.headersHelper);
     if (file) out.push(pathApi.dirname(absOf(file, context)));
   }
-  const known = standard(family, context).map((standardRoot) => standardRoot.root);
+  const known = standardRoots(family, context).map((standardRoot) => standardRoot.root);
   const catalog = catalogOf(context);
   for (const registration of managedRegistrations) {
     const parent = dataParentOf(registration.rowId ? catalog.byId.get(registration.rowId) : null, registration.entry, context);
@@ -1003,9 +1010,10 @@ function inUse(inventory, family, context) {
   const [registrationRoot] = registrationRoots(inventory, family, context);
   if (registrationRoot) return { path: registrationRoot, from: "registration" };
   const pathApi = pathFor(context.platform);
-  const held = standard(family, context).find((standardRoot) => exists(pathApi.join(standardRoot.root, FILES.secrets)));
+  const held = standardRoots(family, context).find((standardRoot) => exists(pathApi.join(standardRoot.root, FILES.secrets)));
   return held ? { path: held.root, from: "secrets" } : null;
 }
+var COPIED_FOLDER = path9.join("scripts", "copied");
 
 // scripts/inventory/guards.ts
 var isOptionalString2 = (value) => value === void 0 || typeof value === "string";
@@ -1110,27 +1118,33 @@ var isOwnEntry = (value) => isRecord(value) && ["name", "scope", "plugin", "serv
 // scripts/mcps-list/mcps-list.ts
 var LIST_VERSION = 1;
 var newerOrBad2 = (version) => typeof version === "number" && version > LIST_VERSION ? "newer" : "bad";
-var empty = (file, note, state) => ({ version: LIST_VERSION, servers: [], own: [], note: `${file} ${note} - read as empty`, state });
-function readList(file) {
+function readVersioned(file, version, parse = (text) => JSON.parse(stripBom(text))) {
   let text;
   try {
     text = fs8.readFileSync(file, "utf8");
   } catch (caught) {
     const code = errorCode(caught);
-    return code === "ENOENT" || code === "ENOTDIR" ? null : empty(file, `cannot be read (${code})`, "unreadable");
+    return code === "ENOENT" || code === "ENOTDIR" ? null : { note: `${file} cannot be read (${code}) - read as empty`, state: "unreadable" };
   }
   let doc;
   try {
-    doc = JSON.parse(stripBom(text).replaceAll(OLD_MARKER, MARKER));
+    doc = parse(text);
   } catch {
-    return empty(file, "is not JSON", "bad");
+    return { note: `${file} is not JSON - read as empty`, state: "bad" };
   }
-  const version = isRecord(doc) ? doc["version"] : void 0;
-  if (isRecord(doc) && version !== LIST_VERSION && newerOrBad2(version) === "newer")
-    return empty(file, `is version ${version}, newer than this plugin's ${LIST_VERSION}`, "newer");
+  const found = isRecord(doc) ? doc["version"] : void 0;
+  if (isRecord(doc) && found !== version && newerOrBad2(found) === "newer")
+    return { note: `${file} is version ${found}, newer than this plugin's ${version} - read as empty`, state: "newer" };
   const servers = isRecord(doc) ? doc["servers"] : void 0;
-  if (!isRecord(doc) || version !== LIST_VERSION || !Array.isArray(servers))
-    return empty(file, `is version ${JSON.stringify(doc && version)} or has no servers list`, "bad");
+  if (!isRecord(doc) || found !== version || !Array.isArray(servers))
+    return { note: `${file} is version ${JSON.stringify(doc && found)} or has no servers list - read as empty`, state: "bad" };
+  return { doc, servers };
+}
+function readList(file) {
+  const read = readVersioned(file, LIST_VERSION, (text) => JSON.parse(stripBom(text).replaceAll(OLD_MARKER, MARKER)));
+  if (read === null) return null;
+  if ("note" in read) return { version: LIST_VERSION, servers: [], own: [], ...read };
+  const { doc, servers } = read;
   const own = doc["own"];
   const out = {
     version: LIST_VERSION,
@@ -1145,41 +1159,24 @@ function listFiles(inventory, family, context) {
   return oldRecordFiles(inventory, family, context).map((file) => pathApi.join(pathApi.dirname(file), FILES.list));
 }
 var OLD_RECORD_VERSION = 1;
-var versionNote2 = (file, version, current) => newerOrBad2(version) === "newer" ? `${file} is version ${version}, newer than this plugin's ${current}` : `${file} is version ${JSON.stringify(version)}, not ${current}`;
 function oldRecordFiles(inventory, family, context) {
   const pathApi = pathFor(context.platform);
   const map = inventory.roots && inventory.roots.map;
   const projects = map && map.projects || {};
   const mapped = family === "global" ? map && map.global : Object.keys(projects).length ? projects[mapKey(context.project)] : null;
-  const order = family === "global" ? standard("global", context) : [...standard("project", context)].reverse();
+  const order = family === "global" ? standardRoots("global", context) : [...standardRoots("project", context)].reverse();
   const dirs = [mapped, ...order.map((standardRoot) => standardRoot.root), ...registrationRoots(inventory, family, context)].filter((dir) => Boolean(dir));
   return [...new Set(dirs)].map((dir) => pathApi.join(dir, FILES.record));
 }
 function readOldRecord(file) {
-  let text;
-  try {
-    text = fs8.readFileSync(file, "utf8");
-  } catch (caught) {
-    const code = errorCode(caught);
-    return code === "ENOENT" || code === "ENOTDIR" ? null : { version: OLD_RECORD_VERSION, servers: [], note: `${file} cannot be read (${code}) - read as empty`, state: "unreadable" };
-  }
-  let doc;
-  try {
-    doc = JSON.parse(stripBom(text));
-  } catch {
-    return { version: OLD_RECORD_VERSION, servers: [], note: `${file} is not JSON - read as empty`, state: "bad" };
-  }
-  const version = isRecord(doc) ? doc["version"] : void 0;
-  if (isRecord(doc) && version !== OLD_RECORD_VERSION && newerOrBad2(version) === "newer")
-    return { version: OLD_RECORD_VERSION, servers: [], note: `${versionNote2(file, version, OLD_RECORD_VERSION)} - read as empty`, state: "newer" };
-  const servers = isRecord(doc) ? doc["servers"] : void 0;
-  if (!isRecord(doc) || version !== OLD_RECORD_VERSION || !Array.isArray(servers))
-    return { version: OLD_RECORD_VERSION, servers: [], note: `${file} is version ${JSON.stringify(doc && version)} or has no servers list - read as empty`, state: "bad" };
-  return { version: OLD_RECORD_VERSION, servers: servers.filter(isOwnEntry) };
+  const read = readVersioned(file, OLD_RECORD_VERSION);
+  if (read === null) return null;
+  if ("note" in read) return { version: OLD_RECORD_VERSION, servers: [], ...read };
+  return { version: OLD_RECORD_VERSION, servers: read.servers.filter(isOwnEntry) };
 }
 
 // scripts/inventory/existing.ts
-var CHOICES = { mcp: ["own", "manage"], plugin: ["own", "add"], connector: ["own", "add"] };
+var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 var readJsonFile = (file) => {
   try {
     return parseJson(fs9.readFileSync(file, "utf8"));
@@ -1266,10 +1263,10 @@ function fromObject(workspaceJson) {
 }
 var readText = (file) => {
   try {
-    return { text: fs10.readFileSync(file, "utf8") };
+    return { kind: "text", text: fs10.readFileSync(file, "utf8") };
   } catch (caught) {
     const code = errorCode(caught);
-    return isAbsent(code) ? { missing: true } : { error: code };
+    return isAbsent(code) ? { kind: "missing" } : { kind: "error", code };
   }
 };
 var finish = (record) => record.parent ? { ...record, role: null } : record;
@@ -1284,8 +1281,8 @@ function readRecord(folder) {
   const legacyFile = path12.join(folder, ALFRED_DATA, LEGACY_NAME);
   const json = readText(jsonFile);
   const legacy = readText(legacyFile);
-  if (json.error) return { error: `cannot be read (${json.error})`, file: jsonFile };
-  if (json.text !== void 0) {
+  if (json.kind === "error") return { error: `cannot be read (${json.code})`, file: jsonFile };
+  if (json.kind === "text") {
     const body = json.text.replace(/^﻿/, "");
     let parsed = {};
     if (body.trim() !== "") {
@@ -1299,7 +1296,7 @@ function readRecord(folder) {
       parsed = doc;
     }
     const record = fromObject(parsed);
-    if (legacy.text !== void 0) {
+    if (legacy.kind === "text") {
       const old = parseLegacy(legacy.text);
       record.parent = record.parent || old.parent;
       record.role = record.role || old.role;
@@ -1307,8 +1304,8 @@ function readRecord(folder) {
     }
     return shape(finish(record));
   }
-  if (legacy.missing) return null;
-  if (legacy.error || legacy.text === void 0) return { error: `cannot be read (${legacy.error})`, file: legacyFile };
+  if (legacy.kind === "missing") return null;
+  if (legacy.kind === "error") return { error: `cannot be read (${legacy.code})`, file: legacyFile };
   return shape(finish(parseLegacy(legacy.text)));
 }
 var NONE = (notes = []) => ({ root: null, members: [], ancestors: [], notes });
@@ -1332,7 +1329,7 @@ function workspaceOf(project, env = process.env) {
     seen.add(folder);
     const record = readRecord(folder);
     if (!record) return NONE();
-    if (record.error) return NONE([`${record.file} ${record.error === NOT_JSON ? `is ${NOT_JSON}` : record.error} - read as no workspace`]);
+    if ("error" in record) return NONE([`${record.file} ${record.error === NOT_JSON ? `is ${NOT_JSON}` : record.error} - read as no workspace`]);
     if (record.parent) {
       chain.push(folder);
       folder = at(folder, record.parent);
@@ -1352,7 +1349,7 @@ function workspaceOf(project, env = process.env) {
   const visited = /* @__PURE__ */ new Set([root2]);
   const walk = (folder, ignored) => {
     const record = readRecord(folder);
-    if (!record || record.error) return;
+    if (!record || "error" in record) return;
     const ignores = [...ignored, ...(record.ignoredChildren || []).map((childPath) => at(folder, childPath))];
     for (const childPath of record.children || []) {
       const child = at(folder, childPath);
@@ -1371,7 +1368,7 @@ function workspaceOf(project, env = process.env) {
         continue;
       }
       const own = readRecord(child);
-      if (!own || own.error || !own.parent || at(child, own.parent) !== folder) continue;
+      if (!own || "error" in own || !own.parent || at(child, own.parent) !== folder) continue;
       members.push(child);
       walk(child, ignores);
     }
@@ -1413,7 +1410,7 @@ function readCursor(file) {
   } catch (caught) {
     return { state: "bad", doc: null, lineEnd: "\n", error: errorCode(caught) };
   }
-  const lineEnd = text.includes("\r\n") ? "\r\n" : "\n";
+  const lineEnd = eolOf(text);
   let doc;
   try {
     doc = parseJson(text);
@@ -1468,13 +1465,13 @@ function approvalContext(projectDir, env, accountRead, platform) {
   const entry = projectEntry(accountRead.projects || {}, root2, platform) || {};
   return { user: readState2(settingsOf("user", projectDir, env), isSettingsDoc).doc, folder: hereSettings(projectDir).map((file) => readState2(file, isSettingsDoc).doc), entry, trusted: entry.hasTrustDialogAccepted === true };
 }
-function names(doc, key, name) {
+function listsName(doc, key, name) {
   const listed = doc ? doc[key] : void 0;
   return Array.isArray(listed) && listed.includes(name);
 }
-var approves = (doc, name) => doc !== null && (doc.enableAllProjectMcpServers === true || names(doc, "enabledMcpjsonServers", name));
+var approves = (doc, name) => doc !== null && (doc.enableAllProjectMcpServers === true || listsName(doc, "enabledMcpjsonServers", name));
 function approvalOf(name, context) {
-  if ([context.user, ...context.folder, context.entry].some((doc) => names(doc, "disabledMcpjsonServers", name))) return "rejected";
+  if ([context.user, ...context.folder, context.entry].some((doc) => listsName(doc, "disabledMcpjsonServers", name))) return "rejected";
   if (approves(context.user, name) || context.trusted && [...context.folder, context.entry].some((doc) => approves(doc, name))) return "approved";
   return "pending";
 }
@@ -1657,6 +1654,9 @@ function keptOf(inventory, catalog = load()) {
   return { ...inventory, registrations: inventory.registrations.map(keep), ...inventory.pluginServers ? { pluginServers: inventory.pluginServers.map(keep) } : {} };
 }
 
+// scripts/inventory/table.ts
+var unreadableNote = (unreadable, separator, inherited, scopeWords) => `${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ""}${separator}${unreadable.scope === "inherited" ? inherited : LIST_UNREAD_NOTES.get(unreadable.scope) ?? scopeWords(unreadable.scope)}`;
+
 // scripts/inventory/command.ts
 function runInventoryCommand(argv) {
   const flagValue2 = (flag) => {
@@ -1678,7 +1678,7 @@ function runInventoryCommand(argv) {
   if (outFile) writeJsonNoFollow(outFile, keptOf(inventory));
   else console.log(JSON.stringify(keptOf(inventory), null, 2));
   for (const unreadable of inventory.unreadable)
-    console.error(`alfred-tools: ${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ""} - ${unreadable.scope === "inherited" ? "Claude Code skips that parent folder's servers too; nothing here writes to it." : LIST_UNREAD_NOTES.get(unreadable.scope) ?? `the ${unreadable.scope} scope is treated as unreadable and nothing will be written there.`}`);
+    console.error(`alfred-tools: ${unreadableNote(unreadable, " - ", "Claude Code skips that parent folder's servers too; nothing here writes to it.", (scope) => `the ${scope} scope is treated as unreadable and nothing will be written there.`)}`);
   const own = inventory.registrations.filter((registration) => registration.own).length;
   console.log(`inventory: ${inventory.registrations.length} registrations (${inventory.registrations.length - own} match a catalog row, ${own} are your own), ${inventory.plugins.length} plugins${outFile ? ` -> ${outFile}` : ""}`);
   return 0;

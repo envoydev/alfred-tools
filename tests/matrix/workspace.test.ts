@@ -40,7 +40,7 @@ import { buildAlfred } from '../probes/alfred-workspace.ts';
 import type { AlfredWorld } from '../probes/alfred-workspace.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import { readJson } from '../helpers.ts';
-import { approveProjectServers, skipAll } from './matrix-helpers.ts';
+import { approveProjectServers, skipAll, trust, fill } from './matrix-helpers.ts';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-ws-')));
 test.after(() => { keepWritten(root, 'workspace'); fs.rmSync(root, { recursive: true, force: true }); });
@@ -166,7 +166,7 @@ test('W2 - alfred-code solo, root and child: the W1 steps, a pasted key moved by
         noErrors(moved);
         ok(moved);
         // the plan was made from the inventory as inventory.ts writes it, so the apply restored the value it reads back
-        assert.ok(![pasted, own].some((v) => JSON.stringify(moved.plan).includes(v) || moved.rendered.includes(v) || moved.text.includes(v)), 'no live value in the plan, as plan.js writes and prints it, or in the report');
+        assert.ok(![pasted, own].some((v) => JSON.stringify(moved.plan).includes(v) || moved.rendered.includes(v) || moved.text.includes(v)), 'no live value in the plan, as plan.ts writes and prints it, or in the report');
         assert.strictEqual(localOf(h, d)['sentry-moved']!.env![S], pasted, 'the pasted value reads back at the target');
         assert.ok(!localOf(h, d).sentry);
         assert.ok(h.inventory(d).registrations.some((r) => r.name === 'my-own' && r.own), 'listed as your own');
@@ -218,7 +218,7 @@ test('W4 - keys without alfred-code: the root and its ignores, a stdio key behin
     approveProjectServers(h.account);
     const ws = gitDir(path.join(h.projects, 'ws'));
     const api = gitDir(path.join(ws, 'api'));
-    fake.trust(h, api);
+    trust(h, api);
     const [s1, s2, g] = [keyValue('s1'), keyValue('s2'), keyValue('g')];
     const s = await fake.stub({ expected: `Bearer ${g}` });
     const catalog = fake.stubCatalog(s.port);
@@ -236,8 +236,8 @@ test('W4 - keys without alfred-code: the root and its ignores, a stdio key behin
         assert.strictEqual(ignored(roots.FILES.secrets), true, 'git ignores the key file');
         assert.strictEqual(ignored(roots.FILES.helper), false, 'and not the helper');
         helperOnly(localOf(h, api).github, g);
-        fake.fill(secrets, S, s1);
-        fake.fill(secrets, G, g);
+        fill(secrets, S, s1);
+        fill(secrets, G, g);
         assert.strictEqual((await fake.authOnGet(s, api, 'github', h.env)).auth, 'expected', 'local scope: the helper sends the key');
 
         // a stdio key at local scope starts through the launcher: the registration holds no value, the bridge reads
@@ -259,7 +259,7 @@ test('W4 - keys without alfred-code: the root and its ignores, a stdio key behin
         const seeded = { ...sentryLauncher!.inner, env: { ...(sentryLauncher!.inner.env || {}), SENTRY_AUTH_TOKEN: s1 } };
         assert.strictEqual(h.claude(api, ['mcp', 'remove', 'sentry', '-s', 'local']).status, 0);
         assert.strictEqual(h.claude(api, ['mcp', 'add-json', 'sentry', JSON.stringify(seeded), '-s', 'local']).status, 0);
-        fake.fill(secrets, S, s2);
+        fill(secrets, S, s2);
         const ctx = () => makeCtx({ inventory: h.inventory(api, { catalog }), catalog, env: h.env, data: h.data });
         assert.ok(detectAll(ctx()).found.some((f) => f.id === 'token-sync' && f.name === 'sentry' && !f.blocked), 'token-sync names it');
         const lines: string[] = [];
@@ -302,7 +302,7 @@ test('W4 - keys with alfred-code: the root is .alfred, a key left in a 0.1.x sto
     const [sv, tg, near] = [keyValue('ws'), keyValue('tg'), keyValue('near')];
 
     // the child's root is its .alfred: a launcher reads the stdio key from .alfred/.mcps-secrets at each start
-    fake.fill(path.join(b.child!, '.alfred', roots.FILES.secrets), S, sv);
+    fill(path.join(b.child!, '.alfred', roots.FILES.secrets), S, sv);
     const r = h.run(b.child!, { picks: { sentry: { route: 'local', scope: 'local', name: 'sentry-keys' } } });
     noErrors(r);
     ok(r);
@@ -332,7 +332,7 @@ test('W4 - keys with alfred-code: the root is .alfred, a key left in a 0.1.x sto
         const secrets = path.join(b.root!, '.alfred', roots.FILES.secrets);
         assert.ok(gh.rendered.includes(`${G} is in ${store}, which alfred-tools no longer reads: move it to ${secrets}`), gh.rendered);
         helperOnly(localOf(h, b.root!).github, tg);
-        fake.trust(h, b.root!);
+        trust(h, b.root!);
         assert.strictEqual((await fake.authOnGet(s, b.root!, 'github', h.env)).auth, 'none', 'the 0.1.x store is never read for a value');
         assert.ok(![gh.rendered, gh.text, JSON.stringify(gh.plan), JSON.stringify(q)].join('\n').includes(tg.split('-').pop()!), 'no value printed');
         assert.ok(![gh.rendered, gh.text, JSON.stringify(q)].join('\n').includes(near.split('-').pop()!), 'no value printed');

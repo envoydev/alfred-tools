@@ -221,6 +221,10 @@ function signInParts(entry) {
 
 // scripts/sign-in/constants.ts
 var CLIENT_BIN = "mcp-remote-client";
+var NPX = "npx";
+var NPX_FLAGS = ["-y", "-p"];
+var CMD_RUN = ["cmd", "/c"];
+var TASKKILL_TREE = ["/T", "/F"];
 var AUTH_TIMEOUT_FLAG = "--auth-timeout";
 var AUTH_TIMEOUT_SECONDS = 300;
 var RUN_TIMEOUT_MS = 32e4;
@@ -281,8 +285,9 @@ import path3 from "node:path";
 function signInCommand(entry, platform) {
   const parts = signInParts(entry);
   if (!parts) return null;
-  const args = ["-y", "-p", parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS)];
-  const launch = platform === "win32" ? { command: "cmd", args: ["/c", "npx", ...args] } : { command: "npx", args };
+  const args = [...NPX_FLAGS, parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS)];
+  const [shell, runFlag] = CMD_RUN;
+  const launch = platform === "win32" ? { command: shell, args: [runFlag, NPX, ...args] } : { command: NPX, args };
   const env = {};
   for (const [variableName, value] of Object.entries(entry.env || {})) if (typeof value === "string") env[variableName] = value;
   return { ...launch, env };
@@ -302,7 +307,7 @@ var signInSpawnArgs = spawnArgs;
 var running = /* @__PURE__ */ new Set();
 function stopTree(child) {
   if (process.platform === "win32") {
-    if (child.exitCode === null && child.signalCode === null) spawnSync2("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+    if (child.exitCode === null && child.signalCode === null) spawnSync2("taskkill", ["/pid", String(child.pid), ...TASKKILL_TREE], { windowsHide: true });
     return;
   }
   const pid = child.pid;

@@ -6,10 +6,11 @@ import * as roots from '../../roots/roots.ts';
 import { keyOf, fromHere, otherWindowsMcp } from '../../inventory/inventory.ts';
 import { nameFor } from '../asks-tool.ts';
 import { required } from '../required.ts';
+import { leaveUnchanged, refuse } from './stop.ts';
 import type { Catalog, CatalogRow } from '../../catalog/types.ts';
 import type { Inventory, InvRegistration } from '../../inventory/types.ts';
 import type { ListServer } from '../../mcps-list/types.ts';
-import type { PickAnswer, PickBase, Plan, PlanCtx } from '../types.ts';
+import type { PickAnswer, PickBase, Plan, PlanCtx, Stop } from '../types.ts';
 
 // The list entry of a registration, or null.
 export function listedOf(inventory: Inventory, registration: { name: string; scope: string }): ListServer | null
@@ -21,11 +22,10 @@ export function listedOf(inventory: Inventory, registration: { name: string; sco
 // An inherited registration's folder, relative to this project.
 const inheritedFrom = (inventory: Inventory, registration: InvRegistration): string => fromHere(inventory, required(registration.from, `'${registration.name}': an inherited server is read with its folder`));
 
-// -> the pick settled, or - for a pick refused or already installed - the length of the list its line went to, which
-// planMcp returns
-export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): PickBase | number
+// The pick settled, or - for a pick refused or already installed - the stop, which planMcp returns.
+export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): PickBase | Stop
 {
-    if (!row.os.includes(context.platform)) return out.errors.push(`${row.id}: not offered on ${context.platform}`);
+    if (!row.os.includes(context.platform)) return refuse(out, `${row.id}: not offered on ${context.platform}`);
     // configure names its target; an install pick only adds, whatever else of this row is installed
     const here = inventory.registrations.filter((registration) => registration.rowId === row.id && !registration.alfredRetired);
     const wanted = pick.target;
@@ -39,17 +39,17 @@ export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Invento
 
     const routeId = pick.route || (current ? current.route : row.recommendedRoute);
     const route = routeId ? row.routes[routeId] : undefined;
-    if (!routeId || !route) return out.errors.push(`${row.id}: no ${routeId} route (routes: ${Object.keys(row.routes).join(', ')})`);
+    if (!routeId || !route) return refuse(out, `${row.id}: no ${routeId} route (routes: ${Object.keys(row.routes).join(', ')})`);
     // a fresh pick's scope: the recommended one (spec D5, F2)
     const scope = pick.scope || (current ? current.scope : recommendedScope(row, routeId));
-    if (!ALL_SCOPES.includes(scope)) return out.errors.push(`${row.id}: unknown scope '${scope}'`);
+    if (!ALL_SCOPES.includes(scope)) return refuse(out, `${row.id}: unknown scope '${scope}'`);
     // a stdio route that needs a key holds it written in, which the committed .mcp.json never carries (spec D5); a
     // registration already there is configure's to keep
     // a bridge holds names only (0.4.0, Ruling 6)
     if (scope === 'project' && routeId !== 'remote' && route.runtime !== 'bridge' && route.authMode === 'token' && !(current && current.scope === 'project'))
-        return out.errors.push(`${row.id}: its local route needs a key written into the registration, so it is not offered at project scope - the committed .mcp.json carries no key; pick local or global scope, or the hosted route`);
+        return refuse(out, `${row.id}: its local route needs a key written into the registration, so it is not offered at project scope - the committed .mcp.json carries no key; pick local or global scope, or the hosted route`);
     const bad = inventory.unreadable.find((unreadable) => (unreadable.scope === scope) || (scope !== 'project' && ['local', 'user'].includes(unreadable.scope) && ['local', 'user'].includes(scope)));
-    if (bad) return out.errors.push(`${row.id}: the ${scope} scope is unreadable (${bad.file} is ${bad.state}); nothing is written there`);
+    if (bad) return refuse(out, `${row.id}: the ${scope} scope is unreadable (${bad.file} is ${bad.state}); nothing is written there`);
 
     const name = nameFor(row, pick.name, current, context);
     // an install pick already there under this name and scope - a re-run, or a tool installed since: never changed here
@@ -63,11 +63,11 @@ export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Invento
     if (same)
     {
         out.expect.push({ kind: 'mcp', row: row.id, name, scope, route: same.route });
-        return out.unchanged.push(`${row.id}: '${name}' is already installed at ${scope} scope - a change to it is /alfred-tools:configure`);
+        return leaveUnchanged(out, `${row.id}: '${name}' is already installed at ${scope} scope - a change to it is /alfred-tools:configure`);
     }
     const taken = inventory.registrations.filter((registration) => registration.scope === scope);
     const problem = nameProblem(name, { catalog, taken, self: current ? { name: current.name, scope: current.scope } : null });
-    if (problem) return out.errors.push(`${row.id}: ${problem}`);
+    if (problem) return refuse(out, `${row.id}: ${problem}`);
     // two windows-mcp on one desktop race for its input hooks and overlay (docs/sources.md 'windows-mcp 0.9.0 - the
     // overlay recovers'); another session cannot be seen, so it is named
     if (row.id === 'windows-control' && !target)

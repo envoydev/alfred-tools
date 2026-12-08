@@ -1,7 +1,7 @@
-// The walk (spec F1, F2): `asks.next` hands the command one step of one tool at a time - settings first, then each
-// tool's route, scope and name, its root when this run has not answered it, its location and extras, its key name and
-// settings - and `done` once nothing is left. Each step is answered with its recommended option here, and recorded into
-// picks.json as the commands do.
+// The walk (spec F1, F2): `nextQuestion` hands the command one step of one tool at a time - the apps and settings first,
+// then each tool's route, scope and name, its root when this run has not answered it, its location and extras, its key
+// name and settings - and `done` once nothing is left. Each step is answered with its first option by the recorder
+// below, a stand-in for scripts/plan/record.ts that writes only what the walk reads.
 import test from 'node:test';
 import assert from 'node:assert';
 import { scopeOfLabel, recommendedScope, settingsQuestion } from '../scripts/plan/asks-keys.ts';
@@ -16,26 +16,27 @@ import os from 'node:os';
 import path from 'node:path';
 import * as cursorMcp from '../scripts/cursor/cursor-mcp.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
-import { MAC, LINUX, WIN, PFILE } from './plan-helpers.ts';
+import { MAC, LINUX, WIN, PROJECT_LIST_FILE, planOptions } from './plan-helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { CursorWritePlanStep, ListWriteStep, Picks, WalkStep } from '../scripts/plan/types.ts';
 import type { Family } from '../scripts/roots/types.ts';
 import { inv } from './record-helpers.ts';
+import { isRecord } from '../scripts/core/shapes.ts';
 const catalog = load();
 const HOME = { darwin: '/Users/me', linux: '/home/me', win32: 'C:\\Users\\me' };
 const OPTS = (base: { os: string }) => ({ env: {}, home: HOME[base.os as keyof typeof HOME] });
 
-// one answer: the first option of each question, recorded as install.md and configure.md record it
+// one answer: the first option of each question, as the walk reads it back (a 'Bridge' route is put back by bridgeWalk)
 type WalkPicks = Picks & { clients?: string[] };
-type WalkAnswers = Record<string, unknown> & { settings: unknown; clients: unknown };
 function record(picks: WalkPicks, step: WalkStep)
 {
     const t = step.tool;
     for (const q of step.call!)
     {
         const label = q.options[0]!.label;
-        const map = (step.answers && step.answers[q.id]) as Record<string, unknown>;
+        const answer = step.answers?.[q.id];
+        const map = isRecord(answer) ? answer : {};
         const id = q.id;
         if (id === 'settings') picks.walk = map[label] as string;
         else if (id === 'clients') picks.clients = map[label] as string[];
@@ -92,7 +93,7 @@ test('one pick asks the one-tool settings question and nothing about any other t
         ['Use the recommended settings for gitlab (Recommended)', 'route, scope, name and location as recommended'],
         ['Set gitlab up', 'ask its route, scope, name and location'],
     ]);
-    assert.deepStrictEqual((s.answers as WalkAnswers).settings, { 'Use the recommended settings for gitlab (Recommended)': 'recommended', 'Set gitlab up': 'each' });
+    assert.deepStrictEqual(s.answers?.['settings'], { 'Use the recommended settings for gitlab (Recommended)': 'recommended', 'Set gitlab up': 'each' });
     const many = nextQuestion(inv(MAC), { rows: ['gitlab', 'serena'], done: ['clients'] }, catalog, OPTS(MAC));
     assert.deepStrictEqual(many.call, [STATIC.settings]);
     for (const step of walk(inv(MAC), { rows: ['gitlab'], walk: 'each', done: ['clients', 'settings'] })) assert.strictEqual(step.tool, 'gitlab', step.id);
@@ -168,6 +169,12 @@ test('the walk offers no plugin', () => {
 test('a tool with nothing to ask is passed over, and no id comes twice', () => {
     const steps = walk(inv(MAC), { rows: ['serena', 'gitlab'], walk: 'each', done: ['clients', 'settings'] });
     for (const s of steps) assert.ok(s.call!.length || s.set, s.id);
+    // serena's location has nothing to ask here: its step stays, with the answer set and no question
+    const kept = steps.find((s) => s.id === 'serena:questions');
+    assert.ok(kept, 'serena:questions is kept');
+    assert.deepStrictEqual([kept.call ?? [], kept.set], [[], { location: { side: 'project' } }]);
+    // serena has one route, so no step asks it
+    assert.ok(!steps.some((s) => (s.call ?? []).some((q) => q.id === 'route-serena')));
     const ids = steps.map((s) => s.id);
     assert.strictEqual(new Set(ids).size, ids.length);
 });
@@ -190,13 +197,13 @@ test('every catalog row on every OS asks at most four questions per step', () =>
                 assert.ok(s.call!.length || s.set, `${base.os} ${s.id}: an empty step`);
             }
         // configure: each MCP row installed once, as its recommended install writes it
-        const regs = rows.filter((r) => r.kind === 'mcp').map((r) =>
+        const regs = rows.filter((r) => r.kind === 'mcp').flatMap((r) =>
         {
-            const add = plan(inv(base), { picks: { [r.id]: {} } }, { home: HOME[base.os as keyof typeof HOME], env: {}, exists: () => false, machine: { docker: true } }).steps.find((x) => x.op === 'mcp-add');
-            return add && { name: add.name, scope: add.scope, entry: add.entry, rowId: r.id, route: add.route, own: false, alfredRetired: false, choice: null };
-        }).filter(Boolean);
+            const add = plan(inv(base), { picks: { [r.id]: {} } }, planOptions(HOME[base.os as keyof typeof HOME])).steps.find((x) => x.op === 'mcp-add');
+            return add ? [{ name: add.name, scope: add.scope, entry: add.entry, rowId: r.id, route: add.route, own: false, alfredRetired: false, choice: null }] : [];
+        });
         const i = inv(base, { registrations: regs });
-        for (const s of walk(i, { targets: regs.map((x) => `mcp:${x!.name}~${x!.scope}`) }, { max: 200 }))
+        for (const s of walk(i, { targets: regs.map((x) => `mcp:${x.name}~${x.scope}`) }, { max: 200 }))
             assert.ok(s.call!.length <= 4 && (s.call!.length || s.set), `${base.os} configure ${s.id}: ${s.call!.length}`);
     }
 });
@@ -237,7 +244,7 @@ test('every route Project is offered for recommends Project', () => {
 
 test('a recommended walk lands in one scope', () => {
     const ids = ['serena', 'memory', 'github', 'atlassian', 'sonarqube', 'playwright-chrome'];
-    const p = plan(inv(MAC), { picks: Object.fromEntries(ids.map((id) => [id, {}])) }, { home: HOME.darwin, env: {}, exists: () => false, machine: { docker: true } });
+    const p = plan(inv(MAC), { picks: Object.fromEntries(ids.map((id) => [id, {}])) }, planOptions(HOME.darwin));
     assert.deepStrictEqual(p.errors, []);
     const adds = p.steps.filter((s) => s.op === 'mcp-add') as { row: string; scope: string }[];
     assert.deepStrictEqual(adds.map((a) => a.row).sort(), [...ids].sort());
@@ -296,10 +303,10 @@ test('the bridge keys step asks the key name and each URL name, the catalog name
     assert.ok(!org!.options.some((o) => /SENTRY_ACCESS_TOKEN/.test(o.label)), 'never the key');
     assert.strictEqual(org!.options[org!.options.length - 1]!.label, 'A name you choose');
     assert.strictEqual((keys!.answers![org!.id] as Record<string, string>)['SENTRY_ORG (Recommended)'], 'SENTRY_ORG');
-    assert.strictEqual((keys!.answers![org!.id] as Record<string, string> & { SENTRY_SLUG: string }).SENTRY_SLUG, 'SENTRY_SLUG');
+    assert.strictEqual((keys!.answers![org!.id] as Record<string, string>)['SENTRY_SLUG'], 'SENTRY_SLUG');
     assert.strictEqual((keys!.answers![org!.id] as Record<string, string>)['A name you choose'], 'named');
     assert.strictEqual(keys!.call![2]!.options[0]!.label, 'SENTRY_PROJECT (Recommended)');
-    // another SENTRY name filled - a URL, a DSN, an environment - is never recommended over the catalog's (review I2):
+    // another SENTRY name filled - a URL, a DSN, an environment - is never recommended over the catalog's:
     // SENTRY_ENVIRONMENT=production is a valid slug and would connect to the wrong URL with no warning
     const other = bridgeWalk(MAC, { secrets: 'SENTRY_URL=https://sentry.io/\nSENTRY_DSN=https://k@o1.ingest.sentry.io/1\nSENTRY_ENVIRONMENT=production\nSENTRY_ORG=acme\n' }).find((s) => s.id === 'sentry:keys');
     assert.deepStrictEqual(other!.call!.slice(1).map((q) => q.options[0]!.label), ['SENTRY_ORG (Recommended)', 'SENTRY_PROJECT (Recommended)']);
@@ -354,7 +361,7 @@ test('the clients ask: two options, one recommended and first, following detecti
         assert.deepStrictEqual(answers[q.options.find((o) => o.label.startsWith('Claude Code only'))!.label], ['claude']);
     }
     // a list that already has a Cursor entry counts as found
-    const listed = inv(MAC, { lists: { project: { file: PFILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
+    const listed = inv(MAC, { lists: { project: { file: PROJECT_LIST_FILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
     assert.strictEqual(cursorMcp.cursorFound(appsHome(), listed), true);
     assert.deepStrictEqual(STATIC.clients.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only']);
 });
@@ -363,11 +370,17 @@ test('bare agent on PATH does not count as Cursor', () => {
     assert.strictEqual(cursorMcp.cursorFound(appsHome({ onPath: ['agent'] }), inv(MAC)), false);
 });
 
+test('a folder named cursor on PATH does not count as Cursor', () => {
+    const place = appsHome();
+    fs.mkdirSync(path.join(place.env.PATH, 'cursor'));
+    assert.strictEqual(cursorMcp.cursorFound(place, inv(MAC)), false);
+});
+
 test('the install walk asks clients before settings', () => {
     const s = nextQuestion(inv(MAC), { rows: ['gitlab'] }, catalog, OPTS(MAC));
     assert.strictEqual(s.id, 'clients');
     assert.deepStrictEqual(s.call!.map((q) => q.id), ['clients']);
-    assert.ok((s.answers as WalkAnswers).clients, 'next.answers.clients maps each label to its clients');
+    assert.ok(s.answers?.['clients'], 'next.answers.clients maps each label to its clients');
     assert.strictEqual(nextQuestion(inv(MAC), { rows: ['gitlab'], done: ['clients'] }, catalog, OPTS(MAC)).id, 'settings');
     // nothing picked: no clients step
     assert.deepStrictEqual(nextQuestion(inv(MAC), { rows: [] }, catalog, OPTS(MAC)), { id: 'done' });
@@ -375,7 +388,7 @@ test('the install walk asks clients before settings', () => {
 
 test('install for both writes the list with both clients and one cursor-write per file', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () => {
     const answers = { clients: ['claude', 'cursor'], picks: { context7: { route: 'remote', scope: 'project', token: false }, memory: { scope: 'user' } } };
-    const p = plan(inv(MAC), answers, { env: {}, home: '/Users/me' });
+    const p = plan(inv(MAC), answers, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual(p.errors, []);
     const lw = (p.steps.filter((s) => s.op === 'list-write') as ListWriteStep[]);
     assert.deepStrictEqual(lw.flatMap((s) => s.upserts.map((u) => [u.server.name, u.server.clients])).sort(), [['context7', ['claude', 'cursor']], ['memory', ['claude', 'cursor']]]);
@@ -384,17 +397,17 @@ test('install for both writes the list with both clients and one cursor-write pe
     const text = renderPlan(p);
     assert.ok(text.includes('Apps: Claude Code and Cursor'), text);
     // Claude Code only: no cursor-write, and the plan says so
-    const only = plan(inv(MAC), { ...answers, clients: ['claude'] }, { env: {}, home: '/Users/me' });
+    const only = plan(inv(MAC), { ...answers, clients: ['claude'] }, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual((only.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]), []);
     assert.ok(renderPlan(only).includes('Apps: Claude Code\n'), renderPlan(only));
     // no answer (an older answers file): Claude Code only, no Apps line
-    const none = plan(inv(MAC), { picks: answers.picks }, { env: {}, home: '/Users/me' });
+    const none = plan(inv(MAC), { picks: answers.picks }, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual((none.steps.filter((s) => s.op === 'list-write') as ListWriteStep[]).flatMap((s) => s.upserts.map((u) => u.server.clients)), [['claude'], ['claude']]);
     assert.ok(!renderPlan(none).includes('Apps:'));
 });
 
 test('configure: a clients change alone plans no mcp step', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () => {
-    const i = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PFILE, servers: [c7listed('project', ['claude'])], own: [] }, global: null } });
+    const i = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PROJECT_LIST_FILE, servers: [c7listed('project', ['claude'])], own: [] }, global: null } });
     // the question: what the entry has now first and marked
     const b = allQuestions(i, { targets: ['mcp:c7~project'] }, catalog, OPTS(MAC));
     const q = b.targets['mcp:c7~project']!.clients!.question;
@@ -404,23 +417,23 @@ test('configure: a clients change alone plans no mcp step', { skip: process.plat
     const ids = walk(i, { targets: ['mcp:c7~project'] }).map((s) => s.id);
     assert.ok(ids.includes('mcp:c7~project:clients'), ids.join(', '));
     // the change: list-write and cursor-write only
-    const p = plan(i, { change: { 'mcp:c7~project': { row: 'context7', clients: ['claude', 'cursor'] } } }, { env: {}, home: '/Users/me' });
+    const p = plan(i, { change: { 'mcp:c7~project': { row: 'context7', clients: ['claude', 'cursor'] } } }, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual(p.steps.filter((s) => s.op.startsWith('mcp-')), []);
     const lw = (p.steps.find((s) => s.op === 'list-write') as ListWriteStep);
     assert.deepStrictEqual(lw.upserts.map((u) => [u.server.name, u.server.clients, u.after, u.server.entry]), [['c7', ['claude', 'cursor'], null, C7_HTTP]]);
     assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => [s.file, s.before]), [['/work/shop/.cursor/mcp.json', []]]);
     // and back to Claude Code only: the Cursor entry goes
-    const both = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PFILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
+    const both = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PROJECT_LIST_FILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
     assert.deepStrictEqual(allQuestions(both, { targets: ['mcp:c7~project'] }, catalog, OPTS(MAC)).targets['mcp:c7~project']!.clients!.question.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only']);
-    const back = plan(both, { change: { 'mcp:c7~project': { row: 'context7', clients: ['claude'] } } }, { env: {}, home: '/Users/me' });
+    const back = plan(both, { change: { 'mcp:c7~project': { row: 'context7', clients: ['claude'] } } }, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual(back.steps.filter((s) => s.op.startsWith('mcp-')), []);
     assert.deepStrictEqual((back.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.before), [['c7']]);
 });
 
 test('configure remove takes the entry out of both apps and the list', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () => {
-    const i = inv(MAC, { registrations: [c7reg('local')], lists: { project: { file: PFILE, servers: [c7listed('local', ['claude', 'cursor'])], own: [] }, global: null } });
-    const p = plan(i, { remove: [{ kind: 'mcp', name: 'c7', scope: 'local' }] }, { env: {}, home: '/Users/me' });
+    const i = inv(MAC, { registrations: [c7reg('local')], lists: { project: { file: PROJECT_LIST_FILE, servers: [c7listed('local', ['claude', 'cursor'])], own: [] }, global: null } });
+    const p = plan(i, { remove: [{ kind: 'mcp', name: 'c7', scope: 'local' }] }, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual(p.steps.map((s) => s.op), ['mcp-remove', 'list-write', 'cursor-write']);
     assert.deepStrictEqual((p.steps[1] as ListWriteStep).drops.map((d) => d.key), ['mcp:c7~local']);

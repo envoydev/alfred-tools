@@ -1,4 +1,4 @@
-// Step 12: the temp-project matrix beyond a fresh install. Every case runs the REAL claude CLI in a throwaway home and
+// The temp-project matrix beyond a fresh install. Every case runs the REAL claude CLI in a throwaway home and
 // account (tests/harness.ts) and reads the result back from the files the CLI wrote - never from an exit code alone.
 //
 //   npm run matrix
@@ -193,7 +193,8 @@ test('.mcp.json missing, empty, {} and malformed: the first three install at pro
         if (content !== null) fs.writeFileSync(mcpJsonPath(p), content);
         const r = h.run(p, answers);
         assert.strictEqual(r.report.failed, null, `${label}: ${r.text}`);
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(mcpJsonPath(p), 'utf8')).mcpServers.context7, { type: 'http', url: 'https://mcp.context7.com/mcp' }, label);
+        // hosted context7 keeps its two tools behind tool search (catalog/tools.json, alwaysLoad)
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(mcpJsonPath(p), 'utf8')).mcpServers.context7, { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false }, label);
     }
     const p = h.project('mcpjson-malformed');
     fs.writeFileSync(mcpJsonPath(p), '{ "mcpServers": ');
@@ -337,7 +338,7 @@ test('fix windows-mcp-one-per-desktop: two real registrations on a simulated win
 
 // ---- the real account ----------------------------------------------------------------------------------------------
 
-test('the real account is untouched by the whole matrix', { skip: skipAll }, () =>
+test('the real account is untouched by this file\'s cases', { skip: skipAll }, () =>
 {
     const real = h.realUntouched();
     assert.ok(real.ok, `the real account changed: ${real.changed.join(', ')}`);

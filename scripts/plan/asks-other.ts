@@ -19,10 +19,10 @@ import type { Asked, DriftAsk, LocationAnswer, Picks, Question, QuestionOption, 
 // `scope` and `name`, else the recommended scope and the name it has now or the original) and one tool-specific extra,
 // and `answers` maps each location label to its entry; `only` is the location when one place is left and none is
 // asked. Any other row has `first` null and asks scope, name and its extra in one call, as before.
-export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = null, name = null, current = null, context: context = null, catalog: _catalog, copyOf = [] }: ToolOpts = {}): ToolAsk
+export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = null, name = null, current = null, context: context = null, copyOf = [] }: ToolOpts = {}): ToolAsk
 {
     const routeId = route || (current && current.route) || row.recommendedRoute;
-    const scopeAsk = scopeQuestion(row, inventory, { route: routeId, current, copyOf, context: context });
+    const scopeAsk = scopeQuestion(row, { route: routeId, current, copyOf, context: context });
     const nameAsk = nameQuestion(row, inventory, { current, copyOf, context: context });
     const located = Boolean(row.locations && context);
     const asked = [scopeAsk, nameAsk].filter((ask): ask is Question => ask !== null);
@@ -32,7 +32,7 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
     // 'keep' where the folder it uses now cannot stay)
     let only: LocationAnswer | null = null;
     // the scope the questions are built for: the one asked first, else the recommended one
-    const at = context ? scope || scopeOrder(row, inventory, { route: routeId, current, copyOf, context: context })[0] || (current && current.scope) : scope;
+    const at = context ? scope || scopeOrder(row, { route: routeId, current, copyOf, context: context })[0] || (current && current.scope) : scope;
     if (located && context)
     {
         const locationAsk = locationQuestion(row, inventory, { scope: required(at, `${row.id}: no scope to build its location question for`), name: nameFor(row, name, current, context), current, copyOf, context: context });
@@ -85,7 +85,7 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
     // key first at install, what the registration has now first at configure
     if (catalogRoute.authMode === 'optional-token' && !(routeId !== 'remote' && at === 'project'))
     {
-        const keyState = keyStateOf(row, routeId, context, inventory.alfredCodeEnabled, at || 'user');
+        const keyState = keyStateOf(row, routeId, context, at || 'user');
         const file = keyState && keyState.files[0];
         const hint = catalogRoute.helper && catalogRoute.helper.hint ? `; ${catalogRoute.helper.hint}` : '';
         // a stdio key at local or global scope starts through the launcher (pick/entry.ts); a plain entry that holds its key

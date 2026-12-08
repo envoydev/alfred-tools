@@ -18,6 +18,12 @@ export const CMD_RUN_FLAG_PATTERN = /^\/c$/i;
 // the characters cmd.exe reads as its own, each escaped with a caret (cross-spawn 7.0.6's metaCharsRegExp)
 export const CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
 
+// ---- the machine (machine.ts) ---------------------------------------------------------------------------------------
+// the endings `which` tries on Windows, the bare name first
+export const WHICH_EXTENSIONS = ['', '.exe', '.cmd', '.bat'] as const;
+// npm and npx are .cmd shims on Windows: a shell is what runs them
+export const SHELL_RUN_PATTERN = /^(npm|npx)$/;
+
 // ---- the claude CLI (claude-cli.ts) ---------------------------------------------------------------------------------
 export const CLI_TIMEOUT_MS = 120000;
 export const CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
@@ -27,10 +33,10 @@ export const CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 export const NO_FILE_NAMES = new Set(['', '.', '..']);
 
 // ---- a root folder's names (roots/roots.ts re-exports FILES, ROOT_NAME, FORMER_ROOT_NAME) ---------------------------
-// the files a root folder holds, and the roots map's name in the plugin's data folder
 // what mcp-bridge.js does, for the plan's write-bridge step: one file serves a URL bridge and a stdio key launcher
 export const BRIDGE_WHY = 'fills a hosted URL or starts a stdio server with its key from .mcps-secrets each time the server starts';
 export const BRIDGE_RENDER = "this plugin's bridge: it fills a hosted URL or starts a stdio server with its key";
+// the files a root folder holds, and the roots map's name in the plugin's data folder
 export const FILES = { secrets: '.mcps-secrets', helper: 'mcp-headers.js', record: 'preferred-tools.json', map: 'roots.json', bridge: 'mcp-bridge.js', list: 'mcps.json', signIns: 'mcp-remote-v1', serenaContext: 'serena-context.yml', macosExclude: 'macos-mcp.toml' };
 // the root folder's name, and the one this plugin gave it under its former name (preferred-tools until 0.4.0, spec D3)
 export const ROOT_NAME = '.alfred-tools';
@@ -41,6 +47,8 @@ export const ALFRED_DATA = '.alfred';
 // ---- a question's options (plan/, inventory/ and update/ mark the recommended one) ----------------------------------
 // the mark on a recommended option's label: every question builder adds it, and plan/record-resolve.ts takes it off
 export const RECOMMENDED_SUFFIX = ' (Recommended)';
+// the answers to 'who looks after this server' (spec D6), stored in a registration's record and a list's `own`
+export const CHOICE = { own: 'own', manage: 'manage', add: 'add' } as const;
 
 // ---- Claude Code's files (core/, fix/, inventory/ and mcps-list/ read or name them) ---------------------------------
 // the project's shared file of MCP servers, at a project's root and at a plugin's

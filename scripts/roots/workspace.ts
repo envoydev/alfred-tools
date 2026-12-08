@@ -10,7 +10,7 @@ import { ALFRED_DATA } from '../core/constants.ts';
 import { errorCode, errorMessage, isRecord } from '../core/guards.ts';
 import { isInside } from '../entries/platform.ts';
 import type { Env } from '../core/types.ts';
-import type { LineEntry, RawRecord, RecordRead, Role, Workspace, WorkspaceJson, WorkspaceRecord } from './types.ts';
+import type { LineEntry, RawRecord, RecordRead, Role, TextRead, Workspace, WorkspaceJson, WorkspaceRecord } from './types.ts';
 
 const JSON_NAME = 'workspace.json';
 const LEGACY_NAME = 'workspace';
@@ -25,7 +25,7 @@ const isRole = (value: unknown): value is Role => value === 'root' || value === 
 const isPath = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
 // One line of the old file: the keyword, whitespace, then the value with its inner whitespace kept (alfred-code's
-// parseLine). -> { kind, value? }
+// parseLine).
 function parseLine(raw: string): LineEntry
 {
     const line = raw.trim();
@@ -72,25 +72,25 @@ function fromObject(workspaceJson: WorkspaceJson): RawRecord
     };
 }
 
-const readText = (file: string): { text?: string; missing?: boolean; error?: string | undefined } =>
+const readText = (file: string): TextRead =>
 {
-    try { return { text: fs.readFileSync(file, 'utf8') }; }
-    catch (caught) { const code = errorCode(caught); return isAbsent(code) ? { missing: true } : { error: code }; }
+    try { return { kind: 'text', text: fs.readFileSync(file, 'utf8') }; }
+    catch (caught) { const code = errorCode(caught); return isAbsent(code) ? { kind: 'missing' } : { kind: 'error', code }; }
 };
 
 // A record holding both reads parent, as alfred-code's reader does.
 const finish = (record: RawRecord): RawRecord => (record.parent ? { ...record, role: null } : record);
 const shape = (record: RawRecord): WorkspaceRecord => { const out: WorkspaceRecord = { children: record.children, ignoredChildren: record.ignoredChildren }; if (record.parent) out.parent = record.parent; if (record.role) out.role = record.role; return out; };
 
-// -> { parent?, role?, children, ignoredChildren } | { error, file } | null (no record)
+// The record in `folder`'s .alfred, or why it cannot be read; null when there is none.
 export function readRecord(folder: string): RecordRead | null
 {
     const jsonFile = path.join(folder, ALFRED_DATA, JSON_NAME);
     const legacyFile = path.join(folder, ALFRED_DATA, LEGACY_NAME);
     const json = readText(jsonFile);
     const legacy = readText(legacyFile);
-    if (json.error) return { error: `cannot be read (${json.error})`, file: jsonFile };
-    if (json.text !== undefined)
+    if (json.kind === 'error') return { error: `cannot be read (${json.code})`, file: jsonFile };
+    if (json.kind === 'text')
     {
         const body = json.text.replace(/^﻿/, '');
         let parsed: WorkspaceJson = {};
@@ -102,7 +102,7 @@ export function readRecord(folder: string): RecordRead | null
             parsed = doc;
         }
         const record = fromObject(parsed);
-        if (legacy.text !== undefined)
+        if (legacy.kind === 'text')
         {
             const old = parseLegacy(legacy.text);
             record.parent = record.parent || old.parent;
@@ -111,8 +111,8 @@ export function readRecord(folder: string): RecordRead | null
         }
         return shape(finish(record));
     }
-    if (legacy.missing) return null;
-    if (legacy.error || legacy.text === undefined) return { error: `cannot be read (${legacy.error})`, file: legacyFile };
+    if (legacy.kind === 'missing') return null;
+    if (legacy.kind === 'error') return { error: `cannot be read (${legacy.code})`, file: legacyFile };
     return shape(finish(parseLegacy(legacy.text)));
 }
 
@@ -132,7 +132,7 @@ function anyRecordAbove(folder: string): boolean
     }
 }
 
-// The workspace a project is in. -> { root, members, ancestors (nearest first, root last), notes }
+// The workspace a project is in. Its ancestors run nearest first, root last.
 export function workspaceOf(project: string, env: Env = process.env): Workspace
 {
     const start = path.resolve(project);
@@ -148,7 +148,7 @@ export function workspaceOf(project: string, env: Env = process.env): Workspace
         seen.add(folder);
         const record = readRecord(folder);
         if (!record) return NONE();
-        if (record.error) return NONE([`${record.file} ${record.error === NOT_JSON ? `is ${NOT_JSON}` : record.error} - read as no workspace`]);
+        if ('error' in record) return NONE([`${record.file} ${record.error === NOT_JSON ? `is ${NOT_JSON}` : record.error} - read as no workspace`]);
         if (record.parent) { chain.push(folder); folder = at(folder, record.parent); continue; }
         if (record.role === 'root') { found = folder; break; }
         if (record.role === 'standalone') return NONE([`${folder} is standalone`]);
@@ -165,7 +165,7 @@ export function workspaceOf(project: string, env: Env = process.env): Workspace
     const walk = (folder: string, ignored: string[]): void =>
     {
         const record = readRecord(folder);
-        if (!record || record.error) return;
+        if (!record || 'error' in record) return;
         const ignores = [...ignored, ...(record.ignoredChildren || []).map((childPath) => at(folder, childPath))];
         for (const childPath of record.children || [])
         {
@@ -176,7 +176,7 @@ export function workspaceOf(project: string, env: Env = process.env): Workspace
             if (ignores.some((ignoredFolder) => child === ignoredFolder || inside(child, ignoredFolder))) continue;
             if (!fs.existsSync(child)) { notes.push(`${child} is listed as a child of ${folder} but is missing - skipped`); continue; }
             const own = readRecord(child);
-            if (!own || own.error || !own.parent || at(child, own.parent) !== folder) continue;
+            if (!own || 'error' in own || !own.parent || at(child, own.parent) !== folder) continue;
             members.push(child);
             walk(child, ignores);
         }

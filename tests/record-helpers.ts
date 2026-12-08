@@ -6,9 +6,9 @@ import { allQuestions } from '../scripts/plan/asks-all.ts';
 import { nextQuestion } from '../scripts/plan/walk.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { recordStep } from '../scripts/plan/record.ts';
-import { MAC, inv as planInventory } from './plan-helpers.ts';
+import { MAC, inventoryFor as planInventory } from './plan-helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
-import type { Answers, McpAddStep, PickAnswer, Picks, Questions, StepAnswer, WalkStep } from '../scripts/plan/types.ts';
+import type { Answers, McpAddStep, PickAnswer, Picks, Questions, RecordResult, StepAnswer, WalkStep } from '../scripts/plan/types.ts';
 
 const catalog = load();
 export { MAC };
@@ -16,7 +16,7 @@ export const WIN = { os: 'win32', arch: 'x64', project: 'C:\\work\\my shop' };
 // tests/plan-helpers.ts's inventory with no plugin servers and no list in either family
 export const inv = (base: { os: string; arch: string; project: string }, extra: Record<string, unknown> = {}) => planInventory(base, { pluginServers: [], lists: { project: null, global: null }, ...extra });
 const homeOf = (base: { os: string }) => (base.os === 'win32' ? 'C:\\Users\\me' : '/Users/me');
-const OPTS = (base: { os: string }) => ({ env: {}, home: homeOf(base) });
+const optionsFor = (base: { os: string }) => ({ env: {}, home: homeOf(base) });
 
 // a registration as the plan writes a fresh install of `row`, read back as the inventory lists it
 export function installed(row: string, answers: PickAnswer = {}): InvRegistration
@@ -38,8 +38,8 @@ export const start = (inventory: Inventory, picks: Picks, answers: Answers = {})
 export function stepOf(state: State): { step: WalkStep; built: Questions }
 {
     const base = state.inventory.os === 'win32' ? WIN : MAC;
-    const built = allQuestions(state.inventory, state.picks, catalog, OPTS(base));
-    return { step: nextQuestion(state.inventory, state.picks, catalog, OPTS(base), built), built };
+    const built = allQuestions(state.inventory, state.picks, catalog, optionsFor(base));
+    return { step: nextQuestion(state.inventory, state.picks, catalog, optionsFor(base), built), built };
 }
 
 // the first option of each question of the step, the typed or other answers of `overrides` in its place
@@ -57,10 +57,23 @@ export function attempt(state: State, overrides: Record<string, StepAnswer> = {}
     return recordStep({ step, built, picks: state.picks, answers: state.answers, chosen });
 }
 
+// a recordStep result that recorded its step; a refusal fails the test with its own line
+export function recorded(result: RecordResult): Exclude<RecordResult, { refused: string }>
+{
+    assert.ok(!('refused' in result), 'refused' in result ? result.refused : '');
+    return result;
+}
+
+// the line of a recordStep result that refused its step
+export function refusal(result: RecordResult): string
+{
+    assert.ok('refused' in result, 'the step was recorded');
+    return result.refused;
+}
+
 export function record(state: State, overrides: Record<string, StepAnswer> = {}): State
 {
-    const result = attempt(state, overrides);
-    assert.ok(!('refused' in result), 'refused' in result ? result.refused : '');
+    const result = recorded(attempt(state, overrides));
     return { inventory: state.inventory, picks: result.picks, answers: result.answers };
 }
 

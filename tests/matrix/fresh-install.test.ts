@@ -1,4 +1,4 @@
-// Step 10 check: a fresh install for every catalog row and route, from an answers file, through the REAL claude CLI in
+// A fresh install for every catalog row and route, from an answers file, through the REAL claude CLI in
 // the throwaway world (tests/harness.ts), then read back from the files the CLI wrote - never from an exit code.
 //
 //   npm run matrix        (about five minutes: each case is real CLI calls)
@@ -23,8 +23,35 @@ import { keepWritten } from '../proof/matrix-keep.ts';
 import { entryStrings, localPathsOutside } from './local-paths.ts';
 import type { StoredEntry } from './local-paths.ts';
 import { skipAll } from './matrix-helpers.ts';
+import { isRecord } from '../../scripts/core/shapes.ts';
+import type { Answers } from '../../scripts/plan/types.ts';
 const catalog = load();
-const spec = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fresh-answers.json'), 'utf8'));
+
+// One case of fresh-answers.json: the row, the systems it is offered on, the answers the install walk writes, and what
+// must read back
+interface FreshCase
+{
+    name: string;
+    row: string;
+    os: string[];
+    answers: Answers & { picks: NonNullable<Answers['picks']> };
+    expect: { kind: string; scope: string; route: string; files?: string; cursor?: boolean | null };
+    network?: boolean;
+}
+
+// The file, checked as it is read: a case with a field missing fails here, by its text, not later as an undefined
+function readSpec(file: string): { machine: NonNullable<Answers['machine']>; cases: FreshCase[] }
+{
+    const spec: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.ok(isRecord(spec) && isRecord(spec['machine']) && Array.isArray(spec['cases']), `${file}: no machine and cases`);
+    for (const c of spec['cases'])
+        assert.ok(isRecord(c) && typeof c['name'] === 'string' && typeof c['row'] === 'string' && Array.isArray(c['os'])
+            && isRecord(c['answers']) && isRecord(c['answers']['picks']) && isRecord(c['expect'])
+            && typeof c['expect']['kind'] === 'string' && typeof c['expect']['scope'] === 'string'
+            && typeof c['expect']['route'] === 'string', `${file}: a case lacks a field: ${JSON.stringify(c)}`);
+    return spec as { machine: NonNullable<Answers['machine']>; cases: FreshCase[] };
+}
+const spec = readSpec(path.join(import.meta.dirname, 'fresh-answers.json'));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-fresh-'));
 test.after(() => { keepWritten(root, 'fresh-install'); fs.rmSync(root, { recursive: true, force: true }); });

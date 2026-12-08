@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ENTRIES, buildOptions, compareDist } from './build.ts';
+import { ENTRIES, buildOptions, compareDist, main } from './build.ts';
 
 const BANNER_LINES = [
     '// Built from the TypeScript in scripts/ by npm run build - do not edit.',
@@ -103,4 +103,16 @@ test('build.ts --check runs and reports when it is started through a symlink', {
     });
     assert.strictEqual(run.status, 0, run.stderr);
     assert.match(run.stdout, /^build: dist\/ matches the source/);
+});
+
+test('npm run build writes exactly the built files to dist/ and removes one nothing builds', async (t) =>
+{
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'build-write-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.cpSync(path.join(import.meta.dirname, '..', 'scripts'), path.join(root, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'dist'));
+    fs.writeFileSync(path.join(root, 'dist', 'old.mjs'), 'left by an old build');
+    assert.strictEqual(await main([], root), 0);
+    assert.deepStrictEqual(fs.readdirSync(path.join(root, 'dist')).sort(), ENTRIES.map((entry) => `${entry}.mjs`).sort());
+    assert.strictEqual(await main(['--check'], root), 0, 'the written dist/ passes the check');
 });

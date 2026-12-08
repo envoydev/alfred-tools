@@ -1,4 +1,4 @@
-// hud-statusline.js after 0.5.0 (spec D8, D9): the recognisers that tell claude-hud's own statusLine from any other, and
+// scripts/hud/hud-statusline.ts after 0.5.0 (spec D8, D9): the recognisers that tell claude-hud's own statusLine from any other, and
 // the removal the retired-plugin uninstall runs. Every case runs against a throwaway account dir.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -131,7 +131,8 @@ test('Windows cmd line: current only with a live node AND this account\'s own la
     const wrapper = path.win32.join(configDir, 'plugins', 'claude-hud', 'statusline.mjs');
     const exists = winDisk(WIN_NODE, CMD_EXE, wrapper);
     const want = expected({ platform: 'win32', configDir, runtime: WIN_NODE, env: WIN_ENV, exists, bash: false });
-    want.launcher!.file = wrapper;
+    assert.ok(want.launcher);
+    want.launcher.file = wrapper;
     const state = (command: string) => classify({ type: 'command', command }, { platform: 'win32', want, exists }).state;
     assert.strictEqual(state(cmdLine(WIN_NODE, wrapper)), 'current');
     assert.strictEqual(state(cmdLine('C:\\gone\\node.exe', wrapper)), 'stale', 'a node that is gone');

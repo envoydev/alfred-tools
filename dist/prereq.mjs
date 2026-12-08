@@ -47,11 +47,11 @@ var require_mcp_headers = __commonJS({
     "use strict";
     var fs6 = __require("node:fs");
     var os3 = __require("node:os");
-    var path8 = __require("node:path");
+    var path9 = __require("node:path");
     var crypto = __require("node:crypto");
     var HELPER_VERSION2 = 6;
     var SECRETS2 = ".mcps-secrets";
-    var NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
     var FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path8.join(home, ".alfred-tools"), path8.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path8.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path9.join(home, ".alfred-tools"), path9.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path9.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -97,7 +97,7 @@ var require_mcp_headers = __commonJS({
       const header = text.slice(0, at);
       const rest = text.slice(at + 1);
       if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
-      if (text[at] === "=") return NAME_RULE.test(rest) ? { header, var: rest } : null;
+      if (text[at] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
       return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
     }
     function parsePairs2(argv) {
@@ -118,12 +118,12 @@ var require_mcp_headers = __commonJS({
       if (!env.CLAUDE_CODE_MCP_SERVER_NAME)
         return { out: {}, note: "mcp-headers: prints a header only when Claude Code runs it as a headersHelper (CLAUDE_CODE_MCP_SERVER_NAME is unset) - no key file read" };
       const [name, scheme] = argv;
-      if (!name || !NAME_RULE.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE };
+      if (!name || !NAME_RULE2.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE };
       const parsed = parsePairs2(argv.slice(2));
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf(__dirname, extraRoot ? path8.resolve(extraRoot) : null, home);
+      const files = chainOf(__dirname, extraRoot ? path9.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -158,12 +158,12 @@ var require_mcp_bridge = __commonJS({
     "use strict";
     var fs6 = __require("node:fs");
     var os3 = __require("node:os");
-    var path8 = __require("node:path");
+    var path9 = __require("node:path");
     var { spawn } = __require("node:child_process");
     var BRIDGE_VERSION2 = 4;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
-    var NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
     var PACKAGE_RULE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@[0-9A-Za-z][0-9A-Za-z.+-]*$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
@@ -196,7 +196,7 @@ var require_mcp_bridge = __commonJS({
       for (const [i, s] of parts.segments.entries()) {
         const m = PLACEHOLDER2.exec(s);
         if (!m) continue;
-        if (!NAME_RULE.test(m[1])) return null;
+        if (!NAME_RULE2.test(m[1])) return null;
         if (m[2] && i !== parts.segments.length - 1) return null;
         if (names.some((n) => n.name === m[1])) return null;
         names.push({ name: m[1], optional: Boolean(m[2]) });
@@ -238,7 +238,7 @@ var require_mcp_bridge = __commonJS({
       const header = text.slice(0, at);
       const rest = text.slice(at + 1);
       if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
-      if (text[at] === "=") return NAME_RULE.test(rest) ? { header, var: rest } : null;
+      if (text[at] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
       return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
     }
     function parsePairs2(argv) {
@@ -257,7 +257,7 @@ var require_mcp_bridge = __commonJS({
     }
     function launch(argv, env, { dir, platform, helper: helper2 } = {}) {
       const [template, keyName, scheme, pkg, ...extra] = argv;
-      if (!template || !keyName || !NAME_RULE.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE };
+      if (!template || !keyName || !NAME_RULE2.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE };
       const parsed = parsePairs2(extra);
       if (!parsed) return { error: USAGE };
       const { root: globalRoot, pairs } = parsed;
@@ -270,7 +270,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path8.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path9.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -322,7 +322,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path8.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path9.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -336,17 +336,17 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists) {
-      const base = path8.win32.basename(command).toLowerCase();
+      const base = path9.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path8.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path9.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path8.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path9.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
       const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs6.existsSync) : { command: parsed.command, args: parsed.args };
@@ -446,10 +446,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // scripts/core/constants.ts
+var WHICH_EXTENSIONS = ["", ".exe", ".cmd", ".bat"];
+var SHELL_RUN_PATTERN = /^(npm|npx)$/;
 var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
 var ROOT_NAME = ".alfred-tools";
 var FORMER_ROOT_NAME = ".preferred-tools";
+var CHOICE = { own: "own", manage: "manage", add: "add" };
 var MCP_JSON = ".mcp.json";
 var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 
@@ -477,6 +480,11 @@ var isToolsFile = (value) => isRecord(value) && isRowList(value["tools"]) && isR
 var isReservedFile = (value) => isRecord(value) && isTextList(value["names"]);
 var isFixesFile = (value) => isRecord(value) && isRowList(value["fixes"]);
 
+// scripts/catalog/constants.ts
+var TOOLS_FILE = "tools.json";
+var RESERVED_FILE = "reserved-names.json";
+var FIXES_FILE = "fixes.json";
+
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path2.join(pluginRoot(), "catalog");
 function readChecked(file, isDoc) {
@@ -490,10 +498,10 @@ function readChecked(file, isDoc) {
   return value;
 }
 function load(dir = CATALOG_DIR) {
-  const tools = readChecked(path2.join(dir, "tools.json"), isToolsFile);
-  const reserved = new Set(readChecked(path2.join(dir, "reserved-names.json"), isReservedFile).names);
+  const tools = readChecked(path2.join(dir, TOOLS_FILE), isToolsFile);
+  const reserved = new Set(readChecked(path2.join(dir, RESERVED_FILE), isReservedFile).names);
   const byId = new Map(tools.tools.map((row) => [row.id, row]));
-  return { ...tools, reserved, byId, fixes: readChecked(path2.join(dir, "fixes.json"), isFixesFile).fixes };
+  return { ...tools, reserved, byId, fixes: readChecked(path2.join(dir, FIXES_FILE), isFixesFile).fixes };
 }
 
 // scripts/core/account.ts
@@ -586,19 +594,18 @@ function readRegistration(name, scope, project, env) {
 import fs4 from "node:fs";
 import path4 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
-function onPath(name, env, platform) {
+function findOnPath(names, extensions, env, platform) {
   const key = Object.keys(env).find((variableName) => variableName.toUpperCase() === "PATH");
-  const win = platform === "win32";
-  const names = win ? [name, `${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name];
-  const pathApi = win ? path4.win32 : path4.posix;
-  for (const dir of String(key && env[key] || "").split(win ? ";" : ":").filter(Boolean))
-    for (const candidate of names) {
-      const file = pathApi.join(dir, candidate);
-      try {
-        if (fs4.statSync(file).isFile()) return file;
-      } catch {
+  const pathApi = platform === "win32" ? path4.win32 : path4.posix;
+  for (const dir of String(key && env[key] || "").split(pathApi.delimiter).filter(Boolean))
+    for (const name of names)
+      for (const extension of extensions) {
+        const file = pathApi.join(dir, `${name}${extension}`);
+        try {
+          if (fs4.statSync(file).isFile()) return file;
+        } catch {
+        }
       }
-    }
   return null;
 }
 function realMachine({ env = process.env, platform = process.platform } = {}) {
@@ -611,10 +618,9 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
         return null;
       }
     },
-    which: (name) => onPath(name, env, platform),
-    // npm and npx are .cmd shims on Windows; a shell is what runs them
+    which: (name) => findOnPath([name], platform === "win32" ? WHICH_EXTENSIONS : [""], env, platform),
     // `options.cwd` and `options.env` (merged over the machine's) are for the audit, which runs in a temp folder
-    run: (cmd, args, options = {}) => spawnSync2(cmd, args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: platform === "win32" && /^(npm|npx)$/.test(cmd), windowsHide: true }),
+    run: (cmd, args, options = {}) => spawnSync2(cmd, args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: platform === "win32" && SHELL_RUN_PATTERN.test(cmd), windowsHide: true }),
     nodeVersion: process.versions.node
   };
 }
@@ -622,7 +628,7 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
 // scripts/prereq/prereq.ts
 import fs5 from "node:fs";
 import os2 from "node:os";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // scripts/entries/platform.ts
 import path5 from "node:path";
@@ -634,6 +640,9 @@ import path6 from "node:path";
 var KEY_FILES = [path6.join(ROOT_NAME, ".secrets"), path6.join(FORMER_ROOT_NAME, ".secrets")];
 var SECRETS = FILES.secrets;
 
+// scripts/roots/roots.ts
+import path7 from "node:path";
+
 // scripts/entries/entry.ts
 var import_mcp_bridge = __toESM(require_mcp_bridge(), 1);
 var import_mcp_headers2 = __toESM(require_mcp_headers(), 1);
@@ -643,6 +652,7 @@ var helper = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge2 = __toESM(require_mcp_bridge(), 1);
 var ROOT_FILE_NAMES = [FILES.secrets, FILES.helper, FILES.bridge, FILES.list, FILES.record, FILES.serenaContext, ".secrets"];
 var READ_GUARD = { signIns: `Read(//**/${FILES.signIns}/**)`, secrets: `Read(//**/${FILES.secrets})` };
+var COPIED_FOLDER = path7.join("scripts", "copied");
 
 // scripts/apply/serena-config.ts
 var FOLDER_KEY = "project_serena_folder_location";
@@ -659,6 +669,9 @@ var LIST_UNREAD_NOTES = /* @__PURE__ */ new Map([
   [PLUGIN_LIST_UNREAD.scope, "the plugin list could not be read, so this run takes no plugin as installed."],
   [MARKETPLACE_LIST_UNREAD.scope, "the marketplace list could not be read, so update offers no plugin update from it."]
 ]);
+
+// scripts/inventory/existing.ts
+var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 
 // scripts/inventory/inventory.ts
 var { readState: readState2 } = account_exports;
@@ -730,35 +743,41 @@ function browser(context, which) {
   const pathApi = pathFor(platform);
   const names = which === "chrome" ? { mac: "Google Chrome", bins: ["google-chrome", "google-chrome-stable"], win: { vendor: "Google", product: "Chrome", exe: "chrome.exe" } } : { mac: "Microsoft Edge", bins: ["microsoft-edge", "microsoft-edge-stable"], win: { vendor: "Microsoft", product: "Edge", exe: "msedge.exe" } };
   let found = null;
-  if (platform === "darwin") found = [`/Applications/${names.mac}.app`, pathApi.join(context.home, "Applications", `${names.mac}.app`)].find((appFolder) => machine.exists(appFolder));
+  if (platform === "darwin") found = [`/Applications/${names.mac}.app`, pathApi.join(context.home, "Applications", `${names.mac}.app`)].find((appFolder) => machine.exists(appFolder)) ?? null;
   else if (platform === "linux") {
     const binary = names.bins.map((binaryName) => machine.which(binaryName)).find(Boolean);
     found = binary || null;
   } else {
     const roots = [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((programRoot) => Boolean(programRoot));
-    found = roots.map((programRoot) => pathApi.join(programRoot, names.win.vendor, names.win.product, "Application", names.win.exe)).find((appFolder) => machine.exists(appFolder));
+    found = roots.map((programRoot) => pathApi.join(programRoot, names.win.vendor, names.win.product, "Application", names.win.exe)).find((appFolder) => machine.exists(appFolder)) ?? null;
   }
-  const label = which === "chrome" ? "Google Chrome" : "Microsoft Edge";
-  return found ? { ok: true, found } : { ok: false, install: { url: which === "chrome" ? "https://www.google.com/chrome/" : "https://www.microsoft.com/edge/download", note: `${label} is not installed; or name a browser binary at the browser ask` } };
+  return found ? { ok: true, found } : { ok: false, install: { url: which === "chrome" ? "https://www.google.com/chrome/" : "https://www.microsoft.com/edge/download", note: `${names.mac} is not installed; or name a browser binary at the browser ask` } };
 }
 function auditPrereqs(packageSpec, context) {
   const machine = context.machine;
-  const dir = fs5.mkdtempSync(path7.join(os2.tmpdir(), AUDIT_DIR_PREFIX));
+  const dir = fs5.mkdtempSync(path8.join(os2.tmpdir(), AUDIT_DIR_PREFIX));
   const tail = (result) => String(result && (result.stderr || result.stdout) || "no output").trim().split("\n").slice(-2).join(" | ");
   try {
-    fs5.writeFileSync(path7.join(dir, "package.json"), JSON.stringify({ name: "pt-audit", version: "1.0.0", private: true, dependencies: { [packageSpec.name]: packageSpec.version } }));
+    fs5.writeFileSync(path8.join(dir, "package.json"), JSON.stringify({ name: "pt-audit", version: "1.0.0", private: true, dependencies: { [packageSpec.name]: packageSpec.version } }));
     const lock = machine.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-fund", "--no-audit"], { cwd: dir, env: { npm_config_before: packageSpec.cutoff } });
     if (!lock || lock.status !== 0) return { ok: false, note: `audit not run: npm install --package-lock-only failed: ${tail(lock)}` };
     const auditRun = machine.run("npm", ["audit", "--json"], { cwd: dir });
     const noResult = { ok: false, note: `audit not run: npm audit gave no result: ${tail(auditRun)}` };
     if (!auditRun) return noResult;
-    let vulnerabilities;
+    let audit;
     try {
-      vulnerabilities = JSON.parse(auditRun.stdout).metadata.vulnerabilities;
+      audit = JSON.parse(auditRun.stdout);
     } catch {
       return noResult;
     }
-    return { ok: true, counts: { critical: vulnerabilities.critical || 0, high: vulnerabilities.high || 0, moderate: vulnerabilities.moderate || 0, low: vulnerabilities.low || 0, total: vulnerabilities.total || 0 } };
+    const metadata = isRecord(audit) ? audit["metadata"] : void 0;
+    const vulnerabilities = isRecord(metadata) ? metadata["vulnerabilities"] : void 0;
+    if (!isRecord(vulnerabilities)) return noResult;
+    const count = (level) => {
+      const value = vulnerabilities[level];
+      return typeof value === "number" ? value || 0 : 0;
+    };
+    return { ok: true, counts: { critical: count("critical"), high: count("high"), moderate: count("moderate"), low: count("low"), total: count("total") } };
   } finally {
     fs5.rmSync(dir, { recursive: true, force: true });
   }
@@ -806,10 +825,7 @@ function renderPrereqs(report) {
   return lines.join("\n");
 }
 function picksFrom(argv, catalog) {
-  const recommended = (id) => {
-    const row = catalog.byId.get(id);
-    return row ? row.recommendedRoute : void 0;
-  };
+  const recommended = (id) => catalog.byId.get(id)?.recommendedRoute ?? null;
   const rows = argv.indexOf("--rows");
   if (rows >= 0) return (argv[rows + 1] || "").split(",").filter(Boolean).map((id) => ({ row: id, route: recommended(id) }));
   const file = argv.find((argument) => !argument.startsWith("--"));

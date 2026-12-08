@@ -29,7 +29,7 @@ export interface SettingsCtx
 // A root a planned step writes into: its helper, bridge, serena context, a key name, or only the root itself.
 export interface RootUse
 {
-    family: string;
+    family: Family;
     root: string;
     helper?: boolean;
     bridge?: boolean;
@@ -40,7 +40,7 @@ export interface RootUse
 }
 export interface RootMove
 {
-    family: string;
+    family: Family;
     name: string;
     from: string;
     to: string;
@@ -109,7 +109,7 @@ export interface RepairCtx
 // and the key names each key file gets.
 export interface RootWrite
 {
-    family: string;
+    family: Family;
     root: string;
     helper: boolean;
     bridge: boolean;

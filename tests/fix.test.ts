@@ -19,13 +19,9 @@ import * as C from '../scripts/fix/common.ts';
 import { READ_GUARD_RESIDUAL } from '../scripts/fix/constants.ts';
 import { retirableHelper, retireHelperSteps } from '../scripts/plan/retire-context.ts';
 import fs from 'node:fs';
-import fsx from 'node:fs';
-import { existsSync } from 'node:fs';
-import cryptox from 'node:crypto';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import os from 'node:os';
 import * as declines from '../scripts/core/declines.ts';
-import { add } from '../scripts/core/declines.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fill, SHAPES } from '../scripts/hud/hud-statusline.ts';
@@ -35,12 +31,11 @@ import { HELPER_VERSION as HV } from '../scripts/copied/mcp-headers.js';
 import { expandedText } from '../scripts/apply/fetch.ts';
 import { PARENT_HELPER_IN_CHILD } from '../scripts/plan/asks-keys.ts';
 import * as existingLib from '../scripts/inventory/existing.ts';
-import * as X from '../scripts/inventory/existing.ts';
 import { BRIDGE_VERSION as BV } from '../scripts/copied/mcp-bridge.js';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
 import { configDirsWithPlugin } from '../scripts/plan/repair-tail.ts';
-import * as kept5 from '../scripts/core/kept.ts';
+import * as kept from '../scripts/core/kept.ts';
 import type { Detected, Finding, MachineProbe, RunResult, FixCtx } from '../scripts/fix/types.ts';
 import type { CatalogRoute, FixRow } from '../scripts/catalog/types.ts';
 import type { OwnEntry } from '../scripts/mcps-list/types.ts';
@@ -75,6 +70,9 @@ function fresh(rowId: string, platform = 'darwin', arch = 'x64', scope = 'local'
     const rootStr = r.locations ? (placed || (win ? 'C:\\Users\\dev\\.pt\\x' : '/home/dev/.pt/x')) : undefined;
     return buildEntry(r, 'local', { rootStr, scope, token: false }, ctx, catalog.rules);
 }
+
+// the entry with its --python pair taken out
+const noPython = (entry: ServerEntry) => ({ ...entry, args: (entry.args ?? []).filter((arg, i, all) => arg !== '--python' && all[i - 1] !== '--python') });
 
 const ids = (list: { id: string }[]) => list.map((f) => f.id);
 
@@ -111,7 +109,7 @@ test('a fresh entry from the catalog is clean on every OS - no detector fires on
             const realHome = r.id === 'serena' && platform !== 'win32';
             if (realHome)
             {
-                const serenaHome = fsx.mkdtempSync(path.join(os.tmpdir(), 'pt-fresh-serena-'));
+                const serenaHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-fresh-serena-'));
                 entry.env!.SERENA_HOME = serenaHome;
                 // the path as the product joins it for the simulated platform, so a posix platform on a Windows host keeps its `/`
                 entry.args![entry.args!.indexOf('--context') + 1] = pathFor(platform).join(serenaHome, 'serena-context.yml');
@@ -125,7 +123,7 @@ test('a fresh entry from the catalog is clean on every OS - no detector fires on
                 assert.deepStrictEqual(m, { rowId: r.id, route: 'local' }, `${r.id} on ${platform} is recognised`);
                 found = detect(ctxFor({ platform, arch, registrations: [reg(r.id, entry, { route: 'local' })] })).found;
             }
-            finally { if (realHome) fsx.rmSync(entry.env!.SERENA_HOME!, { recursive: true, force: true }); }
+            finally { if (realHome) fs.rmSync(entry.env!.SERENA_HOME!, { recursive: true, force: true }); }
             // appium's SDK paths are looked up on the machine by this very fix: with none on it, the finding is blocked
             // a Windows-shaped home cannot be made on this host, so there the one config-on-disk finding is the fixture's, not the installer's
             const fixtureOnly = (f: { id: string }) => f.id === 'serena-project-folder' && r.id === 'serena' && platform === 'win32';
@@ -199,7 +197,7 @@ test('serena-windows-home: no SERENA_HOME is serena\'s default <profile>\\.seren
 test('uvx-python: a uvx server with no --python gets the row\'s minor first, its pin and cut-off untouched', () =>
 {
     const entry = fresh('serena');
-    const bare = { ...entry, args: entry.args!.filter((a, i, all) => a !== '--python' && all[i - 1] !== '--python') };
+    const bare = noPython(entry);
     bare.args = bare.args.map((a) => (a === 'serena-agent@2.1.0' ? 'serena-agent@2.0.0' : a)); // the user's own, older pin
     const ctx = ctxFor({ registrations: [reg('serena', bare)] });
     const found = detect(ctx).found.filter((f) => f.id === 'uvx-python');
@@ -291,9 +289,9 @@ test('playwright-webmcp: --no-webmcp goes right after --browser, an executable p
 test('appium-sdk-env: ANDROID_HOME and JAVA_HOME are looked up on the machine and added, never over a value the user set', () =>
 {
     const appium = fresh('appium');
-    const files = ['/Users/dev/Library/Android/sdk', '/opt/jdk-21', '/opt/jdk-21/bin/java'];
+    const onDisk = ['/Users/dev/Library/Android/sdk', '/opt/jdk-21', '/opt/jdk-21/bin/java'];
     const machine = noMachine({
-        exists: (p) => files.includes(p),
+        exists: (p) => onDisk.includes(p),
         run: (cmd) => (cmd === '/usr/libexec/java_home' ? { status: 0, stdout: '/opt/jdk-21\n' } : { status: 1 }) as RunResult,
     });
     const ctx = ctxFor({ platform: 'darwin', home: '/Users/dev', machine, registrations: [reg('appium', appium, { name: 'appium-mcp' })] });
@@ -408,7 +406,7 @@ const npxFolder = (cache: string, spec: string) => path.join(cache, '_npx', crea
 // npm in force with this cache, as npm 10.9.2 and 11.6.1 answer (measured): `config get cache` is refused, and
 // `config ls -l` prints each source's value, all but the one in force commented out; any other call fails
 const npmAt = (cache: string, over: Partial<MachineProbe> = {}) => noMachine({
-    exists: (p) => existsSync(p),
+    exists: (p) => fs.existsSync(p),
     run: (cmd, args) =>
     {
         const a = `${cmd} ${args.join(' ')}`;
@@ -501,7 +499,7 @@ test('npx-cache-entry: an npx server whose cache folder lost its package.json is
     finally { w.clean(); }
 });
 
-test('apply: npx-cache-entry removes the folder and hands the package to fetch.js; the restart waits for the fetch', () =>
+test('apply: npx-cache-entry removes the folder and hands the package to fetch.ts; the restart waits for the fetch', () =>
 {
     const w = world();
     try
@@ -511,8 +509,8 @@ test('apply: npx-cache-entry removes the folder and hands the package to fetch.j
         const cache = path.join(w.home, '.npm');
         const folder = npxFolder(cache, spec);
         fs.mkdirSync(path.join(folder, 'node_modules'), { recursive: true });
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w, { machine: npmAt(cache) }), ['npx-cache-entry'], { tmp: path.join(w.dir, 'tmp'), log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w, { machine: npmAt(cache) }), ['npx-cache-entry'], { tmp: path.join(w.dir, 'tmp'), log });
         const text = lines.join('\n');
         assert.strictEqual(res.failed, null, text);
         assert.ok(!fs.existsSync(folder));
@@ -532,7 +530,9 @@ test('apply: npx-cache-entry removes the folder and hands the package to fetch.j
 
 // ---- retired-plugin (spec D8, D9) -----------------------------------------------------------------------------------
 
-const RETIRED = { ts: 'typescript-lsp@claude-plugins-official', cs: 'csharp-lsp@claude-plugins-official', hud: 'claude-hud@claude-hud' };
+const TS_LSP = 'typescript-lsp@claude-plugins-official';
+const CS_LSP = 'csharp-lsp@claude-plugins-official';
+const RETIRED = { ts: TS_LSP, cs: CS_LSP, hud: 'claude-hud@claude-hud' };
 const plug = (id: string, scope: string, over: Partial<PluginRow> = {}) => ({ id, plugin: id.split('@')[0], marketplace: id.split('@')[1], scope, enabled: true, rowId: null, alfredRetired: false, ...over }) as PluginRow;
 
 test('retired-plugin offers an uninstall per installed id and scope', () =>
@@ -554,7 +554,7 @@ test('fix reports a declined id with no apply step', () =>
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-declined-'));
     try
     {
-        add(data, [{ id: RETIRED.hud, scope: 'user' }]);
+        declines.add(data, [{ id: RETIRED.hud, scope: 'user' }]);
         const ctx = makeCtx({ ...ctxFor({ plugins: [plug(RETIRED.hud, 'user')] }), inventory: ctxFor({ plugins: [plug(RETIRED.hud, 'user')] }).inventory, catalog, machine: noMachine(), data });
         const [f] = detect(ctx).found.filter((x) => x.id === 'retired-plugin') as [Finding];
         assert.strictEqual(f.declined, true);
@@ -567,8 +567,6 @@ test('fix reports a declined id with no apply step', () =>
 
 // ---- lsp-binary ---------------------------------------------------------------------------------------------------------
 
-const TS_LSP = 'typescript-lsp@claude-plugins-official';
-const CS_LSP = 'csharp-lsp@claude-plugins-official';
 const TS_INSTALL = 'npm install -g typescript-language-server typescript@6';
 const CS_INSTALL = 'dotnet tool install --global csharp-ls';
 const TS6_INSTALL = 'npm install -g typescript@6';
@@ -621,8 +619,8 @@ test('lsp-binary: typescript-language-server on PATH with a tsserver.js beside i
     const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
     const plugins = [lspRow(TS_LSP, installPath)];
     const bin = '/usr/local/bin/typescript-language-server';
-    const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
-    const found = (files: string[]) => lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, files, { [bin]: cli }) }));
+    const cliFile = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+    const found = (files: string[]) => lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, files, { [bin]: cliFile }) }));
     assert.deepStrictEqual(found(['/usr/local/lib/node_modules/typescript/lib/tsserver.js']), [], 'the TypeScript beside it');
     assert.deepStrictEqual(found(['/usr/local/lib/node_modules/typescript-language-server/node_modules/typescript/lib/tsserver.js']), [], 'the one inside it');
 }));
@@ -632,8 +630,8 @@ test('lsp-binary: typescript-language-server whose TypeScript has no tsserver.js
     const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
     const plugins = [lspRow(TS_LSP, installPath)];
     const bin = '/usr/local/bin/typescript-language-server';
-    const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
-    const [f, ...rest] = lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, ['/usr/local/lib/node_modules/typescript/package.json'], { [bin]: cli }) })) as [Finding];
+    const cliFile = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+    const [f, ...rest] = lspFound(ctxFor({ plugins, machine: lspMachine({ 'typescript-language-server': bin }, ['/usr/local/lib/node_modules/typescript/package.json'], { [bin]: cliFile }) })) as [Finding];
     assert.deepStrictEqual(rest, []);
     assert.deepStrictEqual([f.id, f.name, f.scope, f.proposal, f.blocked], ['lsp-binary', TS_LSP, 'user', { what: 'typescript-language-server', command: TS6_INSTALL }, undefined]);
     assert.match(f.found, /typescript-language-server has no tsserver\.js beside it \(TypeScript 7 ships none\) - the fix runs npm install -g typescript@6$/);
@@ -736,18 +734,18 @@ test('lsp-binary: the fix runs the recorded install in the project and reads it 
 {
     const installPath = lspPlugin(dir, 'ts', { lspServers: tsServers });
     const bin = '/usr/local/bin/typescript-language-server';
-    const cli = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
+    const cliFile = '/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs';
     const tsserver = '/usr/local/lib/node_modules/typescript/lib/tsserver.js';
-    const files = new Set<string>();
+    const onDisk = new Set<string>();
     const on: Record<string, string> = {};
     const calls: [string, string[], string | undefined][] = [];
-    const machine = lspMachine(on, [], { [bin]: cli }, {
-        exists: (file) => files.has(file),
+    const machine = lspMachine(on, [], { [bin]: cliFile }, {
+        exists: (file) => onDisk.has(file),
         run: (cmd, args, options) =>
         {
             calls.push([cmd, args, options?.cwd]);
             on['typescript-language-server'] = bin;
-            files.add(tsserver);
+            onDisk.add(tsserver);
             return { status: 0, stdout: 'added 2 packages\n', stderr: '' };
         },
     });
@@ -789,14 +787,14 @@ test('apply: lsp-binary installs through the machine, reads back from the plugin
         // this platform's own paths: the detector joins with this platform's separator (backslashes on the Windows runner)
         const prefix = path.resolve('/usr/local');
         const bin = path.join(prefix, 'bin', 'typescript-language-server');
-        const cli = path.join(prefix, 'lib', 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs');
-        const files = new Set([path.join(prefix, 'lib', 'node_modules', 'typescript', 'lib', 'tsserver.js')]);
+        const cliFile = path.join(prefix, 'lib', 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs');
+        const onDisk = new Set([path.join(prefix, 'lib', 'node_modules', 'typescript', 'lib', 'tsserver.js')]);
         const on: Record<string, string> = {};
         const ran: string[] = [];
-        const machine = lspMachine(on, [], { [bin]: cli }, { exists: (file) => files.has(file), run: (cmd, args) => { ran.push(`${cmd} ${args.join(' ')}`); on['typescript-language-server'] = bin; return { status: 0, stdout: '', stderr: '' }; } });
+        const machine = lspMachine(on, [], { [bin]: cliFile }, { exists: (file) => onDisk.has(file), run: (cmd, args) => { ran.push(`${cmd} ${args.join(' ')}`); on['typescript-language-server'] = bin; return { status: 0, stdout: '', stderr: '' }; } });
         assert.deepStrictEqual(detectAll(ctxOf(w, { machine }), { only: 'lsp-binary' }).found.map((f) => [f.id, f.name, f.scope, f.kind]), [['lsp-binary', TS_LSP, 'user', 'machine']]);
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w, { machine }), ['lsp-binary'], { log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w, { machine }), ['lsp-binary'], { log });
         const text = lines.join('\n');
         assert.strictEqual(res.failed, null, text);
         assert.deepStrictEqual(ran, [TS_INSTALL]);
@@ -874,12 +872,15 @@ test("windows-mcp-one-per-desktop: each owner's own drop line", () =>
     assert.match(blockedWith(parent(alfred))!, /claude mcp remove windows-control -s project, run in \.\./);
 });
 
+// a detection of `found` alone, for questions()
+const detectedOf = (found: Finding[]): Detected => ({ found, held: [], own: [], notes: [] });
+
 test('questions: only NOT APPLICABLE findings give no apply ask', () =>
 {
     const advice = { id: 'windows-mcp-one-per-desktop', name: 'windows-desktop', scope: 'local', kind: 'registration', found: 'x', blocked: 'y' };
-    assert.deepStrictEqual(questions({ found: [advice], held: [] } as unknown as Detected), { choose: null, pick: [], drift: [] });
-    assert.deepStrictEqual(questions({ found: [], held: [] } as unknown as Detected), { choose: null, pick: [], drift: [] });
-    const q = questions({ found: [advice, { id: 'uvx-python', name: 'memory', scope: 'local', kind: 'registration', found: 'z' }], held: [] } as unknown as Detected);
+    assert.deepStrictEqual(questions(detectedOf([advice])), { choose: null, pick: [], drift: [] });
+    assert.deepStrictEqual(questions(detectedOf([])), { choose: null, pick: [], drift: [] });
+    const q = questions(detectedOf([advice, { id: 'uvx-python', name: 'memory', scope: 'local', kind: 'registration', found: 'z' }]));
     assert.strictEqual(q.choose!.question, '1 known problem found. Apply?');
 });
 
@@ -911,7 +912,7 @@ test('data-folder-ignore: in a git work tree git decides - the project\'s own ig
     finally { w.clean(); }
 });
 
-test('fix detectors never return an inherited registration (data-folder-ignore, project-relative-path, mcp-order and helper-child-folder read the parents, in their own tests)', () =>
+test('fix detectors never return an inherited registration (data-folder-ignore, npx-cache-entry, project-relative-path, mcp-order and helper-child-folder read the parents, in their own tests)', () =>
 {
     const entry = fresh('serena');
     const stripped = { ...entry, env: { SERENA_HOME: entry.env!.SERENA_HOME } } as ServerEntry;
@@ -922,7 +923,7 @@ test('fix detectors never return an inherited registration (data-folder-ignore, 
 test('--only narrows by fix id, tool or registration name; the table names the held row; nothing found says so', () =>
 {
     const entry = fresh('serena');
-    const stripped = { command: 'uvx', args: entry.args!.filter((a, i, all) => a !== '--python' && all[i - 1] !== '--python'), env: { SERENA_HOME: entry.env!.SERENA_HOME! } };
+    const stripped = { command: 'uvx', args: noPython(entry).args, env: { SERENA_HOME: entry.env!.SERENA_HOME! } };
     const ctx = ctxFor({ registrations: [reg('serena', stripped), reg('memory', { command: 'uvx', args: ['--from', 'mcp-memory-service[sqlite]==12.1.1', 'memory', 'server'] })] });
     assert.deepStrictEqual(ids(detect(ctx).found).sort(), ['serena-project-folder', 'serena-telemetry', 'uvx-python', 'uvx-python']);
     assert.strictEqual(detect(ctx, 'serena').found.length, 2, 'a file finding is named for its file, so only the two on the registration');
@@ -940,7 +941,7 @@ test('the asks stay inside the AskUserQuestion limits: one Recommended, first; f
     const mkFound = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `fix-${i}`, name: `t${i}`, scope: 'local', kind: 'registration', found: 'x' }));
     for (const n of [1, 2, 4, 5, 9, 17])
     {
-        const q = questions({ found: mkFound(n), held: [] } as unknown as Detected);
+        const q = questions(detectedOf(mkFound(n)));
         const rec = q.choose!.options.filter((o) => /\(Recommended\)$/.test(o.label));
         assert.strictEqual(rec.length, 1, 'exactly one Recommended');
         assert.strictEqual(q.choose!.options[0], rec[0], 'and it is first');
@@ -954,7 +955,7 @@ test('the asks stay inside the AskUserQuestion limits: one Recommended, first; f
         assert.strictEqual(q.pick.flat().flatMap((x) => x.options).length, n);
     }
     // a blocked finding is not offered
-    const q = questions({ found: [{ id: 'a', name: 'x', scope: 'local', kind: 'registration', found: 'f', blocked: 'no' }, { id: 'b', name: 'y', scope: 'local', kind: 'registration', found: 'f' }], held: [] } as unknown as Detected);
+    const q = questions(detectedOf([{ id: 'a', name: 'x', scope: 'local', kind: 'registration', found: 'f', blocked: 'no' }, { id: 'b', name: 'y', scope: 'local', kind: 'registration', found: 'f' }]));
     assert.deepStrictEqual(q.pick.flat().flatMap((x) => x.options).map((o) => o.label), ['b']);
 });
 
@@ -974,15 +975,15 @@ test('apply: two fixes on one registration are ONE replace, from the entry as re
         leaveConfig(path.join(w.home, '.alfred-tools', 'serena'));
         const theirs = {
             command: 'uvx',
-            args: entry.args!.filter((a, i, all) => a !== '--python' && all[i - 1] !== '--python').map((a) => (a === 'serena-agent@2.1.0' ? 'serena-agent@2.0.0' : a)).concat(['--verbose']),
+            args: noPython(entry).args.map((a) => (a === 'serena-agent@2.1.0' ? 'serena-agent@2.0.0' : a)).concat(['--verbose']),
             env: { SERENA_HOME: entry.env!.SERENA_HOME },
         } as ServerEntry;
         seed(w, 'serena', 'user', theirs);
         const own = { command: 'node', args: ['mine.js'] };
         seed(w, 'my-own-server', 'user', own);
         const before = w.calls().length;
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
         const mine = w.calls().slice(before).filter((a) => a[0] === 'mcp' && ['add-json', 'remove'].includes(a[1]));
         assert.deepStrictEqual(mine.map((a) => [a[1], a[2]]), [['remove', 'serena'], ['add-json', 'serena']], 'one remove and one add, nothing else touched');
@@ -1048,8 +1049,8 @@ test('an advice row never reaches a fix: a finding it returns unblocked is block
         assert.deepStrictEqual(found.map((f) => [f.id, f.blocked]), [['serena-telemetry', 'advice only - nothing here is applied']]);
         assert.deepStrictEqual(questions(detectAll(ctx)), { choose: null, pick: [], drift: [] });
         const before = w.writes().length;
-        const lines: string[] = [];
-        const res = applyFixes(ctx, ['all'], { log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctx, ['all'], { log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
         assert.strictEqual(res.steps, 0);
         assert.ok(lines.some((l) => l.startsWith('skipped serena-telemetry')), lines.join('\n'));
@@ -1066,8 +1067,8 @@ test('apply: a blocked finding, and one that needs an answer, are named and skip
         const old = { command: 'npx', args: ['-y', '@playwright/mcp@0.0.50', '--browser', 'chrome'], env: {} };
         seed(w, 'playwright-chrome', 'user', old);
         const before = w.calls().length;
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w), ['playwright-webmcp'], { log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w), ['playwright-webmcp'], { log });
         assert.strictEqual(res.skipped.length, 1);
         assert.match(lines.join('\n'), /skipped playwright-webmcp on playwright-chrome \(user\): pinned @0\.0\.50 is older than 0\.0\.83/);
         assert.strictEqual(w.calls().slice(before).filter((a) => a[1] === 'add-json').length, 0);
@@ -1136,8 +1137,8 @@ test('the machine fix runs after the registration edits and is read back; its fa
         const doc = JSON.parse(fs.readFileSync(settings, 'utf8'));
         doc.statusLine = { type: 'command', command: `${fill(SHAPES.sortV, { RUNTIME_PATH: process.execPath, SOURCE: 'dist/index.js' })}` };
         fs.writeFileSync(settings, JSON.stringify(doc, null, 2));
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w), ['retired-plugin'], { log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w), ['retired-plugin'], { log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
         const text = lines.join('\n');
         assert.match(text, /ok +retired-plugin: uninstalled claude-hud@claude-hud \(user\); removed claude-hud's statusLine from /);
@@ -1166,8 +1167,8 @@ test('declines per answer: unpicked recorded; kept out for alfred-code recorded 
         // 'Skip' runs nothing: no file
         assert.deepStrictEqual(declines.read(data), []);
         // 'Apply all found' with alfred-code set up: both are kept out, the command passes them as declined, and each is named
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w, { data }), ['all'], { input: { 'retired-declined': `${RETIRED.hud}~user,${RETIRED.ts}~project` }, log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w, { data }), ['all'], { input: { 'retired-declined': `${RETIRED.hud}~user,${RETIRED.ts}~project` }, log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
         assert.match(lines.join('\n'), /claude-hud@claude-hud kept - alfred-code installs it; fix lists it/);
         assert.match(lines.join('\n'), /typescript-lsp@claude-plugins-official kept - alfred-code installs it; fix lists it/);
@@ -1197,8 +1198,8 @@ test('a fix that only writes a data folder\'s .gitignore asks for no restart', (
     try
     {
         seed(w, 'playwright-chrome', 'project', { command: 'npx', args: ['-y', '@playwright/mcp@0.0.83', '--browser', 'chrome', '--user-data-dir', '.alfred-tools/playwright-chrome'] });
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w, { machine: noMachine({ exists: (p) => fs.existsSync(p), run: C.realMachine().run }) }), ['data-folder-ignore'], { log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w, { machine: noMachine({ exists: (p) => fs.existsSync(p), run: C.realMachine().run }) }), ['data-folder-ignore'], { log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
         assert.match(lines.join('\n'), /fixed +data-folder-ignore/);
         assert.ok(!lines.join('\n').includes('Restart Claude Code'), lines.join('\n'));
@@ -1285,7 +1286,7 @@ const SENTRY = (value: string) => ({ command: 'npx', args: ['-y', '@sentry/mcp-s
 const GITHUB = (value: string) => ({ command: 'docker', args: ['run', '-i', '--rm', '-e', GK, 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio'], env: { [GK]: value } });
 const HOSTED_GH = (auth: string) => ({ type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: auth } });
 const HOSTED_SENTRY = (auth: string) => ({ type: 'http', url: 'https://mcp.sentry.dev/mcp', headers: { Authorization: auth } });
-const hexv = (p: string) => `${p}-${cryptox.randomBytes(10).toString('hex')}`;
+const hexv = (p: string) => `${p}-${randomBytes(10).toString('hex')}`;
 const secretsAt = (root: string, pairs: Record<string, string>) => put(path.join(root, '.mcps-secrets'), Object.entries(pairs).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
 const homeRoot = (w: World) => path.join(w.home, '.alfred-tools');
 const ctxData = (w: World, data: string) => makeCtx({ inventory: inventory.buildInventory({ project: w.project, env: w.env, data }), env: w.env, machine: noMachine(), data });
@@ -1310,7 +1311,7 @@ test('key-to-helper: a ${VAR} filled in the chain is moved to the helper under t
         const e = localEntry(w, 'github');
         assert.strictEqual(e!.headers, undefined, 'the header is gone');
         assert.strictEqual(e!.headersHelper, helperCmd(path.join(ptRoot(w), 'mcp-headers.js'), 'ACME_GH', 'Bearer'));
-        assert.strictEqual(fsx.readFileSync(path.join(ptRoot(w), 'mcp-headers.js'), 'utf8'), rootsLib.helperSource(), 'R9: the helper is written with it');
+        assert.strictEqual(fs.readFileSync(path.join(ptRoot(w), 'mcp-headers.js'), 'utf8'), rootsLib.helperSource(), 'R9: the helper is written with it');
         assert.match(l.text(), new RegExp(`root ${ptRoot(w).replace(/[\\.]/g, '\\$&')}`), 'the root is named');
         assert.deepStrictEqual(res.applied.map((x) => x.id), ['key-to-helper']);
         assert.ok(!l.text().includes(v));
@@ -1359,7 +1360,7 @@ test('key-to-helper: a literal equal to a filled value applies with that name; o
         assert.strictEqual(e!.headersHelper, helperCmd(path.join(homeRoot(w), 'mcp-headers.js'), 'MY_SENTRY', 'Sentry-Bearer'));
         assert.deepStrictEqual(localEntry(w, 'github')!.headers, { Authorization: `Bearer ${v2}` }, 'blocked: unchanged');
         for (const v of [v1, v2]) assert.ok(!l.text().includes(v), 'nothing printed holds a literal');
-        for (const file of files(path.join(w.dir, 'tmp'))) for (const v of [v1, v2]) assert.ok(!fsx.readFileSync(file, 'utf8').includes(v), path.basename(file));
+        for (const file of files(path.join(w.dir, 'tmp'))) for (const v of [v1, v2]) assert.ok(!fs.readFileSync(file, 'utf8').includes(v), path.basename(file));
     }
     finally { w.clean(); }
 });
@@ -1375,7 +1376,7 @@ test('helper-missing writes the helper; helper-stale rewrites a lower number, na
         assert.deepStrictEqual([m.name, m.kind, Boolean(m.blocked)], [file, 'machine', false]);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['helper-missing'], { log: l.log }).failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(file, 'utf8'), rootsLib.helperSource());
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), rootsLib.helperSource());
         assert.deepStrictEqual(detect(ctxOf(w)).found.filter((x) => /^helper-/.test(x.id)), []);
         assert.doesNotMatch(l.text(), /Restart Claude Code/, 'the helper runs at each connect: no restart');
 
@@ -1383,7 +1384,7 @@ test('helper-missing writes the helper; helper-stale rewrites a lower number, na
         const [lower] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
         assert.match(lower.found, new RegExp(`helper 0 - this plugin's is ${HV}`));
         applyFixes(ctxOf(w), ['helper-stale'], { log: () => {} });
-        assert.strictEqual(fsx.readFileSync(file, 'utf8'), rootsLib.helperSource());
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), rootsLib.helperSource());
 
         helperAt(ptRoot(w), HV, '// mine\n');
         const [edited] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
@@ -1394,7 +1395,7 @@ test('helper-missing writes the helper; helper-stale rewrites a lower number, na
         const [higher] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
         assert.strictEqual(higher.blocked, `mcp-headers.js in ${ptRoot(w)} is newer than this plugin - update alfred-tools`);
         applyFixes(ctxOf(w), ['helper-stale'], { log: () => {} });
-        assert.match(fsx.readFileSync(file, 'utf8'), new RegExp(`^// alfred-tools mcp-headers ${HV + 1}`), 'never rewritten');
+        assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`^// alfred-tools mcp-headers ${HV + 1}`), 'never rewritten');
     }
     finally { w.clean(); }
 });
@@ -1406,7 +1407,7 @@ test('a machine fix that throws is named FAILED and ends the run, as a registrat
     {
         const root = ptRoot(w);
         seed(w, 'github', 'local', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: `node ${path.join(root, 'mcp-headers.js')} ${GK} Bearer` });
-        fsx.writeFileSync(root, 'a file where the root folder should be');
+        fs.writeFileSync(root, 'a file where the root folder should be');
         const l = logged();
         const run = applyFixes(ctxOf(w), ['helper-missing'], { log: l.log });
         assert.match(run.failed ?? '', /^helper-missing: /);
@@ -1426,7 +1427,7 @@ test('helper-stale offers helper 6 to a root whose helper is older, for a sonarq
         const [stale] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
         assert.match(stale.found, new RegExp(`helper ${HV - 1} - this plugin's is ${HV}`));
         assert.strictEqual(applyFixes(ctxOf(w), ['helper-stale'], { log: () => {} }).failed, null);
-        assert.strictEqual(fsx.readFileSync(file, 'utf8'), rootsLib.helperSource());
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), rootsLib.helperSource());
     }
     finally { w.clean(); }
 });
@@ -1443,7 +1444,7 @@ test('helper-stale never rewrites a file with no alfred-tools number line: it is
         const [f] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
         assert.strictEqual(f.blocked, `${file} has no alfred-tools number line - it is not this plugin's helper, and fix never overwrites it: rename yours, or delete it and run /alfred-tools:fix`);
         applyFixes(ctxOf(w), ['helper-stale'], { log: () => {} });
-        assert.strictEqual(fsx.readFileSync(file, 'utf8'), mine, 'left as it is');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), mine, 'left as it is');
     }
     finally { w.clean(); }
 });
@@ -1478,15 +1479,15 @@ test('root-ignore covers a project or global root inside a git work tree: append
         const l = logged();
         const res = applyFixes(ctxOf(w), ['root-ignore'], { log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(path.join(ptRoot(w), '.gitignore'), 'utf8'), rootsLib.GITIGNORE, 'appended, never rewritten');
-        assert.strictEqual(fsx.readFileSync(path.join(homeRoot(w), '.gitignore'), 'utf8'), rootsLib.GITIGNORE);
+        assert.strictEqual(fs.readFileSync(path.join(ptRoot(w), '.gitignore'), 'utf8'), rootsLib.GITIGNORE, 'appended, never rewritten');
+        assert.strictEqual(fs.readFileSync(path.join(homeRoot(w), '.gitignore'), 'utf8'), rootsLib.GITIGNORE);
         assert.strictEqual(rootsLib.gitIgnores(path.join(ptRoot(w), 'mcp-headers.js')), false);
         assert.strictEqual(rootsLib.gitIgnores(path.join(homeRoot(w), '.mcps-secrets')), true);
         assert.deepStrictEqual(detect(ctxOf(w)).found.filter((x) => x.id === 'root-ignore'), []);
         assert.doesNotMatch(l.text(), /Restart Claude Code/);
 
         // a later line re-includes the key file: the plugin's lines are all there, so appending cannot help
-        fsx.appendFileSync(path.join(ptRoot(w), '.gitignore'), '!.mcps-secrets\n');
+        fs.appendFileSync(path.join(ptRoot(w), '.gitignore'), '!.mcps-secrets\n');
         const [b] = detect(ctxOf(w)).found.filter((x) => x.id === 'root-ignore') as [Finding];
         assert.match(b.blocked!, /re-includes \.mcps-secrets/);
     }
@@ -1507,7 +1508,7 @@ test('root-ignore appends mcp-remote-v1/ to a root of the user\'s own files wher
         assert.match(found[0]!.found, /git would commit .*mcp-remote-v1\//);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['root-ignore'], { log: l.log }).failed, null, l.text());
-        assert.ok(fsx.readFileSync(path.join(homeRoot(w), '.gitignore'), 'utf8').endsWith('mcps.json\nmcp-remote-v1/\n'));
+        assert.ok(fs.readFileSync(path.join(homeRoot(w), '.gitignore'), 'utf8').endsWith('mcps.json\nmcp-remote-v1/\n'));
         assert.deepStrictEqual(detect(ctxOf(w)).found.filter((x) => x.id === 'root-ignore'), []);
     }
     finally { w.clean(); }
@@ -1558,7 +1559,7 @@ test('root-ignore in a named root holding the user\'s files appends .mcps-secret
         assert.strictEqual(f.name, named);
         const l = logged();
         assert.strictEqual(applyFixes(ctxData(w, data), ['root-ignore'], { log: l.log }).failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(path.join(named, '.gitignore'), 'utf8'), '.mcps-secrets\npreferred-tools.json\nmcps.json\nmcp-remote-v1/\n');
+        assert.strictEqual(fs.readFileSync(path.join(named, '.gitignore'), 'utf8'), '.mcps-secrets\npreferred-tools.json\nmcps.json\nmcp-remote-v1/\n');
         assert.strictEqual(rootsLib.gitIgnores(path.join(named, 'notes.md')), false, 'the user\'s files stay visible to git');
         assert.strictEqual(rootsLib.gitIgnores(path.join(named, '.mcps-secrets')), true);
     }
@@ -1610,10 +1611,10 @@ test('token-sync blocks an empty stdio key and never writes the default name\'s 
         secretsAt(ptRoot(w), { ACME_GITHUB_TOKEN: '', [GK]: v });
         const [f] = detect(ctxOf(w)).found.filter((x) => x.id === 'token-sync') as [Finding];
         assert.strictEqual(f.blocked, "pick the key's name with /alfred-tools:configure");
-        const before = fsx.readFileSync(account.accountFile(w.env), 'utf8');
+        const before = fs.readFileSync(account.accountFile(w.env), 'utf8');
         const res = applyFixes(ctxOf(w), ['token-sync'], { log: () => {} });
         assert.deepStrictEqual(res.skipped.map((x) => x.id), ['token-sync']);
-        assert.strictEqual(fsx.readFileSync(account.accountFile(w.env), 'utf8'), before, 'the account file unchanged');
+        assert.strictEqual(fs.readFileSync(account.accountFile(w.env), 'utf8'), before, 'the account file unchanged');
         assert.strictEqual(localEntry(w, 'github')!.env![GK], '');
     }
     finally { w.clean(); }
@@ -1880,9 +1881,9 @@ test('helper-missing finds both files of a bridge registration and writes both',
         assert.strictEqual(applyFixes(ctxOf(w), ['helper-missing'], { log: l.log }).failed, null, l.text());
         // a bridge with a file missing did not start: unlike a hosted helper, it needs a new start (review)
         assert.match(l.text(), /Restart Claude Code/);
-        assert.strictEqual(fsx.readFileSync(helper, 'utf8'), rootsLib.helperSource());
-        assert.strictEqual(fsx.readFileSync(bridge, 'utf8'), rootsLib.shippedSource('bridge'));
-        assert.strictEqual(fsx.readFileSync(path.join(ptRoot(w), 'package.json'), 'utf8'), '{"type":"commonjs"}\n', 'the root says CommonJS');
+        assert.strictEqual(fs.readFileSync(helper, 'utf8'), rootsLib.helperSource());
+        assert.strictEqual(fs.readFileSync(bridge, 'utf8'), rootsLib.shippedSource('bridge'));
+        assert.strictEqual(fs.readFileSync(path.join(ptRoot(w), 'package.json'), 'utf8'), '{"type":"commonjs"}\n', 'the root says CommonJS');
         assert.deepStrictEqual(detect(ctxOf(w)).found.filter((x) => /^helper-/.test(x.id)), []);
     }
     finally { w.clean(); }
@@ -1902,20 +1903,20 @@ test('helper-stale finds helper 3 beside a bridge, and a hand-edited bridge, and
         const l = logged();
         applyFixes(ctxOf(w), ['helper-stale'], { log: l.log });
         assert.match(l.text(), /Restart Claude Code/, 'the bridge exited beside helper 3');
-        assert.strictEqual(fsx.readFileSync(path.join(ptRoot(w), 'mcp-headers.js'), 'utf8'), rootsLib.helperSource());
+        assert.strictEqual(fs.readFileSync(path.join(ptRoot(w), 'mcp-headers.js'), 'utf8'), rootsLib.helperSource());
 
         bridgeAt(ptRoot(w), BV, '// mine\n');
         const [edited] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
         assert.strictEqual(edited.name, bridge);
         assert.match(edited.found, /^mcp-bridge\.js changed since alfred-tools wrote it/);
         applyFixes(ctxOf(w), ['helper-stale'], { log: () => {} });
-        assert.strictEqual(fsx.readFileSync(bridge, 'utf8'), rootsLib.shippedSource('bridge'));
+        assert.strictEqual(fs.readFileSync(bridge, 'utf8'), rootsLib.shippedSource('bridge'));
 
         bridgeAt(ptRoot(w), BV + 1);
         const [higher] = detect(ctxOf(w)).found.filter((x) => x.id === 'helper-stale') as [Finding];
         assert.strictEqual(higher.blocked, `mcp-bridge.js in ${ptRoot(w)} is newer than this plugin - update alfred-tools`);
         applyFixes(ctxOf(w), ['helper-stale'], { log: () => {} });
-        assert.match(fsx.readFileSync(bridge, 'utf8'), new RegExp(`^// alfred-tools mcp-bridge ${BV + 1}`), 'never rewritten');
+        assert.match(fs.readFileSync(bridge, 'utf8'), new RegExp(`^// alfred-tools mcp-bridge ${BV + 1}`), 'never rewritten');
     }
     finally { w.clean(); }
 });
@@ -1930,7 +1931,7 @@ test("npx-cache-entry finds a bridge registration's mcp-remote folder without pa
         const b = reg('sentry', BRIDGE(path.join(w.project, '.alfred-tools')), { scope: 'local' });
         const found = () => F.npxCacheEntryDetect(ctxFor({ platform: process.platform, project: w.project, registrations: [b], machine: npmAt(cache) }));
         assert.deepStrictEqual(found(), []);
-        fsx.mkdirSync(path.join(folder, 'node_modules'), { recursive: true });
+        fs.mkdirSync(path.join(folder, 'node_modules'), { recursive: true });
         const [f] = found() as [Finding];
         assert.deepStrictEqual([f.id, f.name, f.proposal], ['npx-cache-entry', 'sentry', { path: folder, what: 'mcp-remote@0.16.0' }]);
     }
@@ -1945,15 +1946,15 @@ test('a 0.4.x own server is skipped before list-import: fix all leaves it byte-i
     {
         // two rows would fire on it: no python request, no telemetry setting
         const entry = fresh('serena', process.platform, process.arch);
-        const theirs = { command: 'uvx', args: entry.args!.filter((a, i, all) => a !== '--python' && all[i - 1] !== '--python'), env: { SERENA_HOME: entry.env!.SERENA_HOME } } as ServerEntry;
+        const theirs = { command: 'uvx', args: noPython(entry).args, env: { SERENA_HOME: entry.env!.SERENA_HOME } } as ServerEntry;
         seed(w, 'serena', 'local', theirs);
         const root = path.join(w.project, '.alfred-tools');
         fs.mkdirSync(root, { recursive: true });
-        fs.writeFileSync(path.join(root, 'preferred-tools.json'), JSON.stringify({ version: 1, servers: [{ name: 'serena', scope: 'local', fingerprint: X.fingerprintOf(theirs, catalog), choice: 'own' }] }));
+        fs.writeFileSync(path.join(root, 'preferred-tools.json'), JSON.stringify({ version: 1, servers: [{ name: 'serena', scope: 'local', fingerprint: existingLib.fingerprintOf(theirs, catalog), choice: 'own' }] }));
         const before = (account.readAccount(w.env, w.project).local as Record<string, ServerEntry> & { serena?: ServerEntry }).serena;
         assert.deepStrictEqual(detectAll(ctxOf(w)).own, [{ name: 'serena', scope: 'local' }]);
-        const lines: string[] = [];
-        const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log: (...a) => lines.push(a.join(' ')) });
+        const { lines, log } = logged();
+        const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
         assert.deepStrictEqual((account.readAccount(w.env, w.project).local as Record<string, ServerEntry> & { serena?: ServerEntry }).serena, before, 'byte-identical');
         const list = JSON.parse(fs.readFileSync(path.join(root, 'mcps.json'), 'utf8'));
@@ -1963,8 +1964,7 @@ test('a 0.4.x own server is skipped before list-import: fix all leaves it byte-i
 });
 
 // ---- 0.5.0: list-import, and the file pass (spec D1, D9) ---------------------------------------------------------------
-const C7_HOSTED = { type: 'http', url: 'https://mcp.context7.com/mcp' };
-const listAt = (root: string) => { const f = path.join(root, 'mcps.json'); return fsx.existsSync(f) ? readJson(f) : null; };
+const listAt = (root: string) => { const f = path.join(root, 'mcps.json'); return fs.existsSync(f) ? readJson(f) : null; };
 const recordAt = (root: string, servers: unknown) => put(path.join(root, 'preferred-tools.json'), JSON.stringify({ version: 1, servers }));
 const OWN_X = { name: 'x', scope: 'local', fingerprint: 'pkg:x', choice: 'own' };
 
@@ -1974,7 +1974,7 @@ test('list-import writes each managed registration with clients claude and moves
     try
     {
         seed(w, 'serena', 'project', fresh('serena', process.platform, process.arch, 'project'));
-        seed(w, 'context7', 'user', C7_HOSTED);
+        seed(w, 'context7', 'user', C7);
         const proot = path.join(w.project, '.alfred-tools');
         recordAt(proot, [OWN_X]);
         const l = logged();
@@ -1983,8 +1983,8 @@ test('list-import writes each managed registration with clients claude and moves
         const list = listAt(proot);
         assert.deepStrictEqual(list.servers.map((s: ListServer) => [s.name, s.scope, s.clients]), [['serena', 'project', ['claude']]]);
         assert.deepStrictEqual(list.own, [OWN_X]);
-        assert.ok(fsx.existsSync(path.join(proot, 'preferred-tools.json.0.4.bak')), l.text());
-        assert.ok(!fsx.existsSync(path.join(proot, 'preferred-tools.json')));
+        assert.ok(fs.existsSync(path.join(proot, 'preferred-tools.json.0.4.bak')), l.text());
+        assert.ok(!fs.existsSync(path.join(proot, 'preferred-tools.json')));
         assert.deepStrictEqual(listAt(path.join(w.home, '.alfred-tools')).servers.map((s: ListServer) => [s.name, s.scope, s.clients]), [['context7', 'user', ['claude']]]);
         assert.deepStrictEqual(res.applied.map((f) => f.id), ['list-import', 'list-import']);
         // a second run finds nothing
@@ -1998,16 +1998,16 @@ test('list-import into a family with no root writes its .gitignore first and rec
     const w = world();
     try
     {
-        seed(w, 'context7', 'user', C7_HOSTED);
+        seed(w, 'context7', 'user', C7);
         const data = path.join(w.dir, 'data');
         const ctx = ctxData(w, data);
-        const [f] = ctx.catalog && detectAll(ctx).found.filter((x) => x.id === 'list-import') as [Finding];
+        const [f] = detectAll(ctx).found.filter((x) => x.id === 'list-import') as [Finding];
         const groot = path.join(w.home, '.alfred-tools');
         assert.deepStrictEqual([f.name, f.scope, f.family, f.record], [path.join(groot, 'mcps.json'), null, 'global', null]);
         assert.deepStrictEqual(F.listImportSteps(f, ctx).map((s) => s.op), ['root-ignore', 'list-write', 'record-root']);
         const l = logged();
         assert.strictEqual(applyFixes(ctx, ['list-import'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(path.join(groot, '.gitignore'), 'utf8'), rootsLib.GITIGNORE);
+        assert.strictEqual(fs.readFileSync(path.join(groot, '.gitignore'), 'utf8'), rootsLib.GITIGNORE);
         assert.strictEqual(readJson(path.join(data, 'roots.json')).global, groot);
         assert.deepStrictEqual(listAt(groot).servers.map((s: ListServer) => s.name), ['context7']);
     }
@@ -2019,15 +2019,15 @@ test('retire-record after a rollback keeps both backups and list-import finds no
     const w = world();
     try
     {
-        seed(w, 'context7', 'local', C7_HOSTED);
+        seed(w, 'context7', 'local', C7);
         const proot = path.join(w.project, '.alfred-tools');
         recordAt(proot, [OWN_X]);
         put(path.join(proot, 'preferred-tools.json.0.4.bak'), 'the first backup\n');
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['list-import'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(path.join(proot, 'preferred-tools.json.0.4.bak'), 'utf8'), 'the first backup\n');
+        assert.strictEqual(fs.readFileSync(path.join(proot, 'preferred-tools.json.0.4.bak'), 'utf8'), 'the first backup\n');
         assert.deepStrictEqual(readJson(path.join(proot, 'preferred-tools.json.0.4.bak.2')).servers, [OWN_X]);
-        assert.ok(!fsx.existsSync(path.join(proot, 'preferred-tools.json')));
+        assert.ok(!fs.existsSync(path.join(proot, 'preferred-tools.json')));
         assert.deepStrictEqual(ids(detectAll(ctxOf(w)).found.filter((f) => f.id === 'list-import')), []);
     }
     finally { w.clean(); }
@@ -2042,7 +2042,7 @@ test('the file pass runs after the registration pass, detects on what it wrote, 
         const entry = fresh('serena', process.platform, process.arch, 'local', { project: w.project, home: w.home });
         put(path.join(w.project, '.alfred-tools', 'serena', 'serena-context.yml'), rootsLib.shippedSource('serenaContext'));
         leaveConfig(path.join(w.project, '.alfred-tools', 'serena'));
-        seed(w, 'serena', 'local', { ...entry, args: entry.args!.filter((a, i, all) => a !== '--python' && all[i - 1] !== '--python') });
+        seed(w, 'serena', 'local', noPython(entry));
         const l = logged();
         const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
@@ -2061,9 +2061,9 @@ test("install's first touch retires the old record, and a configure 'manage' ans
     const w = world();
     try
     {
-        seed(w, 'context7', 'local', C7_HOSTED);
+        seed(w, 'context7', 'local', C7);
         const proot = path.join(w.project, '.alfred-tools');
-        recordAt(proot, [{ name: 'context7', scope: 'local', fingerprint: X.fingerprintOf(C7_HOSTED, catalog), choice: 'own' }, OWN_X]);
+        recordAt(proot, [{ name: 'context7', scope: 'local', fingerprint: existingLib.fingerprintOf(C7, catalog), choice: 'own' }, OWN_X]);
         const inv0 = inventory.buildInventory({ project: w.project, env: w.env });
         assert.strictEqual(inv0.registrations.find((r) => r.name === 'context7')!.choice, 'own');
         const p = plan(inv0, { existing: { 'mcp:context7~local': 'manage' } }, { home: w.home, env: w.env });
@@ -2074,7 +2074,7 @@ test("install's first touch retires the old record, and a configure 'manage' ans
         const list = listAt(proot);
         // x's server is gone, so its own entry goes, as 0.4.x dropped it
         assert.deepStrictEqual([list.servers.map((s: ListServer) => s.name), list.own], [['context7'], []]);
-        assert.ok(!fsx.existsSync(path.join(proot, 'preferred-tools.json')) && fsx.existsSync(path.join(proot, 'preferred-tools.json.0.4.bak')));
+        assert.ok(!fs.existsSync(path.join(proot, 'preferred-tools.json')) && fs.existsSync(path.join(proot, 'preferred-tools.json.0.4.bak')));
         applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp2'), log: () => {} });
         const inv1 = inventory.buildInventory({ project: w.project, env: w.env });
         assert.strictEqual(inv1.registrations.find((r) => r.name === 'context7')!.choice, null, 'managed');
@@ -2102,7 +2102,7 @@ test('read-guard finds a root with .mcps-secrets and no rule, applies deny-read,
         assert.deepStrictEqual(readJson(settingsOf(w)), { permissions: { deny: ['Bash(rm:*)', 'Read(//**/.mcps-secrets)'] }, theme: 'dark' });
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'read-guard'), []);
         // the sign-in folder adds its own rule
-        fsx.mkdirSync(path.join(proot, 'mcp-remote-v1'));
+        fs.mkdirSync(path.join(proot, 'mcp-remote-v1'));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'read-guard').map((f) => f.rules), [['Read(//**/mcp-remote-v1/**)']]);
     }
     finally { w.clean(); }
@@ -2150,10 +2150,10 @@ test('read-guard finds every config dir with the plugin', () =>
         assert.deepStrictEqual(readJson(path.join(dirs['-personal']!, 'settings.json')), { theme: 'dark', permissions: { deny: ['Bash(rm:*)', SECRETS_RULE] } });
         assert.deepStrictEqual(readJson(path.join(dirs['-old']!, 'settings.json')), { permissions: { deny: [SECRETS_RULE] } });
         // the others are as they were: no file for the dir with no record, '{}' for the broken one, the current one unchanged
-        assert.ok(!fsx.existsSync(path.join(dirs['-other']!, 'settings.json')));
+        assert.ok(!fs.existsSync(path.join(dirs['-other']!, 'settings.json')));
         assert.deepStrictEqual(readJson(path.join(dirs['-broken']!, 'settings.json')), {});
         assert.deepStrictEqual(readJson(path.join(dirs['']!, 'settings.json')), { permissions: { deny: [SECRETS_RULE] } });
-        assert.ok(!fsx.existsSync(path.join(w.home, '.claudeish', 'settings.json')));
+        assert.ok(!fs.existsSync(path.join(w.home, '.claudeish', 'settings.json')));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'read-guard'), []);
         // update's summary says the dir and that it keeps its own plugin data
         const note = l.lines.find((line) => line.startsWith('note: ') && line.includes(dirs['-personal']!));
@@ -2169,7 +2169,7 @@ test('read-guard in another config dir with no settings file creates it with the
     {
         const dirs = otherDirsWorld(w);
         const file = path.join(dirs['-old']!, 'settings.json');
-        assert.ok(!fsx.existsSync(file));
+        assert.ok(!fs.existsSync(file));
         assert.strictEqual(applyFixes(ctxOf(w), ['read-guard'], { tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
         assert.deepStrictEqual(readJson(file), { permissions: { deny: [SECRETS_RULE] } });
     }
@@ -2190,7 +2190,7 @@ test('a settings file that is not an object is named, never written', () =>
         assert.strictEqual(found[0]!.blocked, `add ${SECRETS_RULE} to permissions.deny yourself`);
         const l = logged();
         applyFixes(ctxOf(w), ['read-guard'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
-        assert.strictEqual(fsx.readFileSync(file, 'utf8'), '[1, 2]');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), '[1, 2]');
         assert.ok(l.lines.some((line) => line.startsWith('skipped read-guard') && line.includes(file)), l.text());
     }
     finally { w.clean(); }
@@ -2202,7 +2202,7 @@ test('read-guard never opens a file in mcp-remote-v1 or .mcps-secrets', () =>
 {
     const w = world();
     const opened: string[] = [];
-    const spy = (name: string) => { const orig = (fsx as unknown as Record<string, Spied>)[name]!; (fsx as unknown as Record<string, Spied>)[name] = function (this: unknown, p: unknown, ...rest: unknown[]) { opened.push(String(p)); return orig.call(this, p, ...rest); }; return () => { (fsx as unknown as Record<string, Spied>)[name] = orig; }; };
+    const spy = (name: string) => { const orig = (fs as unknown as Record<string, Spied>)[name]!; (fs as unknown as Record<string, Spied>)[name] = function (this: unknown, p: unknown, ...rest: unknown[]) { opened.push(String(p)); return orig.call(this, p, ...rest); }; return () => { (fs as unknown as Record<string, Spied>)[name] = orig; }; };
     let undo: (() => void)[] = [];
     try
     {
@@ -2235,7 +2235,7 @@ test('serena-context rewrites --context and writes the file first', () =>
         assert.strictEqual(res.failed, null, l.text());
         const want = path.join(ptRoot(w), 'serena', 'serena-context.yml');
         assert.strictEqual(ctxArg(localEntry(w, 'serena')!), want);
-        assert.strictEqual(fsx.readFileSync(want, 'utf8'), rootsLib.shippedSource('serenaContext'));
+        assert.strictEqual(fs.readFileSync(want, 'utf8'), rootsLib.shippedSource('serenaContext'));
         assert.ok(l.text().indexOf(`wrote ${want}`) < l.text().indexOf('rewrote \'serena\''), 'the file is written before the registration');
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'serena-context'), []);
     }
@@ -2257,15 +2257,15 @@ test('serena-context fires on the root copy and on a missing file', () =>
         seed(w, 'serena', 'local', named(rootCopy));
         assert.deepStrictEqual(foundFor().map((f) => [f.name, f.want]), [['serena', want]]);
         // the home's path with no file there is found too
-        fsx.rmSync(rootCopy);
+        fs.rmSync(rootCopy);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['serena-context'], { tmp: path.join(w.dir, 'tmp0'), log: l.log }).failed, null, l.text());
         assert.deepStrictEqual(foundFor(), [], 'the repoint writes the home copy');
-        fsx.rmSync(want);
+        fs.rmSync(want);
         assert.deepStrictEqual(foundFor().map((f) => [f.name, f.want]), [['serena', want]], 'the registration names the home and the file is not there');
         const l2 = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['serena-context'], { tmp: path.join(w.dir, 'tmp1'), log: l2.log }).failed, null, l2.text());
-        assert.strictEqual(fsx.readFileSync(want, 'utf8'), rootsLib.shippedSource('serenaContext'));
+        assert.strictEqual(fs.readFileSync(want, 'utf8'), rootsLib.shippedSource('serenaContext'));
         assert.deepStrictEqual(foundFor(), []);
         // alfred-code's home keeps the root's path: nothing to move
         const alfredHome = path.join(w.project, '.alfred', 'serena', 'home');
@@ -2291,9 +2291,9 @@ test('the root\'s old copy goes only when unedited and unnamed', () =>
         seedOld(a);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(a), ['serena-context'], { tmp: path.join(a.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.ok(!fsx.existsSync(rootCopy(a)), l.text());
+        assert.ok(!fs.existsSync(rootCopy(a)), l.text());
         assert.ok(l.text().includes(`removed ${rootCopy(a)}`), l.text());
-        assert.strictEqual(fsx.readFileSync(path.join(home(a), 'serena-context.yml'), 'utf8'), rootsLib.shippedSource('serenaContext'));
+        assert.strictEqual(fs.readFileSync(path.join(home(a), 'serena-context.yml'), 'utf8'), rootsLib.shippedSource('serenaContext'));
         assert.strictEqual(ctxArg(localEntry(a, 'serena')!), path.join(home(a), 'serena-context.yml'));
     }
     finally { a.clean(); }
@@ -2305,7 +2305,7 @@ test('the root\'s old copy goes only when unedited and unnamed', () =>
         seedOld(b);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(b), ['serena-context'], { tmp: path.join(b.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.ok(fsx.existsSync(rootCopy(b)));
+        assert.ok(fs.existsSync(rootCopy(b)));
         assert.ok(l.text().includes(`left ${rootCopy(b)} - edited by hand`), l.text());
     }
     finally { b.clean(); }
@@ -2318,7 +2318,7 @@ test('the root\'s old copy goes only when unedited and unnamed', () =>
         seed(c, 'theirs', 'local', { command: 'node', args: ['their-launcher.js', '--context', rootCopy(c)] });
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(c), ['serena-context'], { tmp: path.join(c.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.ok(fsx.existsSync(rootCopy(c)));
+        assert.ok(fs.existsSync(rootCopy(c)));
         assert.ok(l.text().includes(`left ${rootCopy(c)} - still named by theirs`), l.text());
     }
     finally { c.clean(); }
@@ -2337,10 +2337,10 @@ test('helper-missing covers serena\'s context file', () =>
         assert.deepStrictEqual(found.map((f) => f.name), [want]);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['helper-missing'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(want, 'utf8'), rootsLib.shippedSource('serenaContext'));
-        assert.ok(!fsx.existsSync(path.join(ptRoot(w), 'package.json')), 'a YAML file needs no package.json');
+        assert.strictEqual(fs.readFileSync(want, 'utf8'), rootsLib.shippedSource('serenaContext'));
+        assert.ok(!fs.existsSync(path.join(ptRoot(w), 'package.json')), 'a YAML file needs no package.json');
         // a lower one is helper-stale
-        fsx.writeFileSync(want, rootsLib.shippedSource('serenaContext').replace(/^# alfred-tools serena-context \d+/, '# alfred-tools serena-context 0'));
+        fs.writeFileSync(want, rootsLib.shippedSource('serenaContext').replace(/^# alfred-tools serena-context \d+/, '# alfred-tools serena-context 0'));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'helper-stale').map((f) => f.name), [want]);
     }
     finally { w.clean(); }
@@ -2364,7 +2364,7 @@ test('serena-base-modes: Apply all found runs the op and the finding is gone', (
         const l = logged();
         const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.match(fsx.readFileSync(cfg, 'utf8'), /^base_modes: \[\]\nauth_secret: s3cr3t-fixture\nproject_serena_folder_location: .*\n$/, 'base_modes is emptied and the folder key appended: apply all runs both rows');
+        assert.match(fs.readFileSync(cfg, 'utf8'), /^base_modes: \[\]\nauth_secret: s3cr3t-fixture\nproject_serena_folder_location: .*\n$/, 'base_modes is emptied and the folder key appended: apply all runs both rows');
         assert.ok(!l.text().includes('s3cr3t'));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'serena-base-modes'), []);
         // an alfred-code 2.x home is never found
@@ -2389,7 +2389,7 @@ test('serena-project-folder finds a home without the key and names in-tree .sere
         const proj = path.join(w.dir, 'repos', 'shop');
         const clean = path.join(w.dir, 'repos', 'clean');
         put(path.join(proj, '.serena', 'project.yml'), 'project_name: shop\n');
-        fsx.mkdirSync(clean, { recursive: true });
+        fs.mkdirSync(clean, { recursive: true });
         const cfg = path.join(home, 'serena_config.yml');
         put(cfg, `projects:\n- ${proj}\n- ${clean}\nbase_modes: []\nauth_secret: s3cr3t-fixture\n`);
         const found = detectAll(ctxOf(w)).found.filter((f) => f.id === 'serena-project-folder');
@@ -2398,18 +2398,18 @@ test('serena-project-folder finds a home without the key and names in-tree .sere
         const l = logged();
         const res = applyFixes(ctxOf(w), ['serena-project-folder'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(cfg, 'utf8'), `projects:\n- ${proj}\n- ${clean}\nbase_modes: []\nauth_secret: s3cr3t-fixture\n${serenaFolderLine(home)}\n`);
+        assert.strictEqual(fs.readFileSync(cfg, 'utf8'), `projects:\n- ${proj}\n- ${clean}\nbase_modes: []\nauth_secret: s3cr3t-fixture\n${serenaFolderLine(home)}\n`);
         assert.ok(l.text().includes(`serena keeps using ${path.join(proj, '.serena')} - the project has no .git, so serena would lose the project`), l.text());
         assert.ok(!l.text().includes(`${clean}/.serena`), 'a project with no in-tree folder is not named');
         assert.ok(!l.text().includes('s3cr3t'));
-        assert.ok(fsx.existsSync(path.join(proj, '.serena', 'project.yml')), 'a project with no .git keeps its folder');
+        assert.ok(fs.existsSync(path.join(proj, '.serena', 'project.yml')), 'a project with no .git keeps its folder');
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'serena-project-folder'), []);
         // a home with no config yet is found, and the fix writes the file
         const bare = path.join(ptRoot(w), 'bare');
         seed(w, 'serena2', 'project', { ...e, env: { ...e.env, SERENA_HOME: bare } });
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'serena-project-folder').map((f) => f.name), [path.join(bare, 'serena_config.yml')]);
         assert.strictEqual(applyFixes(ctxOf(w), ['serena-project-folder'], { tmp: path.join(w.dir, 'tmp2'), log: l.log }).failed, null, l.text());
-        assert.match(fsx.readFileSync(path.join(bare, 'serena_config.yml'), 'utf8'), /^projects: \[\]\nbase_modes: \[\]\nproject_serena_folder_location: /);
+        assert.match(fs.readFileSync(path.join(bare, 'serena_config.yml'), 'utf8'), /^projects: \[\]\nbase_modes: \[\]\nproject_serena_folder_location: /);
         // an alfred-code 2.x home and a $ home are not found
         const alfredHome = path.join(w.project, '.alfred', 'serena', 'home');
         put(path.join(alfredHome, 'serena_config.yml'), 'base_modes: []\n');
@@ -2452,8 +2452,8 @@ test('serena-project-folder moves a movable .serena folder to the home, also whe
         const l = logged();
         const res = applyFixes(ctxOf(w), ['serena-project-folder'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.ok(fsx.existsSync(path.join(home, 'projects', 'shop', 'project.yml')), 'the folder is under the home');
-        assert.ok(!fsx.existsSync(path.join(shop, '.serena')), 'and gone from the project');
+        assert.ok(fs.existsSync(path.join(home, 'projects', 'shop', 'project.yml')), 'the folder is under the home');
+        assert.ok(!fs.existsSync(path.join(shop, '.serena')), 'and gone from the project');
         assert.match(l.text(), /restart Claude Code so serena reads the moved folder/);
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'serena-project-folder'), [], 'nothing left to move');
     }
@@ -2470,8 +2470,8 @@ test('serena-project-folder with the key unset sets it and then moves a movable 
         const l = logged();
         const res = applyFixes(ctxOf(w), ['serena-project-folder'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.ok(fsx.readFileSync(cfg, 'utf8').includes(serenaFolderLine(home)), 'the key is set');
-        assert.ok(fsx.existsSync(path.join(home, 'projects', 'shop', 'project.yml')) && !fsx.existsSync(path.join(shop, '.serena')));
+        assert.ok(fs.readFileSync(cfg, 'utf8').includes(serenaFolderLine(home)), 'the key is set');
+        assert.ok(fs.existsSync(path.join(home, 'projects', 'shop', 'project.yml')) && !fs.existsSync(path.join(shop, '.serena')));
     }
     finally { w.clean(); }
 });
@@ -2497,8 +2497,8 @@ test('serena-project-folder is not found with the key set when no folder can mov
         assert.match(finding.found, /is there already/);
         const res = applyFixes(ctxOf(w), ['serena-project-folder'], { tmp: path.join(w.dir, 'tmp'), log: () => {} });
         assert.strictEqual(res.failed, null);
-        for (const kept of [bare, tracked, taken]) assert.ok(fsx.existsSync(path.join(kept, '.serena', 'project.yml')), `${kept} keeps its folder`);
-        assert.ok(fsx.existsSync(path.join(home, 'projects', 'shop', 'project.yml')));
+        for (const kept of [bare, tracked, taken]) assert.ok(fs.existsSync(path.join(kept, '.serena', 'project.yml')), `${kept} keeps its folder`);
+        assert.ok(fs.existsSync(path.join(home, 'projects', 'shop', 'project.yml')));
     }
     finally { w.clean(); }
 });
@@ -2517,12 +2517,12 @@ test('a 0.4.x root .gitignore gains !mcp-bridge.js and !serena-context.yml from 
         // the plan that writes serena-context.yml plans the root's .gitignore first
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['serena-context'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.strictEqual(fsx.readFileSync(path.join(ptRoot(w), '.gitignore'), 'utf8'), `${OLD}!mcp-bridge.js\n!serena-context.yml\n!macos-mcp.toml\n`);
+        assert.strictEqual(fs.readFileSync(path.join(ptRoot(w), '.gitignore'), 'utf8'), `${OLD}!mcp-bridge.js\n!serena-context.yml\n!macos-mcp.toml\n`);
         assert.strictEqual(rootsLib.gitIgnores(path.join(ptRoot(w), 'mcp-bridge.js')), false);
         assert.strictEqual(rootsLib.gitIgnores(path.join(ptRoot(w), '.mcps-secrets')), true, 'the key file stays ignored');
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'root-ignore'), []);
         // fix root-ignore on its own: a root holding mcp-bridge.js under the old .gitignore
-        fsx.writeFileSync(path.join(ptRoot(w), '.gitignore'), OLD);
+        fs.writeFileSync(path.join(ptRoot(w), '.gitignore'), OLD);
         put(path.join(ptRoot(w), 'mcp-bridge.js'), rootsLib.shippedSource('bridge'));
         put(path.join(ptRoot(w), 'serena-context.yml'), rootsLib.shippedSource('serenaContext'));
         const [f] = detectAll(ctxOf(w)).found.filter((x) => x.id === 'root-ignore') as [Finding];
@@ -2562,11 +2562,10 @@ const installBoth = (w: World, answers: Answers) =>
     assert.deepStrictEqual(p.errors, []);
     assert.strictEqual(apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
 };
-const noPython = (e: ServerEntry) => ({ ...e, args: e.args!.filter((a, i, all) => a !== '--python' && all[i - 1] !== '--python') });
 
-test('a windows-npx-cmd repair on an entry with cursor ends with list-write and cursor-write, and a fix run after it finds no drift', () =>
+test('a uvx-python repair on an entry with cursor ends with list-write and cursor-write, and a fix run after it finds no drift', () =>
 {
-    // windows-npx-cmd fires on win32 alone; uvx-python is the same registration repair on every OS (Task 13 ruling)
+    // the registration repair windows-npx-cmd makes on win32 alone, made by uvx-python on every OS (Task 13 ruling)
     const w = world();
     try
     {
@@ -2592,7 +2591,7 @@ test('a windows-npx-cmd repair on an entry with cursor ends with list-write and 
         const now = localEntry(w, 'serena');
         assert.ok(now!.args!.includes('--python'));
         const row = catalog.byId.get('serena');
-        assert.deepStrictEqual(readJson(listFile).servers[0].entry, kept5.maskCredentials(now, row), 'the list holds the repaired registration');
+        assert.deepStrictEqual(readJson(listFile).servers[0].entry, kept.maskCredentials(now, row), 'the list holds the repaired registration');
         assert.deepStrictEqual(readJson(cursorFile).mcpServers.serena, readJson(listFile).servers[0].entry, 'Cursor holds the list\'s entry');
         assert.deepStrictEqual(detect(ctxOf(w), 'uvx-python').found, []);
     }
@@ -2637,7 +2636,7 @@ test('token-sync with a key changed in .mcps-secrets refills ~/.cursor/mcp.json 
 // ---- the rename (spec D3) -----------------------------------------------------------------------------------------
 const moved = [{ from: '/h/.preferred-tools', to: '/h/.alfred-tools' }];
 const posixMachine = { platform: 'darwin', home: '/h', project: '/p' };
-const repoint = (entry: ServerEntry, list = moved, machine: Machine = posixMachine) => (F as unknown as { repointEntry: (e: ServerEntry, m: typeof moved, c: Machine) => ServerEntry }).repointEntry(entry, list, machine);
+const repoint = (entry: ServerEntry, list = moved, machine: Machine = posixMachine) => F.repointEntry(entry, list, machine);
 
 test('repointEntry rewrites each written form of a moved root and nothing else', () =>
 {
@@ -2678,12 +2677,12 @@ test('repointEntry on win32 matches case-insensitively and keeps the written cas
 // a 0.5.0 install whose files were moved: serena set up for both apps, then every place it is written named back to the
 // former folder while the folder itself is .alfred-tools - what a move leaves before root-repoint runs
 const formerOf = <T>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll('.alfred-tools', '.preferred-tools'));
-function movedSerena(w: World, { reg = true, list = true, cursor = true } = {})
+function movedSerena(w: World, { registration = true, list = true, cursor = true } = {})
 {
     installBoth(w, { picks: { serena: { scope: 'local' } } });
     const listFile = path.join(w.project, '.alfred-tools', 'mcps.json');
     const cursorFile = path.join(w.project, '.cursor', 'mcp.json');
-    if (reg)
+    if (registration)
     {
         const e = localEntry(w, 'serena')!;
         cli.runClaude(['mcp', 'remove', 'serena', '-s', 'local'], { cwd: w.project, env: w.env });
@@ -2733,7 +2732,7 @@ test('root-repoint with only the Cursor copy stale: no mcp-replace, the repair t
     const w = world();
     try
     {
-        const { cursorFile } = movedSerena(w, { reg: false, list: false });
+        const { cursorFile } = movedSerena(w, { registration: false, list: false });
         const [f] = detect(ctxOf(w), 'root-repoint').found as [Finding];
         assert.ok(f.tailOnly);
         const calls = w.writes().length;
@@ -2751,7 +2750,7 @@ test('root-repoint with only the list entry stale: no mcp-replace, the list entr
     const w = world();
     try
     {
-        const { listFile } = movedSerena(w, { reg: false, cursor: false });
+        const { listFile } = movedSerena(w, { registration: false, cursor: false });
         const calls = w.writes().length;
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['root-repoint'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
@@ -2767,7 +2766,7 @@ test('a Cursor copy changed by hand and naming the old root is advice, not a gat
     const w = world();
     try
     {
-        const { cursorFile } = movedSerena(w, { reg: false, list: false });
+        const { cursorFile } = movedSerena(w, { registration: false, list: false });
         const doc = readJson(cursorFile);
         doc.mcpServers.serena.args.push('--mine');
         writeJson(cursorFile, doc);
@@ -3218,7 +3217,7 @@ test('retired-plugin offers preferred-tools@envoydev with its text, outside the 
         writeJson(path.join(dir, 'preferred-tools-envoydev', 'roots.json'), mapOf({}));
         fs.mkdirSync(data);
         const open = detect(makeCtx({ inventory: ctx.inventory, catalog, machine: noMachine(), data, env: ctx.env })).found.filter((x) => x.id === 'retired-plugin') as [Finding];
-        assert.match(open[0]!.blocked!, /the roots map in .*preferred-tools-envoydev comes over first/);
+        assert.match(open[0].blocked!, /the roots map in .*preferred-tools-envoydev comes over first/);
         // running as the former id (an update during the release window), it never offers to uninstall itself
         const self = detect(makeCtx({ inventory: ctx.inventory, catalog, machine: noMachine(), data: path.join(dir, 'preferred-tools-envoydev'), env: ctx.env })).found.filter((x) => x.id === 'retired-plugin');
         assert.deepStrictEqual(self, []);
@@ -3319,7 +3318,7 @@ test('a mixed list adopts for Claude Code only and names the configure step', ()
         assert.strictEqual(listed.length, 1);
         assert.deepStrictEqual(listed[0].clients, ['claude']);
         assert.strictEqual(listed[0].cursorEntry, undefined);
-        assert.ok(!fsx.existsSync(path.join(w.project, '.cursor', 'mcp.json')), 'Cursor gets nothing');
+        assert.ok(!fs.existsSync(path.join(w.project, '.cursor', 'mcp.json')), 'Cursor gets nothing');
         assert.match(lines.text(), /my-sonarqube.*Claude Code only.*\/alfred-tools:configure.*Cursor/);
         assert.strictEqual(lines.lines.filter((line) => /Claude Code only/.test(line)).length, 1, 'the note is told once, though two findings carry it');
         assert.match(readJson(path.join(w.project, '.mcp.json')).mcpServers['my-sonarqube'].headersHelper, /mcp-headers\.js SONARQUBE_TOKEN Bearer --header SONARQUBE_ORG=SONARQUBE_ORG$/);
@@ -3345,7 +3344,7 @@ test('a blocked helper-foreign leaves Cursor\'s foreign-form copy; once the key 
         const copy = readJson(cursorFile).mcpServers['my-sonarqube'];
         assert.ok(copy.args.includes(path.join(pt, 'mcp-bridge.js')) && copy.args.includes('SONARQUBE_ORG=SONARQUBE_ORG'), JSON.stringify(copy));
         assert.strictEqual(copy.headersHelper, undefined);
-        assert.ok(fsx.existsSync(path.join(pt, 'mcp-bridge.js')));
+        assert.ok(fs.existsSync(path.join(pt, 'mcp-bridge.js')));
     }
     finally { w.clean(); }
 });
@@ -3364,13 +3363,13 @@ test('helper-foreign retires the old helper after the replace: removed from a ro
             assert.match(readJson(path.join(w.project, '.mcp.json')).mcpServers['my-sonarqube'].headersHelper, /mcp-headers\.js/, 'the registration runs the plugin\'s helper');
             if (outside)
             {
-                assert.ok(fsx.existsSync(companion), 'a file outside the roots is left');
+                assert.ok(fs.existsSync(companion), 'a file outside the roots is left');
                 assert.match(lines.text(), /mcp-headers-sonarqube\.js is no longer used.*left where it is - it is not directly in a root folder/);
                 assert.ok(!/removed .*mcp-headers-sonarqube/.test(lines.text()));
             }
             else
             {
-                assert.ok(!fsx.existsSync(companion), 'a file in a root, named by nothing now, is removed');
+                assert.ok(!fs.existsSync(companion), 'a file in a root, named by nothing now, is removed');
                 assert.ok(lines.text().includes(`removed ${companion}`), lines.text());
             }
         }
@@ -3417,8 +3416,8 @@ test('helper-foreign-file finds mcp-headers-<name> files in a root that no regis
         const lines = logged();
         const res = applyFixes(ctxOf(w), ['helper-foreign-file'], { tmp: path.join(w.dir, 'tmp'), log: lines.log });
         assert.strictEqual(res.failed, null, lines.text());
-        assert.ok(!fsx.existsSync(orphan) && !fsx.existsSync(orphanMjs), 'both are removed');
-        assert.ok(fsx.existsSync(companion) && fsx.existsSync(path.join(pt, 'mcp-headers.js')), 'a named file and the plugin\'s helper stay');
+        assert.ok(!fs.existsSync(orphan) && !fs.existsSync(orphanMjs), 'both are removed');
+        assert.ok(fs.existsSync(companion) && fs.existsSync(path.join(pt, 'mcp-headers.js')), 'a named file and the plugin\'s helper stay');
         assert.deepStrictEqual(found(), []);
     }
     finally { w.clean(); }
@@ -3468,7 +3467,7 @@ test('helper-foreign-file compares names without case on darwin and with case on
 // read-guard lists a config dir once, by its real path: a symlink to another dir or to the current one is no dir of its own
 function symlinkOr(t: { skip: (reason: string) => void }, target: string, link: string): boolean
 {
-    try { fsx.symlinkSync(target, link, 'dir'); return true; }
+    try { fs.symlinkSync(target, link, 'dir'); return true; }
     catch (error)
     {
         if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;

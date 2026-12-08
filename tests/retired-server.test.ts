@@ -1,4 +1,4 @@
-// Retired MCP rows (spec D3): the inventory and the table here; fix's retired-server row and update's offer (Task 6).
+// Retired MCP rows (spec D3): the inventory and the table here; fix's retired-server row and update's offer.
 import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
@@ -20,8 +20,7 @@ import { makeCtx as makeUpdateCtx, checkUpdates } from '../scripts/update/check.
 import { applyUpdates } from '../scripts/update/apply.ts';
 import { world, writeJson, readJson, accountWith } from './helpers.ts';
 import { noMachine, seed, ptRoot, localEntry, logged } from './fix-helpers.ts';
-import { fakeRegistry, NOW, noLsp, listed0 } from './update-helpers.ts';
-import type { Finding } from '../scripts/fix/types.ts';
+import { fakeRegistry, NOW, noLsp, listEntryOf } from './update-helpers.ts';
 import type { UpgradeOffer } from '../scripts/update/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { World } from './types.ts';
@@ -32,21 +31,26 @@ const projectKeyOf = (project: string) => (process.platform === 'win32' ? path.r
 const catalog = catalogLib.load();
 const RETIRED_ROW = { id: 'old-tool', fingerprints: [{ pkg: 'old-tool-mcp' }], since: '0.7.0', reason: 'test fixture: the vendor stopped it' };
 const OLD_TOOL: ServerEntry = { command: 'npx', args: ['-y', 'old-tool-mcp@1.0.0'] };
+const RETIRED_CATALOG = { ...catalog, retired: [RETIRED_ROW] };
+// a list in `root` that manages the retired server 'old'
+const listOld = (root: string, { scope = 'local', clients = ['claude'], own = [] as object[] } = {}) =>
+    writeJson(path.join(root, 'mcps.json'), { version: 1, servers: [{ name: 'old', scope, row: 'old-tool', route: 'local', clients, entry: OLD_TOOL, key: null }], own });
+// the 12-character hash a decline id carries for a project
+const declineHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 12);
 const build = (w: World, cat = catalog) => inventory.buildInventory({ project: w.project, env: w.env, catalog: cat });
 
 test("a registration a retired entry fingerprints reads retiredRow: managed while its list holds it, the user's otherwise (spec D3)", () => {
     const w = world();
     try
     {
-        const cat = { ...catalog, retired: [RETIRED_ROW] };
         accountWith(w, { local: { old: OLD_TOOL, mine: OLD_TOOL, kept: OLD_TOOL } });
-        writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [{ name: 'kept', scope: 'local', fingerprint: 'pkg:old-tool-mcp', choice: 'own' }] });
-        const i = build(w, cat);
+        listOld(ptRoot(w), { own: [{ name: 'kept', scope: 'local', fingerprint: 'pkg:old-tool-mcp', choice: 'own' }] });
+        const i = build(w, RETIRED_CATALOG);
         const at = (name: string) => i.registrations.find((r) => r.name === name)!;
         assert.deepStrictEqual([at('old').retiredRow, at('old').rowId, at('old').own], ['old-tool', null, false]);
         assert.deepStrictEqual([at('mine').retiredRow, at('mine').own], ['old-tool', true], 'no list entry: the user\'s');
         assert.deepStrictEqual([at('kept').retiredRow, at('kept').own], ['old-tool', true], 'left on its own: the user\'s');
-        assert.match(renderTable(i, cat), /Retired from the catalog: .*old \(local, retired in 0\.7\.0\)/);
+        assert.match(renderTable(i, RETIRED_CATALOG), /Retired from the catalog: .*old \(local, retired in 0\.7\.0\)/);
         // the shipped catalog retires nothing: the same launch is the user's own
         const shipped = build(w).registrations.find((r) => r.name === 'old')!;
         assert.deepStrictEqual([shipped.retiredRow, shipped.own], [undefined, true]);
@@ -71,7 +75,7 @@ test("an inherited registration a retired entry fingerprints stays the parent fo
     try
     {
         writeJson(path.join(w.dir, '.mcp.json'), { mcpServers: { above: OLD_TOOL } });
-        const above = build(w, { ...catalog, retired: [RETIRED_ROW] }).registrations.find((r) => r.name === 'above' && r.scope === 'inherited')!;
+        const above = build(w, RETIRED_CATALOG).registrations.find((r) => r.name === 'above' && r.scope === 'inherited')!;
         assert.deepStrictEqual([above.retiredRow, above.own], [undefined, true]);
     }
     finally { w.clean(); }
@@ -82,13 +86,12 @@ test('a list that carries a note or comes from the 0.4.x record holds no server 
     try
     {
         accountWith(w, { local: { old: OLD_TOOL } });
-        writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
-        const cat = { ...catalog, retired: [RETIRED_ROW] };
+        listOld(ptRoot(w));
         const inventoryOf = (extra: { note?: string; old?: string }) =>
         {
             const built = build(w);
             built.lists!.project = { ...built.lists!.project!, ...extra };
-            markRetired(built, cat);
+            markRetired(built, RETIRED_CATALOG);
             return built.registrations.find((r) => r.name === 'old')!;
         };
         assert.deepStrictEqual([inventoryOf({}).retiredRow, inventoryOf({}).own], ['old-tool', false], 'a plain list names it: managed');
@@ -100,7 +103,7 @@ test('a list that carries a note or comes from the 0.4.x record holds no server 
 
 // an emptied list is removed by writeList, so a missing file holds no entry
 const listedNames = (file: string): string[] => (fs.existsSync(file) ? readJson(file).servers.map((server: { name: string }) => server.name) : []);
-const retiredCtx = (w: World, data: string | null = null, env = w.env, project = w.project) => { const cat = { ...catalog, retired: [RETIRED_ROW] }; return makeCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: cat, data }), catalog: cat, env, machine: noMachine(), data }); };
+const retiredCtx = (w: World, data: string | null = null, env = w.env, project = w.project) => makeCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: RETIRED_CATALOG, data }), catalog: RETIRED_CATALOG, env, machine: noMachine(), data });
 
 test("retired-server offers a managed retired server for removal, never one off the list; removing it drops its list entry and Cursor's copy (spec D3)", () =>
 {
@@ -109,11 +112,11 @@ test("retired-server offers a managed retired server for removal, never one off 
     {
         seed(w, 'old', 'local', OLD_TOOL);
         seed(w, 'mine', 'local', OLD_TOOL);
-        writeJson(path.join(ptRoot(w), 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude', 'cursor'], entry: OLD_TOOL, key: null }], own: [] });
+        listOld(ptRoot(w), { clients: ['claude', 'cursor'] });
         writeJson(path.join(w.project, '.cursor', 'mcp.json'), { mcpServers: { old: OLD_TOOL } });
         const found = detectAll(retiredCtx(w)).found.filter((f) => f.id === 'retired-server');
         assert.deepStrictEqual(found.map((f) => [f.name, f.scope]), [['old', 'local']]);
-        const hash = createHash('sha256').update(projectKeyOf(w.project)).digest('hex').slice(0, 12);
+        const hash = declineHash(projectKeyOf(w.project));
         assert.strictEqual(found[0]!.declineId, `mcp:old:${hash}`);
         assert.match(renderFixes(detectAll(retiredCtx(w))), new RegExp(`retired-declined=mcp:old:${hash}~local`));
         const out = logged();
@@ -134,10 +137,12 @@ test('retired-server: a decline is advice from then on, in this project only (sp
     try
     {
         seed(w, 'old', 'local', OLD_TOOL);
-        writeJson(path.join(ptRoot(w), 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
-        const [f] = detectAll(retiredCtx(w, data)).found.filter((x) => x.id === 'retired-server') as [Finding];
+        listOld(ptRoot(w));
+        const [f] = detectAll(retiredCtx(w, data)).found.filter((x) => x.id === 'retired-server');
+        assert.ok(f);
         applyFixes(retiredCtx(w, data), ['none'], { input: { 'retired-declined': `${f.declineId}~local` }, log: () => {} });
-        const [again] = detectAll(retiredCtx(w, data)).found.filter((x) => x.id === 'retired-server') as [Finding];
+        const [again] = detectAll(retiredCtx(w, data)).found.filter((x) => x.id === 'retired-server');
+        assert.ok(again);
         assert.deepStrictEqual([again.declined, Boolean(again.blocked)], [true, true]);
         assert.ok(localEntry(w, 'old'), 'nothing removed');
     }
@@ -147,7 +152,7 @@ test('retired-server: a decline is advice from then on, in this project only (sp
 const seedRetired = (w: World, project = w.project) =>
 {
     assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'old', JSON.stringify(OLD_TOOL), '-s', 'local'], { cwd: project, env: w.env }).status, 0);
-    writeJson(path.join(project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
+    listOld(path.join(project, '.alfred-tools'));
 };
 
 test('update offers a retired server once under New ways to pass data; an install between keeps its list entry; a decline holds in this project only; the removal applies (spec D3)', async () =>
@@ -156,22 +161,21 @@ test('update offers a retired server once under New ways to pass data; an instal
     const data = path.join(w.dir, 'data');
     try
     {
-        const cat = { ...catalog, retired: [RETIRED_ROW] };
-        const ctxAt = (project: string) => makeUpdateCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: cat, data }), project, catalog: cat, env: w.env, machine: noLsp, registry: fakeRegistry({}), now: NOW, refresh: false, data });
+        const ctxAt = (project: string) => makeUpdateCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: RETIRED_CATALOG, data }), project, catalog: RETIRED_CATALOG, env: w.env, machine: noLsp, registry: fakeRegistry({}), now: NOW, refresh: false, data });
         seedRetired(w);
         // an install between the release and the update: the list keeps the retired entry, and inventory reads it retiredRow
-        const p = plan(inventory.buildInventory({ project: w.project, env: w.env, catalog: cat }), { picks: { 'playwright-chrome': { scope: 'local' } } }, { home: w.home, env: w.env, catalog: cat });
+        const p = plan(inventory.buildInventory({ project: w.project, env: w.env, catalog: RETIRED_CATALOG }), { picks: { 'playwright-chrome': { scope: 'local' } } }, { home: w.home, env: w.env, catalog: RETIRED_CATALOG });
         assert.deepStrictEqual(p.errors, []);
         assert.strictEqual(apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
-        assert.ok(listed0(w, 'old'), 'the list still holds the retired entry');
-        const reg = inventory.buildInventory({ project: w.project, env: w.env, catalog: cat }).registrations.find((r) => r.name === 'old')!;
+        assert.ok(listEntryOf(w, 'old'), 'the list still holds the retired entry');
+        const reg = inventory.buildInventory({ project: w.project, env: w.env, catalog: RETIRED_CATALOG }).registrations.find((r) => r.name === 'old')!;
         assert.deepStrictEqual([reg.retiredRow, reg.own], ['old-tool', false]);
         const found = await checkUpdates(ctxAt(w.project));
         const offer = found.offers.find((o) => o.id === 'upgrade:retired-server:old~local') as UpgradeOffer | undefined;
         assert.ok(offer, found.offers.map((o) => o.id).join());
         // a retired registration has no row and no route: update offers it no pin move (offers-pins.ts:33-35 already holds)
         assert.ok(!found.offers.some((o) => o.id === 'mcp:old~local'), 'no pin offer for a retired server');
-        const declineId = `mcp:old:${createHash('sha256').update(projectKeyOf(w.project)).digest('hex').slice(0, 12)}`;
+        const declineId = `mcp:old:${declineHash(projectKeyOf(w.project))}`;
         assert.strictEqual(offer.declineId, declineId);
         assert.ok((offer.notes || []).some((note) => note.includes(`retired-declined=${declineId}~local`)));
         // another project with the same name: its own offer
@@ -197,22 +201,21 @@ test("a retired managed server is never called the user's own in a change plan; 
     const w = world();
     try
     {
-        const cat = { ...catalog, retired: [RETIRED_ROW] };
         accountWith(w, { local: { old: OLD_TOOL } });
-        writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
-        const i = build(w, cat);
+        listOld(ptRoot(w));
+        const i = build(w, RETIRED_CATALOG);
         const old = i.registrations.find((r) => r.name === 'old')!;
         assert.deepStrictEqual([old.rowId, old.own, isManaged(old)], [null, false, true]);
-        const changed = plan(i, { change: { 'mcp:old~local': { name: 'renamed' } } }, { home: w.home, env: w.env, catalog: cat });
+        const changed = plan(i, { change: { 'mcp:old~local': { name: 'renamed' } } }, { home: w.home, env: w.env, catalog: RETIRED_CATALOG });
         assert.strictEqual(changed.errors.length, 1);
         assert.match(changed.errors[0]!, /retired/);
         assert.ok(!/your own|matches no catalog row/.test(changed.errors[0]!), String(changed.errors[0]));
         // an unrelated install never upserts the retired entry into the list
-        const added = plan(i, { picks: { 'playwright-chrome': { scope: 'local' } } }, { home: w.home, env: w.env, catalog: cat });
+        const added = plan(i, { picks: { 'playwright-chrome': { scope: 'local' } } }, { home: w.home, env: w.env, catalog: RETIRED_CATALOG });
         const upserted = added.steps.flatMap((step) => (step.op === 'list-write' ? step.upserts.map((upsert) => upsert.server.name) : []));
         assert.ok(upserted.length > 0 && !upserted.includes('old'), upserted.join());
         // a remove takes the registration and drops its list entry
-        const removed = plan(i, { remove: [{ kind: 'mcp', name: 'old', scope: 'local' }] }, { home: w.home, env: w.env, catalog: cat });
+        const removed = plan(i, { remove: [{ kind: 'mcp', name: 'old', scope: 'local' }] }, { home: w.home, env: w.env, catalog: RETIRED_CATALOG });
         assert.deepStrictEqual(removed.errors, []);
         const dropped = removed.steps.flatMap((step) => (step.op === 'list-write' ? step.drops.map((drop) => drop.key) : []));
         assert.deepStrictEqual([removed.steps.some((step) => step.op === 'mcp-remove' && step.name === 'old'), dropped], [true, ['mcp:old~local']]);
@@ -226,20 +229,21 @@ test('a user-scope retired server has the decline id mcp:<name>, and a decline h
     const data = path.join(w.dir, 'data');
     try
     {
-        const cat = { ...catalog, retired: [RETIRED_ROW] };
         seed(w, 'old', 'user', OLD_TOOL);
-        writeJson(path.join(w.home, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'user', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
+        listOld(path.join(w.home, '.alfred-tools'), { scope: 'user' });
         const other = path.join(w.dir, 'other');
         fs.mkdirSync(other, { recursive: true });
-        const [here] = detectAll(retiredCtx(w, data)).found.filter((f) => f.id === 'retired-server') as [Finding];
+        const [here] = detectAll(retiredCtx(w, data)).found.filter((f) => f.id === 'retired-server');
+        assert.ok(here);
         assert.deepStrictEqual([here.scope, here.declineId], ['user', 'mcp:old']);
         assert.match(here.note || '', /retired-declined=mcp:old~user/);
         applyFixes(retiredCtx(w, data), ['none'], { input: { 'retired-declined': 'mcp:old~user' }, log: () => {} });
         for (const project of [w.project, other])
         {
-            const [again] = detectAll(retiredCtx(w, data, w.env, project)).found.filter((f) => f.id === 'retired-server') as [Finding];
+            const [again] = detectAll(retiredCtx(w, data, w.env, project)).found.filter((f) => f.id === 'retired-server');
+            assert.ok(again);
             assert.deepStrictEqual([again.declineId, again.declined], ['mcp:old', true], project);
-            const updateCtx = makeUpdateCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: cat, data }), project, catalog: cat, env: w.env, machine: noLsp, registry: fakeRegistry({}), now: NOW, refresh: false, data });
+            const updateCtx = makeUpdateCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: RETIRED_CATALOG, data }), project, catalog: RETIRED_CATALOG, env: w.env, machine: noLsp, registry: fakeRegistry({}), now: NOW, refresh: false, data });
             assert.ok(!(await checkUpdates(updateCtx)).offers.some((o) => o.id.startsWith('upgrade:retired-server:')), project);
         }
     }
@@ -252,7 +256,7 @@ test("a failed retired-server removal leaves the registration, its list entry an
     try
     {
         seed(w, 'old', 'local', OLD_TOOL);
-        writeJson(path.join(ptRoot(w), 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude', 'cursor'], entry: OLD_TOOL, key: null }], own: [] });
+        listOld(ptRoot(w), { clients: ['claude', 'cursor'] });
         writeJson(path.join(w.project, '.cursor', 'mcp.json'), { mcpServers: { old: OLD_TOOL } });
         const out = logged();
         const res = applyFixes(retiredCtx(w, null, { ...w.env, FAKE_CLAUDE_FAIL: 'mcp remove old' }), ['retired-server'], { log: out.log, tmp: path.join(w.dir, 'tmp') });
@@ -269,10 +273,9 @@ test("configure's remove of a retired managed server names its retired row in th
     const w = world();
     try
     {
-        const cat = { ...catalog, retired: [RETIRED_ROW] };
         accountWith(w, { local: { old: OLD_TOOL } });
-        writeJson(path.join(w.project, '.alfred-tools', 'mcps.json'), { version: 1, servers: [{ name: 'old', scope: 'local', row: 'old-tool', route: 'local', clients: ['claude'], entry: OLD_TOOL, key: null }], own: [] });
-        const removed = plan(build(w, cat), { remove: [{ kind: 'mcp', name: 'old', scope: 'local' }] }, { home: w.home, env: w.env, catalog: cat });
+        listOld(ptRoot(w));
+        const removed = plan(build(w, RETIRED_CATALOG), { remove: [{ kind: 'mcp', name: 'old', scope: 'local' }] }, { home: w.home, env: w.env, catalog: RETIRED_CATALOG });
         assert.deepStrictEqual(removed.errors, []);
         const step = removed.steps.find((candidate) => candidate.op === 'mcp-remove');
         assert.strictEqual(step && 'why' in step ? step.why : undefined, "remove 'old' (old-tool) at local scope");
@@ -285,9 +288,8 @@ test("configure's remove of a retired managed server names its retired row in th
 
 test('the decline id of a project: a posix path hashes as the raw text, a win32 path ignores its drive-letter case (spec D3)', () =>
 {
-    const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 12);
-    assert.strictEqual(declineIdOf('old', 'local', '/work/shop', 'darwin'), `mcp:old:${hash('/work/shop')}`);
-    assert.strictEqual(declineIdOf('old', 'local', '/work/shop', 'linux'), `mcp:old:${hash('/work/shop')}`);
+    assert.strictEqual(declineIdOf('old', 'local', '/work/shop', 'darwin'), `mcp:old:${declineHash('/work/shop')}`);
+    assert.strictEqual(declineIdOf('old', 'local', '/work/shop', 'linux'), `mcp:old:${declineHash('/work/shop')}`);
     assert.strictEqual(declineIdOf('old', 'local', 'C:\\work\\shop', 'win32'), declineIdOf('old', 'local', 'c:\\work\\shop', 'win32'));
     assert.notStrictEqual(declineIdOf('old', 'local', 'C:\\work\\shop', 'win32'), declineIdOf('old', 'local', 'C:\\work\\other', 'win32'));
     assert.strictEqual(declineIdOf('old', 'user', 'C:\\work\\shop', 'win32'), 'mcp:old', 'user scope holds no project');

@@ -20,7 +20,6 @@ import { plan } from '../../scripts/plan/plan.ts';
 import * as roots from '../../scripts/roots/roots.ts';
 import * as account from '../../scripts/core/account.ts';
 import { launcherParts } from '../../scripts/entries/launcher.ts';
-import { fill } from '../fake-mcp-http.ts';
 import type { McpAddStep } from '../../scripts/plan/types.ts';
 import type { Inventory } from '../../scripts/inventory/types.ts';
 import type { ServerEntry } from '../../scripts/core/types.ts';
@@ -28,7 +27,7 @@ import { Harness } from '../harness.ts';
 import { TOKEN_VARS as TOKENS } from '../helpers.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import * as serenaConfig from '../../scripts/apply/serena-config.ts';
-import { NETWORK, START_MS, expand, skipAll, stop, which } from './matrix-helpers.ts';
+import { NETWORK, START_MS, expand, skipAll, stop, which, fill } from './matrix-helpers.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-start-'));
 const h = new Harness({ root });
@@ -79,7 +78,7 @@ function initialize(entry: ServerEntry, cwd: string)
             out += d;
             for (const line of out.split('\n'))
             {
-                let msg;
+                let msg: { id?: number; result?: { serverInfo?: Started['info'] }; error?: unknown };
                 try { msg = JSON.parse(line); } catch { continue; }
                 if (msg.id === 1 && msg.result) return done({ ok: true, info: msg.result.serverInfo || {} });
                 if (msg.id === 1 && msg.error) return done({ ok: false, why: `initialize error: ${JSON.stringify(msg.error)}` });
@@ -154,15 +153,15 @@ for (const c of LOCAL)
         if (f.warnings.some((w) => /No active interactive desktop/.test(w))) return t.skip('NOT RUN: no interactive desktop in this session (the fetch ran)');
         assert.deepStrictEqual(f.warnings, [], f.text);
         t.diagnostic(`${c.row}: ${f.text.split('\n').filter((l) => /ok |skip |: Status/.test(l)).map((l) => l.trim()).join('; ')}`);
-        assert.match(f.status[0]!.out, /Connected/, `claude mcp get after fetch.js: ${f.status[0]!.out}`);
+        assert.match(f.status[0]!.out, /Connected/, `claude mcp get after fetch.ts: ${f.status[0]!.out}`);
         // then a start as the next session makes it, inside the start limit the session will have
         const got = await initialize(reg.entry, p);
         if (!got.ok && NETWORK.test(got.why!)) return t.skip(`NOT RUN: no network (${got.why!.slice(0, 160)})`);
         assert.ok(got.ok, `${c.row} did not start: ${got.why}`);
-        t.diagnostic(`${c.row} on ${process.platform}: ${`${got.info!.name || '?'} ${got.info!.version || ''}`.trim()}, answered in ${(got.ms / 1000).toFixed(1)}s after fetch.js`);
+        t.diagnostic(`${c.row} on ${process.platform}: ${`${got.info!.name || '?'} ${got.info!.version || ''}`.trim()}, answered in ${(got.ms / 1000).toFixed(1)}s after fetch.ts`);
         // the limit Claude Code will use: MCP_TIMEOUT in the throwaway settings, which the install wrote (start-timeout), else 30 s
         const limitMs = startLimitMs(h.account);
-        assert.ok(got.ms <= limitMs, `${c.row} answered in ${got.ms} ms, past Claude Code's ${limitMs} ms, even after fetch.js`);
+        assert.ok(got.ms <= limitMs, `${c.row} answered in ${got.ms} ms, past Claude Code's ${limitMs} ms, even after fetch.ts`);
         h.claude(p, ['mcp', 'remove', name, '-s', 'local']);
     });
 }
@@ -228,7 +227,8 @@ for (const id of catalog.tools.filter((r) => r.kind === 'mcp' && r.routes.remote
 {
     test(`answers: ${id} (remote) - the endpoint takes an MCP initialize`, { skip: skipAll, timeout: 60000 }, async (t) =>
     {
-        const pl = plan({ version: 1, os: process.platform, arch: process.arch, project: root, cli: { ok: true }, unreadable: [], registrations: [], plugins: [], marketplaces: [], alfredCodeEnabled: false, sources: {} } as unknown as Inventory, { picks: { [id]: { route: 'remote', scope: 'local' } } }, { home: h.home, env: {} });
+        const inventory: Inventory = { version: 1, os: process.platform, arch: process.arch, project: root, cli: { ok: true, version: null }, unreadable: [], registrations: [], plugins: [], pluginServers: [], marketplaces: [], alfredCodeEnabled: false, sources: {} };
+        const pl = plan(inventory, { picks: { [id]: { route: 'remote', scope: 'local' } } }, { home: h.home, env: {} });
         const add = pl.steps.find((s): s is McpAddStep => s.op === 'mcp-add');
         assert.ok(add && add.entry.url, JSON.stringify(pl.errors));
         let res;

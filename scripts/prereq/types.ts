@@ -32,7 +32,7 @@ export type PrereqCheck = (context: PrereqCtx) => CheckResult;
 export interface PrereqPick
 {
     row: string;
-    route: string | null | undefined;
+    route: string | null;
 }
 interface AuditCounts
 {
@@ -56,7 +56,7 @@ interface Need
 export interface ToolCheck
 {
     row: string; // stored - do not rename
-    route: string | null | undefined; // stored - do not rename
+    route: string | null; // stored - do not rename
     needs: Need[]; // stored - do not rename
     audit?: AuditResult & { package: string }; // stored - do not rename
 }

@@ -5,7 +5,7 @@
 //
 //   node tests/probes/mcp-tree.ts [--claude <path>] [--only M1,M2] [--scratch <dir>] [--keep]
 //
-// THE TREE, built fresh per variant under S/<variant> (HOME = home, CLAUDE_CONFIG_DIR = account):
+// THE TREE, built fresh per variant under scratch/<variant> (HOME = home, CLAUDE_CONFIG_DIR = account):
 //   .mcp.json               p-above            above HOME
 //   home/.mcp.json          p-home             HOME itself
 //   home/ws/.mcp.json       p-ws, dup (tag ws)    variant A: ws is a git repo; variant B: it is not
@@ -30,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as cli from '../../scripts/core/claude-cli.ts';
-import { withKeychainStub, writeJson } from '../helpers.ts';
+import { withKeychainStub, writeJson, flagValue } from '../helpers.ts';
 
 const FAKE = path.resolve(import.meta.dirname, '..', 'fake-mcp-server.ts');
 const WIN = process.platform === 'win32';
@@ -83,12 +83,12 @@ const servers = (map: Record<string, string>) => ({ mcpServers: Object.fromEntri
 const nameOf = (tag: string) => (DUP_TAGS.has(tag) ? 'dup' : tag);
 const list = (items: Iterable<string>) => `[${[...items].join(', ')}]`;
 
-function world(S: string, name: string, claudeDir?: string | null)
+function world(scratch: string, name: string, claudeDir?: string | null)
 {
-    const root = path.join(S, name);
+    const root = path.join(scratch, name);
     const home = path.join(root, 'home');
     const ws = path.join(home, 'ws');
-    const d = {
+    const tree = {
         name, root, home, ws,
         account: path.join(root, 'account'),
         logs: path.join(root, 'logs'),
@@ -99,31 +99,31 @@ function world(S: string, name: string, claudeDir?: string | null)
         notes: path.join(ws, 'notes'),
         link: path.join(root, 'link'),
     } as TreeWorld;
-    for (const dir of [d.account, d.logs, d.src, d.webSub, d.notes, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(dir, { recursive: true });
+    for (const dir of [tree.account, tree.logs, tree.src, tree.webSub, tree.notes, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(dir, { recursive: true });
     writeJson(path.join(root, '.mcp.json'), servers({ 'p-above': 'p-above' }));
     writeJson(path.join(home, '.mcp.json'), servers({ 'p-home': 'p-home' }));
     writeJson(path.join(ws, '.mcp.json'), servers({ 'p-ws': 'p-ws', dup: 'ws' }));
-    writeJson(path.join(d.api, '.mcp.json'), servers({ 'p-api': 'p-api', dup: 'api' }));
-    for (const repo of name === 'A' ? [ws, d.api, d.web] : [d.api, d.web]) spawnSync('git', ['init', '-q', repo]);
-    fs.symlinkSync(d.api, d.link, WIN ? 'junction' : 'dir');
-    d.env = Object.fromEntries(Object.entries(process.env).filter(([k]) => KEEP.has(k.toUpperCase())));
-    const pathKey = Object.keys(d.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
-    if (claudeDir) d.env[pathKey] = `${claudeDir}${path.delimiter}${d.env[pathKey] || ''}`;
-    Object.assign(d.env, {
+    writeJson(path.join(tree.api, '.mcp.json'), servers({ 'p-api': 'p-api', dup: 'api' }));
+    for (const repo of name === 'A' ? [ws, tree.api, tree.web] : [tree.api, tree.web]) spawnSync('git', ['init', '-q', repo]);
+    fs.symlinkSync(tree.api, tree.link, WIN ? 'junction' : 'dir');
+    tree.env = Object.fromEntries(Object.entries(process.env).filter(([k]) => KEEP.has(k.toUpperCase())));
+    const pathKey = Object.keys(tree.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    if (claudeDir) tree.env[pathKey] = `${claudeDir}${path.delimiter}${tree.env[pathKey] || ''}`;
+    Object.assign(tree.env, {
         HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
-        CLAUDE_CONFIG_DIR: d.account, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        CLAUDE_CONFIG_DIR: tree.account, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         MCP_SERVER_CONNECTION_BATCH_SIZE: '20',
     });
-    d.env = withKeychainStub(root, d.env);
-    d.seq = 0;
-    return d;
+    tree.env = withKeychainStub(root, tree.env);
+    tree.seq = 0;
+    return tree;
 }
 
-// One CLI call with its own start log. -> { status, out, started: [{ tag, cwd }] }
-function call(d: TreeWorld, cwd: string, args: string[], timeout = 90000): Called
+// One CLI call, with the start log of each server it launched.
+function call(tree: TreeWorld, cwd: string, args: string[], timeout = 90000): Called
 {
-    const log = path.join(d.logs, `${String(++d.seq).padStart(3, '0')}.log`);
-    const r = cli.runClaude(args, { cwd, env: { ...d.env, PT_PROBE_LOG: log }, timeout });
+    const log = path.join(tree.logs, `${String(++tree.seq).padStart(3, '0')}.log`);
+    const r = cli.runClaude(args, { cwd, env: { ...tree.env, PT_PROBE_LOG: log }, timeout });
     sleep(300);
     let started: Called['started'] = [];
     try { started = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); }
@@ -131,11 +131,11 @@ function call(d: TreeWorld, cwd: string, args: string[], timeout = 90000): Calle
     return { status: r.status, out: `${r.stdout}${r.stderr}${r.error ? r.error.message : ''}`, started };
 }
 
-const at = (d: TreeWorld, rel: string) => path.join(d.home, ...rel.split('/'));
+const at = (tree: TreeWorld, rel: string) => path.join(tree.home, ...rel.split('/'));
 // a path relative to home, `/`-separated (a Windows account key is already `/`-separated)
-const rel = (d: TreeWorld, p: string) => path.relative(d.home, path.resolve(String(p))).split(path.sep).join('/') || '.';
+const rel = (tree: TreeWorld, p: string) => path.relative(tree.home, path.resolve(String(p))).split(path.sep).join('/') || '.';
 const tagsOf = (r: Called) => [...new Set(r.started.map((s) => s.tag))].sort();
-const cwdsOf = (d: TreeWorld, r: Called) => [...new Set(r.started.map((s) => rel(d, s.cwd)))].sort();
+const cwdsOf = (tree: TreeWorld, r: Called) => [...new Set(r.started.map((s) => rel(tree, s.cwd)))].sort();
 
 // `claude mcp list` -> { name: connected | pending | rejected | failed | <text> }
 const word = (s: string) => (/Connected/.test(s) ? 'connected' : /Pending/.test(s) ? 'pending' : /Rejected/.test(s) ? 'rejected' : /Failed/i.test(s) ? 'failed' : s.trim());
@@ -150,27 +150,27 @@ function listed(out: string)
     return map;
 }
 // a server `claude mcp list` leaves out (it does so for a rejected one): its status as `claude mcp get` gives it
-function statusOf(d: TreeWorld, cwd: string, name: string)
+function statusOf(tree: TreeWorld, cwd: string, name: string)
 {
-    const fromList = listed(call(d, cwd, ['mcp', 'list']).out)[name];
+    const fromList = listed(call(tree, cwd, ['mcp', 'list']).out)[name];
     if (fromList) return fromList;
-    const m = /Status: (.+)/.exec(call(d, cwd, ['mcp', 'get', name]).out);
+    const m = /Status: (.+)/.exec(call(tree, cwd, ['mcp', 'get', name]).out);
     return m ? `${word(m[1]!)} (left out of mcp list; mcp get)` : 'not listed';
 }
 const showList = (map: Record<string, string>) => list(Object.keys(map).sort().map((n) => `${n} ${map[n]}`));
 
 // the account file's `projects` keys whose local servers hold `name`
-const localKeys = (d: TreeWorld, name: string) => Object.entries(((readJson(path.join(d.account, '.claude.json')) || {}).projects || {}) as Record<string, { mcpServers?: object } | undefined>)
-    .filter(([, v]) => v && v.mcpServers && Object.hasOwn(v.mcpServers, name)).map(([k]) => rel(d, k));
+const localKeys = (tree: TreeWorld, name: string) => Object.entries(((readJson(path.join(tree.account, '.claude.json')) || {}).projects || {}) as Record<string, { mcpServers?: object } | undefined>)
+    .filter(([, v]) => v && v.mcpServers && Object.hasOwn(v.mcpServers, name)).map(([k]) => rel(tree, k));
 // which .mcp.json files under home hold `name`
-const projectFiles = (d: TreeWorld, name: string, folders: string[]) => folders.filter((f) => Object.hasOwn((readJson(path.join(at(d, f), '.mcp.json')) || {}).mcpServers || {}, name));
+const projectFiles = (tree: TreeWorld, name: string, folders: string[]) => folders.filter((f) => Object.hasOwn((readJson(path.join(at(tree, f), '.mcp.json')) || {}).mcpServers || {}, name));
 // the trust key Claude Code reads for a folder: the real path; on Windows the cwd as typed, `\` written as `/`
 const trustKey = (dir: string) => (WIN ? dir.replace(/\\/g, '/') : fs.realpathSync.native(dir));
 
 // merges `fields` into the throwaway account file's entry for a folder; a field set to undefined is dropped
-function setEntry(d: TreeWorld, dir: string, fields: Record<string, unknown>)
+function setEntry(tree: TreeWorld, dir: string, fields: Record<string, unknown>)
 {
-    const file = path.join(d.account, '.claude.json');
+    const file = path.join(tree.account, '.claude.json');
     const doc = readJson(file) || {};
     doc.projects = doc.projects || {};
     const key = trustKey(dir);
@@ -178,15 +178,15 @@ function setEntry(d: TreeWorld, dir: string, fields: Record<string, unknown>)
     writeJson(file, doc);
 }
 
-function measure(only: string[], S: string, claudeDir: string | null, print: (line: string) => void): { notRun?: string; res?: Measured }
+function measure(only: string[], scratch: string, claudeDir: string | null, print: (line: string) => void): { notRun?: string; res?: Measured }
 {
     const res: Measured = {};
-    const A = world(S, 'A', claudeDir);
-    const B = only.includes('M1') || only.includes('M4') ? world(S, 'B', claudeDir) : null;
-    for (const d of [A, B].filter(Boolean) as TreeWorld[])
+    const A = world(scratch, 'A', claudeDir);
+    const B = only.includes('M1') || only.includes('M4') ? world(scratch, 'B', claudeDir) : null;
+    for (const tree of [A, B].filter((world): world is TreeWorld => Boolean(world)))
     {
-        const auth = call(d, d.home, ['auth', 'status']);
-        if (!/"loggedIn":\s*false/.test(auth.out)) return { notRun: `the throwaway account ${d.name} is not reported logged out (claude auth status exit ${auth.status})` };
+        const auth = call(tree, tree.home, ['auth', 'status']);
+        if (!/"loggedIn":\s*false/.test(auth.out)) return { notRun: `the throwaway account ${tree.name} is not reported logged out (claude auth status exit ${auth.status})` };
     }
     const ctl = call(A, A.api, ['-p', 'hi']);
     print(`RESULT control: claude -p from ws/api exit ${ctl.status}, started ${list(tagsOf(ctl))}`);
@@ -195,16 +195,16 @@ function measure(only: string[], S: string, claudeDir: string | null, print: (li
     if (only.includes('M1'))
     {
         res.m1 = {};
-        for (const d of [A, B!]) for (const f of FOLDERS)
+        for (const tree of [A, B!]) for (const f of FOLDERS)
         {
-            const l = listed(call(d, at(d, f), ['mcp', 'list']).out);
-            const s = call(d, at(d, f), ['-p', 'hi']);
-            res.m1[`${d.name} ${f}`] = { list: l, started: tagsOf(s) };
-            print(`RESULT M1 ${d.name} ${f}: list ${showList(l)} started ${list(tagsOf(s))} cwd ${list(cwdsOf(d, s))}`);
+            const l = listed(call(tree, at(tree, f), ['mcp', 'list']).out);
+            const s = call(tree, at(tree, f), ['-p', 'hi']);
+            res.m1[`${tree.name} ${f}`] = { list: l, started: tagsOf(s) };
+            print(`RESULT M1 ${tree.name} ${f}: list ${showList(l)} started ${list(tagsOf(s))} cwd ${list(cwdsOf(tree, s))}`);
             const startedNames = new Set(tagsOf(s).map(nameOf));
             const onlyListed = Object.keys(l).filter((n) => !startedNames.has(n));
             const onlyStarted = [...startedNames].filter((n) => !Object.hasOwn(l, n));
-            if (onlyListed.length || onlyStarted.length) print(`RESULT M1 ${d.name} ${f} mismatch: listed only ${list(onlyListed)}, started only ${list(onlyStarted)}`);
+            if (onlyListed.length || onlyStarted.length) print(`RESULT M1 ${tree.name} ${f} mismatch: listed only ${list(onlyListed)}, started only ${list(onlyStarted)}`);
         }
     }
 
@@ -235,21 +235,21 @@ function measure(only: string[], S: string, claudeDir: string | null, print: (li
         // local entry back; from ws/notes, inside ws's repo in A and in no repo in B
         const files = ['ws', 'ws/notes', 'ws/api', 'ws/api/src', 'ws/web', 'ws/web/sub'];
         res.m4 = {};
-        for (const [d, from, root] of [[A, 'ws/api/src', 'ws/api'], [A, 'ws/web/sub', 'ws/web'], [A, 'ws/notes', 'ws'], [B!, 'ws/notes', 'ws']] as [TreeWorld, string, string][])
+        for (const [tree, from, root] of [[A, 'ws/api/src', 'ws/api'], [A, 'ws/web/sub', 'ws/web'], [A, 'ws/notes', 'ws'], [B!, 'ws/notes', 'ws']] as [TreeWorld, string, string][])
         {
-            const cwd = at(d, from);
-            const tag = `m4-${d.name}-${from.replace(/\W/g, '')}`;
-            call(d, cwd, ['mcp', 'add-json', tag, JSON.stringify(entry(tag)), '-s', 'project']);
-            call(d, cwd, ['mcp', 'add-json', `${tag}l`, JSON.stringify(entry(`${tag}l`)), '-s', 'local']);
+            const cwd = at(tree, from);
+            const tag = `m4-${tree.name}-${from.replace(/\W/g, '')}`;
+            call(tree, cwd, ['mcp', 'add-json', tag, JSON.stringify(entry(tag)), '-s', 'project']);
+            call(tree, cwd, ['mcp', 'add-json', `${tag}l`, JSON.stringify(entry(`${tag}l`)), '-s', 'local']);
             const r = {
-                project: projectFiles(d, tag, files), local: localKeys(d, `${tag}l`),
-                readHere: listed(call(d, cwd, ['mcp', 'list']).out)[`${tag}l`] || 'not listed',
-                readAtRoot: listed(call(d, at(d, root), ['mcp', 'list']).out)[`${tag}l`] || 'not listed',
+                project: projectFiles(tree, tag, files), local: localKeys(tree, `${tag}l`),
+                readHere: listed(call(tree, cwd, ['mcp', 'list']).out)[`${tag}l`] || 'not listed',
+                readAtRoot: listed(call(tree, at(tree, root), ['mcp', 'list']).out)[`${tag}l`] || 'not listed',
             };
-            res.m4[`${d.name} ${from}`] = r;
-            print(`RESULT M4 ${d.name} from ${from}: -s project wrote ${list(r.project.map((f) => `${f}/.mcp.json`))}; -s local keyed ${list(r.local)}, listed from ${from} ${r.readHere}, from ${root} ${r.readAtRoot}`);
-            call(d, cwd, ['mcp', 'remove', tag, '-s', 'project']);
-            call(d, cwd, ['mcp', 'remove', `${tag}l`, '-s', 'local']);
+            res.m4[`${tree.name} ${from}`] = r;
+            print(`RESULT M4 ${tree.name} from ${from}: -s project wrote ${list(r.project.map((f) => `${f}/.mcp.json`))}; -s local keyed ${list(r.local)}, listed from ${from} ${r.readHere}, from ${root} ${r.readAtRoot}`);
+            call(tree, cwd, ['mcp', 'remove', tag, '-s', 'project']);
+            call(tree, cwd, ['mcp', 'remove', `${tag}l`, '-s', 'local']);
         }
     }
 
@@ -311,7 +311,7 @@ function measure(only: string[], S: string, claudeDir: string | null, print: (li
     return { res };
 }
 
-// The fact block Task 5 encodes. A value outside the named set is printed as `other (...)`: the plan's stop.
+// The FACT lines docs/sources.md records. A value outside the named set is printed as `other (...)`: the plan's stop.
 function facts(res: Measured)
 {
     const out: string[] = [];
@@ -347,25 +347,24 @@ function facts(res: Measured)
 
 function main(argv: string[])
 {
-    const val = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
-    const only = val('--only') ? val('--only')!.split(',').map((s) => s.trim().toUpperCase()) : ALL;
-    const claudeDir = val('--claude') ? path.dirname(path.resolve(val('--claude')!)) : null;
+    const only = flagValue(argv, '--only') ? flagValue(argv, '--only')!.split(',').map((s) => s.trim().toUpperCase()) : ALL;
+    const claudeDir = flagValue(argv, '--claude') ? path.dirname(path.resolve(flagValue(argv, '--claude')!)) : null;
     // a --scratch folder that is not there yet is made before its real path is read
-    const wanted = val('--scratch') ? path.resolve(val('--scratch')!) : os.tmpdir();
+    const wanted = flagValue(argv, '--scratch') ? path.resolve(flagValue(argv, '--scratch')!) : os.tmpdir();
     fs.mkdirSync(wanted, { recursive: true });
     const base = fs.realpathSync.native(wanted);
-    const S = fs.mkdtempSync(path.join(base, 'alfred-tools-mcp-tree-'));
-    const clean = (text: unknown) => String(text).split(S).join('<S>').split(S.replace(/\\/g, '/')).join('<S>');
+    const scratch = fs.mkdtempSync(path.join(base, 'alfred-tools-mcp-tree-'));
+    const clean = (text: unknown) => String(text).split(scratch).join('<S>').split(scratch.replace(/\\/g, '/')).join('<S>');
     const print = (line: string) => console.log(clean(line));
     let code = 1;
     try
     {
-        if (spawnSync('git', ['-C', S, 'rev-parse', '--git-dir'], { encoding: 'utf8' }).status === 0)
+        if (spawnSync('git', ['-C', scratch, 'rev-parse', '--git-dir'], { encoding: 'utf8' }).status === 0)
         {
             print('NOT RUN - the scratch folder is inside a git repository, so every folder would have a git root above it');
             return 1;
         }
-        const r = measure(only, S, claudeDir, print);
+        const r = measure(only, scratch, claudeDir, print);
         if (r.notRun)
         {
             for (const m of only) print(`NOT RUN - ${m}: ${r.notRun}`);
@@ -378,8 +377,8 @@ function main(argv: string[])
     }
     finally
     {
-        if (argv.includes('--keep')) print(`kept: ${S}`);
-        else fs.rmSync(S, { recursive: true, force: true });
+        if (argv.includes('--keep')) print(`kept: ${scratch}`);
+        else fs.rmSync(scratch, { recursive: true, force: true });
     }
 }
 

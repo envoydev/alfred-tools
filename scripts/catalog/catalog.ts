@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pluginRoot } from '../core/plugin-root.ts';
 import { errorMessage } from '../core/guards.ts';
 import { isFixesFile, isReservedFile, isToolsFile } from './shapes.ts';
+import { FIXES_FILE, RESERVED_FILE, TOOLS_FILE } from './constants.ts';
 import type { Catalog, Fingerprint } from './types.ts';
 
 export const CATALOG_DIR = path.join(pluginRoot(), 'catalog');
@@ -20,10 +21,10 @@ function readChecked<Doc>(file: string, isDoc: (value: unknown) => value is Doc)
 
 export function load(dir: string = CATALOG_DIR): Catalog
 {
-    const tools = readChecked(path.join(dir, 'tools.json'), isToolsFile);
-    const reserved = new Set(readChecked(path.join(dir, 'reserved-names.json'), isReservedFile).names);
+    const tools = readChecked(path.join(dir, TOOLS_FILE), isToolsFile);
+    const reserved = new Set(readChecked(path.join(dir, RESERVED_FILE), isReservedFile).names);
     const byId = new Map(tools.tools.map((row) => [row.id, row]));
-    return { ...tools, reserved, byId, fixes: readChecked(path.join(dir, 'fixes.json'), isFixesFile).fixes };
+    return { ...tools, reserved, byId, fixes: readChecked(path.join(dir, FIXES_FILE), isFixesFile).fixes };
 }
 
 // One string per fingerprint, equal for two rows exactly when they would match the same registration.

@@ -56,6 +56,3 @@ export function withLaunch(entry: ServerEntry, inner: ServerEntry): ServerEntry
     const args = entry.args ?? [];
     return { ...entry, args: [...args.slice(0, args.indexOf(RUN.end, args.findIndex(isBridgePath)) + 1), String(inner.command), ...(inner.args ?? [])] };
 }
-
-// A launcher's inner command and args with the entry's env; any other entry as it is.
-export const unlaunched = (entry: ServerEntry): ServerEntry => launchOf(entry);

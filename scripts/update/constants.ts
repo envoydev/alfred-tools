@@ -2,6 +2,10 @@
 
 // What the command exits with: done, an offer that failed or was not offered, a bad argument, no claude CLI.
 export const EXIT_CODE = { ok: 0, failed: 1, usage: 2, noCli: 3 } as const;
+// The command's switches and the flags that take a value, each with the UpdateArgs field it sets; --input is read apart.
+export const SWITCHES = { '--check': 'check', '--questions': 'questions', '--json': 'json', '--no-refresh': 'no-refresh' } as const;
+export const VALUED = { '--apply': 'apply', '--project': 'project', '--tmp': 'tmp', '--data': 'data' } as const;
+export const INPUT_FLAG = '--input';
 // AskUserQuestion's limit on a question's header, in characters.
 export const MAX_HEADER_LENGTH = 12;
 // How many offers 'All of them' names in its description before it counts the rest.

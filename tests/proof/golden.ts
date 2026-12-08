@@ -287,7 +287,7 @@ function fill(argv: string[], ctx: GoldenCtx)
 
 // The first id a --questions printed, for a step that applies one id: the first option whose description is an id
 // (`mcp:serena~local`, `cursor-pin:sentry~project`).
-function firstId(stdout: string)
+export function firstId(stdout: string)
 {
     let doc;
     try { doc = JSON.parse(stdout); }

@@ -2,6 +2,7 @@
 // `<project>/.preferred-tools` and `~/.preferred-tools`. root-repoint points a managed server that still names a moved
 // root at `.alfred-tools`: its Claude Code entry through the registration pass, its list entry and Cursor's copy through
 // the repair tail. A registration the user owns is never touched.
+import { CHOICE } from '../core/constants.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as roots from '../roots/roots.ts';
@@ -129,7 +130,7 @@ export function rootRepointDetect(context: FixCtx): Finding[]
             if (seen.has(key)) continue;
             seen.add(key);
             const registration = managed.find((candidate) => candidate.name === name && candidate.scope === scope);
-            const owned = context.inventory.registrations.find((candidate) => candidate.name === name && candidate.scope === scope && (candidate.own || candidate.choice === 'own'));
+            const owned = context.inventory.registrations.find((candidate) => candidate.name === name && candidate.scope === scope && (candidate.own || candidate.choice === CHOICE.own));
             if (owned) continue;
             const server = servers.find((candidate) => candidate.name === name && candidate.scope === scope);
             const copy = server && (server.clients || []).includes('cursor') ? copies[name] : undefined;
@@ -231,7 +232,7 @@ export function mapToCarry(data: string | null | undefined): { from: string; to:
 export function repointWaits(registrations: InvRegistration[], machine: Machine): boolean
 {
     const moved = movedAt(machine);
-    return moved.length > 0 && registrations.some((registration) => registration.rowId && !registration.own && registration.choice !== 'own' && registration.scope !== 'inherited' && !deepEqual(repointEntry(registration.entry, moved, machine), registration.entry));
+    return moved.length > 0 && registrations.some((registration) => registration.rowId && !registration.own && registration.choice !== CHOICE.own && registration.scope !== 'inherited' && !deepEqual(repointEntry(registration.entry, moved, machine), registration.entry));
 }
 
 // A map's roots that sit in a moved folder, pointed at the new one; the input is left as it was.

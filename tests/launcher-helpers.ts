@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { load } from '../scripts/catalog/catalog.ts';
 import { maskCredentials } from '../scripts/core/kept.ts';
 import { detectAll } from '../scripts/fix/fix.ts';
-import { files, put, writeJson } from './helpers.ts';
+import { files, present, put, writeJson } from './helpers.ts';
 import { ctxOf, ptRoot, seed } from './fix-helpers.ts';
 import type { Finding } from '../scripts/fix/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
@@ -21,6 +21,8 @@ export const globalRoot = (w: World): string => path.join(w.home, '.alfred-tools
 export const secrets = (dir: string, pairs: Record<string, string>): void => put(path.join(dir, '.mcps-secrets'), Object.entries(pairs).map(([name, value]) => `${name}=${value}\n`).join(''));
 export const plainGithub = (value: string, after: string[] = []): ServerEntry => ({ command: 'docker', args: ['run', '-i', '--rm', '-e', GITHUB_KEY, GITHUB_IMAGE, 'stdio', ...after], env: { [GITHUB_KEY]: value } });
 export const found = (w: World): Finding[] => detectAll(ctxOf(w)).found.filter((finding) => finding.id === 'key-to-launcher');
+// the first key-to-launcher finding, which the test expects to be there
+export const firstFinding = (w: World): Finding => present(found(w)[0], 'a key-to-launcher finding');
 export const tmpOf = (w: World): string => path.join(w.dir, 'tmp');
 // the key file and the fake claude's call log are the two files allowed to hold a key value
 export const filesShowing = (w: World, value: string): string[] => files(w.dir).filter((file) => !['.mcps-secrets', 'calls.jsonl'].includes(path.basename(file)) && fs.readFileSync(file, 'utf8').includes(value));

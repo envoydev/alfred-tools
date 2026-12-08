@@ -7,7 +7,7 @@ import { parsePairs } from '../copied/mcp-headers.js';
 import { pathFor, pythonRequest, slashes } from './platform.ts';
 import { alfredSerenaHome, applyRoot, familyOf, rootOf, rootOfEntry } from './locations.ts';
 import { FILES } from '../core/constants.ts';
-import { ALWAYS_LOAD_KEY, API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, HEADER_FLAG, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
+import { ALWAYS_LOAD_KEY, API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, HEADER_FLAG, NODE_COMMAND, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
 import { isBridgePath, isNodeCommand, launcherParts, launchOf } from './launcher.ts';
 import { signInParts } from './sign-in.ts';
 import { withExclude } from './exclude.ts';
@@ -330,7 +330,7 @@ export function buildEntry(row: CatalogRow, routeId: string, answers: BuildAnswe
         const helper = routeField(route.helper, row.id, 'helper');
         const globalRoot = helperGlobalRoot(answers.scope, context);
         return {
-            command: 'node',
+            command: NODE_COMMAND,
             args: [bridgePathFor(answers.scope, context), renameTemplate(routeField(route.url, row.id, 'url'), answers.urlNames || {}), answers.keyName || helper.var, helper.scheme, `${packageSpec.name}@${packageSpec.version}`, ...(globalRoot ? [globalRoot] : [])],
             env: { npm_config_before: packageSpec.cutoff },
         };

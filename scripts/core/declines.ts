@@ -39,7 +39,6 @@ export function read(dataDir: string | null | undefined): Declined[]
     return doc && doc.declined ? doc.declined : [];
 }
 
-// -> { ok, detail }
 export function add(dataDir: string | null | undefined, items: Declined[]): Outcome
 {
     if (!dataDir) return { ok: false, detail: 'no plugin data folder given - the decline is not recorded, so the offer comes back next time' };

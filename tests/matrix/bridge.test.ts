@@ -13,7 +13,7 @@ import path from 'node:path';
 import * as fake from '../fake-mcp-http.ts';
 import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
-import { NETWORK, approveProjectServers, skipAll } from './matrix-helpers.ts';
+import { NETWORK, approveProjectServers, skipAll, trust, fill } from './matrix-helpers.ts';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-b-')));
 test.after(() => { keepWritten(base, 'bridge'); fs.rmSync(base, { recursive: true, force: true }); });
@@ -34,8 +34,8 @@ test('B1 - the bridge starts for real, follows a changed slug after a restart, a
         const dir = h.project('p');
         const child = path.join(dir, 'app');
         fs.mkdirSync(child);
-        fake.trust(h, dir);
-        fake.trust(h, child);
+        trust(h, dir);
+        trust(h, child);
 
         const r = h.run(dir, { picks: { sentry: { route: 'bridge', scope: 'project' } } }, { catalog });
         assert.deepStrictEqual(r.plan.errors, [], r.rendered);
@@ -54,9 +54,9 @@ test('B1 - the bridge starts for real, follows a changed slug after a restart, a
         assert.deepStrictEqual(f.skipped, ["'sentry' not started: a bridge has no first-run work beyond its package"]);
 
         const secrets = path.join(root, '.mcps-secrets');
-        fake.fill(secrets, 'SENTRY_ACCESS_TOKEN', KEY);
-        fake.fill(secrets, 'SENTRY_ORG', 'acme');
-        fake.fill(secrets, 'SENTRY_PROJECT', 'web');
+        fill(secrets, 'SENTRY_ACCESS_TOKEN', KEY);
+        fill(secrets, 'SENTRY_ORG', 'acme');
+        fill(secrets, 'SENTRY_PROJECT', 'web');
 
         // what one `claude mcp get sentry` in `cwd` reached: the path and auth of each initialize, its Status line
         const get = async (cwd: string) =>
@@ -72,7 +72,7 @@ test('B1 - the bridge starts for real, follows a changed slug after a restart, a
         assert.ok(first.paths.includes('/mcp/acme/web'), JSON.stringify(first.paths));
         assert.ok(first.auths.length && first.auths.every((a) => a === 'expected'), JSON.stringify(first.auths));
 
-        fake.fill(secrets, 'SENTRY_ORG', 'beta');
+        fill(secrets, 'SENTRY_ORG', 'beta');
         const second = await get(dir);
         assert.match(second.status, /Connected/, second.out);
         assert.ok(second.paths.includes('/mcp/beta/web') && !second.paths.includes('/mcp/acme/web'), JSON.stringify(second.paths));

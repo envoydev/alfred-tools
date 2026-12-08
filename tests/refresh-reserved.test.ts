@@ -48,3 +48,27 @@ test('--alfred with no folder after it is refused with one line and exit 2', () 
 {
     assert.deepStrictEqual(run(['--alfred']), { code: 2, errors: ['refresh-reserved: --alfred needs the folder of an alfred-code checkout'] });
 });
+
+test('without --check the names are written to the file; with it they are compared, exit 0 on a match and 1 on a difference', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-reserved-'));
+    const logged: string[] = [];
+    const original = console.log;
+    console.log = (line: string) => { logged.push(line); };
+    try
+    {
+        const alfred = checkout(path.join(dir, 'alfred'));
+        const file = path.join(dir, 'reserved-names.json');
+        assert.strictEqual(runRefreshReservedCommand(['--alfred', alfred], file), 0);
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).names, ['alfred-navigation', 'browser']);
+        assert.strictEqual(runRefreshReservedCommand(['--alfred', alfred, '--check'], file), 0);
+        fs.writeFileSync(file, JSON.stringify({ names: ['browser'] }));
+        assert.strictEqual(runRefreshReservedCommand(['--alfred', alfred, '--check'], file), 1);
+        assert.deepStrictEqual(logged, ['wrote 2 names', 'reserved-names.json matches alfred-code', 'reserved-names.json differs from alfred-code:\n  file browser\n  now  alfred-navigation,browser']);
+    }
+    finally
+    {
+        console.log = original;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

@@ -27,25 +27,35 @@ import type { ListChanges, ListRead, ListServer, Live, McpsList, OldRecord, OwnE
 export const LIST_VERSION = 1;
 
 const newerOrBad = (version: unknown): ReadState => (typeof version === 'number' && version > LIST_VERSION ? 'newer' : 'bad');
-const empty = (file: string, note: string, state: ReadState): ListRead => ({ version: LIST_VERSION, servers: [], own: [], note: `${file} ${note} - read as empty`, state });
+// A file of `version` holding a servers list, as the list and the old record are: null when it is missing; else its
+// document and servers, or the note on why it reads as empty - unreadable, not JSON, newer, another version or no
+// servers list - with its state. Never throws.
+function readVersioned(file: string, version: number, parse: (text: string) => unknown = (text) => JSON.parse(stripBom(text))): { doc: Record<string, unknown>; servers: unknown[] } | { note: string; state: ReadState } | null
+{
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); }
+    catch (caught) { const code = errorCode(caught); return code === 'ENOENT' || code === 'ENOTDIR' ? null : { note: `${file} cannot be read (${code}) - read as empty`, state: 'unreadable' }; }
+    let doc: unknown;
+    try { doc = parse(text); }
+    catch { return { note: `${file} is not JSON - read as empty`, state: 'bad' }; }
+    const found = isRecord(doc) ? doc['version'] : undefined;
+    if (isRecord(doc) && found !== version && newerOrBad(found) === 'newer')
+        return { note: `${file} is version ${found}, newer than this plugin's ${version} - read as empty`, state: 'newer' };
+    const servers = isRecord(doc) ? doc['servers'] : undefined;
+    if (!isRecord(doc) || found !== version || !Array.isArray(servers))
+        return { note: `${file} is version ${JSON.stringify(doc && found)} or has no servers list - read as empty`, state: 'bad' };
+    return { doc, servers };
+}
 
 // The list file. Missing: null. Unreadable, not JSON, another version or another shape: empty with a note and its state
 // (readOldRecord's meanings). Never throws.
 export function readList(file: string): ListRead | null
 {
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); }
-    catch (caught) { const code = errorCode(caught); return code === 'ENOENT' || code === 'ENOTDIR' ? null : empty(file, `cannot be read (${code})`, 'unreadable'); }
-    let doc: unknown;
     // the former name's marker (spec D2) - it is JSON-safe, so the text is swapped before the parse
-    try { doc = JSON.parse(stripBom(text).replaceAll(kept.OLD_MARKER, kept.MARKER)); }
-    catch { return empty(file, 'is not JSON', 'bad'); }
-    const version = isRecord(doc) ? doc['version'] : undefined;
-    if (isRecord(doc) && version !== LIST_VERSION && newerOrBad(version) === 'newer')
-        return empty(file, `is version ${version}, newer than this plugin's ${LIST_VERSION}`, 'newer');
-    const servers = isRecord(doc) ? doc['servers'] : undefined;
-    if (!isRecord(doc) || version !== LIST_VERSION || !Array.isArray(servers))
-        return empty(file, `is version ${JSON.stringify(doc && version)} or has no servers list`, 'bad');
+    const read = readVersioned(file, LIST_VERSION, (text) => JSON.parse(stripBom(text).replaceAll(kept.OLD_MARKER, kept.MARKER)));
+    if (read === null) return null;
+    if ('note' in read) return { version: LIST_VERSION, servers: [], own: [], ...read };
+    const { doc, servers } = read;
     const own = doc['own'];
     const out: McpsList = {
         version: LIST_VERSION,
@@ -78,7 +88,7 @@ export function regKey(step: StepLike | null | undefined): string | null
 
 // The list with this plan's changes: each upsert replaces the server with its key in place or is appended, each drop
 // removes its key, `own` (roots.ownOnly's result) replaces the own entries when given, and `cursorOffer` is set when
-// given. -> a new doc
+// given.
 export function mergeList(list: Omit<McpsList, 'version'> | null | undefined, { upserts = [], drops = [], own, cursorOffer }: ListChanges = {}): McpsList
 {
     const servers = ((list && list.servers) || []).slice();
@@ -95,7 +105,7 @@ export function mergeList(list: Omit<McpsList, 'version'> | null | undefined, { 
     return doc;
 }
 
-// Writes `doc` over `file`, `read` being readList(file) as the plan or apply found it. -> { ok, detail }
+// Writes `doc` over `file`, `read` being readList(file) as the plan or apply found it.
 export function writeList(file: string, doc: { version?: number | undefined; servers?: ListServer[] | undefined; own?: OwnEntry[] | undefined; cursorOffer?: string | undefined }, read: ListRead | null | undefined): Outcome
 {
     if (read && (read.state === 'newer' || read.state === 'unreadable'))
@@ -155,7 +165,6 @@ export function fromRegistration(registration: Registration, row: CatalogRow | n
 // Read only: the servers the user left on their own until list-import moves them into a list's `own` (0.5.0).
 
 const OLD_RECORD_VERSION = 1;
-const versionNote = (file: string, version: unknown, current: number): string => (newerOrBad(version) === 'newer' ? `${file} is version ${version}, newer than this plugin's ${current}` : `${file} is version ${JSON.stringify(version)}, not ${current}`);
 
 // Where the commands look for the record (D6): the mapped root, the two standard folders, then every root a managed
 // registration points into.
@@ -165,7 +174,7 @@ export function oldRecordFiles(inventory: InventoryView, family: Family, context
     const map = inventory.roots && inventory.roots.map;
     const projects = (map && map.projects) || {};
     const mapped = family === 'global' ? map && map.global : (Object.keys(projects).length ? projects[roots.mapKey(context.project)] : null);
-    const order = family === 'global' ? roots.standard('global', context) : [...roots.standard('project', context)].reverse();
+    const order = family === 'global' ? roots.standardRoots('global', context) : [...roots.standardRoots('project', context)].reverse();
     const dirs = [mapped, ...order.map((standardRoot) => standardRoot.root), ...roots.registrationRoots(inventory, family, context)].filter((dir): dir is string => Boolean(dir));
     return [...new Set(dirs)].map((dir) => pathApi.join(dir, roots.FILES.record));
 }
@@ -173,26 +182,16 @@ export function oldRecordFiles(inventory: InventoryView, family: Family, context
 // The record file. Missing: null. Malformed or another version: empty with a note and its state. Never throws.
 export function readOldRecord(file: string): OldRecord | null
 {
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); }
-    catch (caught) { const code = errorCode(caught); return code === 'ENOENT' || code === 'ENOTDIR' ? null : { version: OLD_RECORD_VERSION, servers: [], note: `${file} cannot be read (${code}) - read as empty`, state: 'unreadable' }; }
-    let doc: unknown;
-    try { doc = JSON.parse(stripBom(text)); }
-    catch { return { version: OLD_RECORD_VERSION, servers: [], note: `${file} is not JSON - read as empty`, state: 'bad' }; }
-    const version = isRecord(doc) ? doc['version'] : undefined;
-    if (isRecord(doc) && version !== OLD_RECORD_VERSION && newerOrBad(version) === 'newer')
-        return { version: OLD_RECORD_VERSION, servers: [], note: `${versionNote(file, version, OLD_RECORD_VERSION)} - read as empty`, state: 'newer' };
-    const servers = isRecord(doc) ? doc['servers'] : undefined;
-    if (!isRecord(doc) || version !== OLD_RECORD_VERSION || !Array.isArray(servers))
-        return { version: OLD_RECORD_VERSION, servers: [], note: `${file} is version ${JSON.stringify(doc && version)} or has no servers list - read as empty`, state: 'bad' };
-    return { version: OLD_RECORD_VERSION, servers: servers.filter(isOwnEntry) };
+    const read = readVersioned(file, OLD_RECORD_VERSION);
+    if (read === null) return null;
+    if ('note' in read) return { version: OLD_RECORD_VERSION, servers: [], ...read };
+    return { version: OLD_RECORD_VERSION, servers: read.servers.filter(isOwnEntry) };
 }
 
 // The own entries with this run's merged in (D6). An entry replaces the one with its key, in place; a new key is
 // appended. Then an entry is dropped when its server is gone: a server's key missing from `live.servers`, or there with
 // another fingerprint (null: present, not compared); a connector only when `live.connectors` is a list that lacks it -
 // a run that did not pass the connectors keeps every one (R14). An entry of no known shape is dropped.
-// live: { servers: { <key>: fingerprint | null }, connectors: string[] | null }
 function mergeOwn(record: { servers?: OwnEntry[] | undefined } | null | undefined, entries: OwnEntry[] | null | undefined, live: Live | null | undefined): OldRecord
 {
     const out: OwnEntry[] = [];
@@ -207,14 +206,14 @@ function mergeOwn(record: { servers?: OwnEntry[] | undefined } | null | undefine
     }
     const servers = (live && live.servers) || {};
     const connectors = live && Array.isArray(live.connectors) ? live.connectors : null;
-    const kept = out.filter((entry) =>
+    const remaining = out.filter((entry) =>
     {
         if (typeof entry.connector === 'string') return !connectors || connectors.includes(entry.connector);
         const key = roots.recordKey(entry);
         if (key === null || !Object.hasOwn(servers, key)) return false;
         return servers[key] === null || deepEqual(servers[key], entry.fingerprint);
     });
-    return { version: OLD_RECORD_VERSION, servers: kept };
+    return { version: OLD_RECORD_VERSION, servers: remaining };
 }
 
 // The own entries a list-write step leaves (recordClean's rules of 0.4.x): `keep` as it is, then the `entries` a server
@@ -222,7 +221,7 @@ function mergeOwn(record: { servers?: OwnEntry[] | undefined } | null | undefine
 export function ownOf({ entries, keep, live }: { entries?: OwnEntry[] | null | undefined; keep?: OwnEntry[] | null | undefined; live?: Live | null | undefined }): OwnEntry[]
 {
     const fresh = roots.ownOnly(mergeOwn({ servers: [] }, entries, live).servers);
-    const keys = new Set(fresh.map(roots.recordKey));
-    return [...roots.ownOnly(keep).filter((entry) => !keys.has(roots.recordKey(entry))), ...fresh];
+    const freshKeys = new Set(fresh.map(roots.recordKey));
+    return [...roots.ownOnly(keep).filter((entry) => !freshKeys.has(roots.recordKey(entry))), ...fresh];
 }
 

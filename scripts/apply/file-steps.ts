@@ -2,7 +2,7 @@
 // nothing again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { stripBom } from '../core/json-file.ts';
+import { eolOf, stripBom } from '../core/json-file.ts';
 import { isRecord } from '../core/shapes.ts';
 import { replaceFile } from '../core/replace-file.ts';
 import { ALFRED_DATA, GITIGNORE_FILE, PACKAGE_JSON } from '../core/constants.ts';
@@ -24,8 +24,7 @@ import type { ShippedKind } from '../roots/types.ts';
 import type { ListWriteStep, RecordRootStep, RetireShippedStep } from '../plan/types.ts';
 import type { ApplyCtx, ApplyPlan, ApplyReport, StepResult } from './types.ts';
 
-// A text file's line ending, and the text with each line appended in it; existing bytes are never rewritten.
-const eolOf = (text: string): string => (/\r\n/.test(text) ? '\r\n' : '\n');
+// The text with each line appended in its own line ending; existing bytes are never rewritten.
 const appendLines = (text: string, lines: string[]): string => { const lineEnd = eolOf(text); return `${text}${text && !/\r?\n$/.test(text) ? lineEnd : ''}${lines.map((line) => `${line}${lineEnd}`).join('')}`; };
 
 // What the plugin itself writes in a root (R13): a folder holding anything else holds the user's files. package.json is the
@@ -176,7 +175,6 @@ export function ensureKeyName(file: string, names: string[]): StepResult
 }
 
 // A record or map read as empty that a write must not replace: a later version's, or one that cannot be opened.
-// -> null | { ok, detail }
 function keepAsIs(read: { state?: undefined; note?: undefined } | { state: string; note: string } | null | undefined): StepResult | null
 {
     if (!read || (read.state !== 'newer' && read.state !== 'unreadable')) return null;
@@ -185,7 +183,7 @@ function keepAsIs(read: { state?: undefined; note?: undefined } | { state: strin
 }
 
 // A JSON file written whole: through a temporary file and a rename, so a stop midway never leaves half a file. A file
-// read as 'bad' (not JSON, not this shape) is kept as <file>.bak first. -> the .bak path | null
+// read as 'bad' (not JSON, not this shape) is kept as <file>.bak first.
 function writeJson(file: string, doc: unknown, read: { state?: string | undefined } | null): string | null
 {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -251,7 +249,6 @@ export function listWrite(step: ListWriteStep, context: ApplyCtx, { failure = fa
 // The file a settings writer reads and writes: a symbolic link (a dotfiles manager's) is followed, so the temporary file and
 // the rename of writeJson replace the target and the link stays; a link whose target is not there is an error, named, with
 // nothing written. Anything else - absent, a regular file, a path lstat cannot read - is the file itself.
-// -> { file } | { error }
 function settingsTarget(file: string): { file: string } | { error: string }
 {
     let isLink = false;
@@ -263,7 +260,7 @@ function settingsTarget(file: string): { file: string } | { error: string }
 
 // The read guard (ruling 13): each rule permissions.deny lacks, appended in Claude Code's settings file - every other key,
 // value and order kept, written through a temporary file and a rename. An absent file reads as {}; one that is not a JSON
-// object is left as it is. -> { ok, detail, unchanged? }
+// object is left as it is.
 export function denyRead(file: string, rules: string[]): StepResult
 {
     const target = settingsTarget(file);
@@ -288,7 +285,7 @@ export function denyRead(file: string, rules: string[]): StepResult
 // The start limit guard: each name `env` holds that the `env` object of Claude Code's settings file lacks, added - a name
 // the file has, of any value, is the user's and never replaced; every other key, value and order kept, written through a
 // temporary file and a rename. An absent file reads as {} and its folder is made; one that is not a JSON object, or whose
-// env is not one, is left as it is. -> { ok, detail, unchanged? }
+// env is not one, is left as it is.
 export function settingsEnv(file: string, env: Record<string, string>): StepResult
 {
     const target = settingsTarget(file);
@@ -362,7 +359,7 @@ export function retireShipped(step: RetireShippedStep): StepResult
 }
 
 // After a stop: every list-write of the plan again, so each list holds what was applied before the stop and nothing
-// after it. A failure here is reported and never masks the stop's. -> [{ ok, detail }]
+// after it. A failure here is reported and never masks the stop's.
 export function failureLists(plan: ApplyPlan, report: ApplyReport, context: ApplyCtx, log: (line: string) => void = () => {}): StepResult[]
 {
     const out: StepResult[] = [];

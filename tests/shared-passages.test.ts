@@ -57,7 +57,7 @@ function copiesIn(text: string, file: string): { copies: Copy[]; problems: strin
             continue;
         }
         if (fenced) problems.push(`${at}: a shared marker inside a fenced block`);
-        const [, closing, name] = marker as unknown as [string, string, string];
+        const [, closing = '', name = ''] = marker;
         if (!closing)
         {
             if (open) problems.push(`${at}: shared:${name} opens inside shared:${open.name}, which is still open`);

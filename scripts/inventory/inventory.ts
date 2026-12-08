@@ -56,7 +56,7 @@ const settingsOf = (scope: string, project: string, env: Env): string => path.jo
 
 const realOf = (folderPath: string): string => { try { return fs.realpathSync.native(folderPath); } catch { return path.resolve(folderPath); } };
 
-// -> [{ dir, file }], nearest first, the project's own file left out
+// Each parent folder's .mcp.json, nearest first, the project's own file left out.
 export function ancestorMcpFiles(project: string): { dir: string; file: string }[]
 {
     const out: { dir: string; file: string }[] = [];
@@ -70,7 +70,7 @@ export function ancestorMcpFiles(project: string): { dir: string; file: string }
 
 // The settings files a session started in `projectDir` reads, nearest first: the trust root's settings.local.json (the git
 // root, else the folder), this folder's settings.local.json, then its settings.json - a parent folder's settings.json
-// never counts (MEASURED: M7 for approvals, P4 and P5 for enabledPlugins). -> [file]
+// never counts (MEASURED: M7 for approvals, P4 and P5 for enabledPlugins).
 function hereSettings(projectDir: string): string[]
 {
     const root = account.localRoot(projectDir);
@@ -86,19 +86,19 @@ function approvalContext(projectDir: string, env: Env, accountRead: Account, pla
     return { user: readState(settingsOf('user', projectDir, env), isSettingsDoc).doc, folder: hereSettings(projectDir).map((file) => readState(file, isSettingsDoc).doc), entry, trusted: entry.hasTrustDialogAccepted === true };
 }
 
-function names(doc: SettingsDoc | null, key: string, name: string): boolean
+function listsName(doc: SettingsDoc | null, key: string, name: string): boolean
 {
     const listed = doc ? doc[key] : undefined;
     return Array.isArray(listed) && listed.includes(name);
 }
-const approves = (doc: SettingsDoc | null, name: string): boolean => doc !== null && (doc.enableAllProjectMcpServers === true || names(doc, 'enabledMcpjsonServers', name));
+const approves = (doc: SettingsDoc | null, name: string): boolean => doc !== null && (doc.enableAllProjectMcpServers === true || listsName(doc, 'enabledMcpjsonServers', name));
 
 // approved | pending | rejected, as `claude mcp list` says it here (MEASURED, M7; the MCP docs' 'Project server approvals
 // and workspace trust'): a disabledMcpjsonServers entry anywhere rejects; the user settings approve in any folder; this
 // folder's settings and account entry approve only once it is trusted; a parent folder's settings never count.
 function approvalOf(name: string, context: ApprovalCtx): Approval
 {
-    if ([context.user, ...context.folder, context.entry].some((doc) => names(doc, 'disabledMcpjsonServers', name))) return 'rejected';
+    if ([context.user, ...context.folder, context.entry].some((doc) => listsName(doc, 'disabledMcpjsonServers', name))) return 'rejected';
     if (approves(context.user, name) || (context.trusted && [...context.folder, context.entry].some((doc) => approves(doc, name)))) return 'approved';
     return 'pending';
 }
@@ -249,7 +249,7 @@ export function buildInventory({ project, env = process.env, platform = process.
 
 // The family's list: the first mcps.json the commands' order finds (mcpsList.listFiles). While the family has none, its
 // `own` is the first 0.4.x record's (`old` names that file, `file` the list beside it), so a server left on its own is
-// skipped from the first 0.5.0 run. -> { file, servers, own, cursorOffer?, note?, old? } | null
+// skipped from the first 0.5.0 run.
 function listOf(inventory: InventoryView, family: Family, context: RootsCtx): InvList | null
 {
     for (const file of lists.listFiles(inventory, family, context))
@@ -278,7 +278,7 @@ function cursorFiles(familyLists: { project: InvList | null; global: InvList | n
 }
 
 // A recorded choice that still holds: the entry found, its fingerprint the launch's now, its choice one of `allowed`.
-function choiceIn(list: InvList | null | undefined, match: (ownEntry: OwnEntry) => boolean, fingerprint: string | null, allowed: string[]): string | null
+function choiceIn(list: InvList | null | undefined, match: (ownEntry: OwnEntry) => boolean, fingerprint: string | null, allowed: readonly string[]): string | null
 {
     const ownEntry = list ? (list.own || []).find(match) : null;
     return ownEntry && ownEntry.fingerprint === fingerprint && ownEntry.choice !== undefined && allowed.includes(ownEntry.choice) ? ownEntry.choice : null;
@@ -313,7 +313,6 @@ export function installedOf(inventory: Inventory, rowId: string): Installed[]
 // then user (M2, M3). Counted: the windows-control row's registrations, alfred-code's under its reserved name (its
 // launcher hides the package), and alfred-code's plugins that load here - on for this project (P1-P6), and an id its
 // marketplace dropped says so only in `errors` (plugin-cli-evidence S13, S25).
-// -> [{ name, scope, kind, owner: 'catalog' | 'alfred-code', from }]
 const WINDOWS_MCP_PLUGINS = ['windows-control', 'windows-desktop'];
 const NEAREST = new Map([['local', 0], ['project', 1], ['inherited', 2], ['user', 3]]);
 // a scope's place, nearest first; a scope outside the four sorts last
@@ -339,7 +338,7 @@ export function windowsMcpServers(inventory: { registrations: InvRegistration[];
 export const otherWindowsMcp = (inventory: Inventory, name: string): string[] => windowsMcpServers(inventory).filter((server) => server.kind === 'plugin' || server.name !== name).map((server) => `${server.name} (${server.scope})`);
 
 // One installed thing, by the key configure asks with: `mcp:<name>~<scope>` or `plugin:<plugin id>~<scope>` (the same
-// shape as update.ts's offer ids). -> { kind, item } or null when nothing is installed under that key.
+// shape as update.ts's offer ids), or null when nothing is installed under that key.
 export const keyOf = (kind: string, name: string, scope: string): string => `${kind}:${name}~${scope}`;
 export function targetOf(inventory: Inventory, key: string | null | undefined): { kind: string; item: InvRegistration | PluginRow } | null
 {

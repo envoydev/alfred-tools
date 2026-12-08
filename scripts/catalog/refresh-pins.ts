@@ -11,12 +11,13 @@ import path from 'node:path';
 import * as catalogLib from './catalog.ts';
 import * as registryLib from './registry.ts';
 import { isToolsFile } from './shapes.ts';
+import { TOOLS_FILE } from './constants.ts';
 import type { Env } from '../core/types.ts';
 import type { Refresh, RegistryLookup, RegistryReader, ToolsFile } from './types.ts';
 
-const FILE = path.join(catalogLib.CATALOG_DIR, 'tools.json');
+const FILE = path.join(catalogLib.CATALOG_DIR, TOOLS_FILE);
 
-// -> { next (the catalog object, moved), changes: [{ row, route, package, from, to, ageDays }], held: [], errors: [] }
+// The catalog with each package pin moved, beside what moved, what was held back and each lookup that failed.
 export async function refresh(tools: ToolsFile, { registry, now = Date.now() }: { registry: RegistryReader; now?: number | undefined }): Promise<Refresh>
 {
     const next = structuredClone(tools);
@@ -27,7 +28,7 @@ export async function refresh(tools: ToolsFile, { registry, now = Date.now() }: 
         const key = `${registryName}:${name}`;
         const known = cache.get(key);
         if (known) return known;
-        const lookup: Promise<RegistryLookup> = registry.versionsOf(registryName, name).then((releases) => ({ releases: releases }), (error: Error) => ({ error: error }));
+        const lookup: Promise<RegistryLookup> = registry.versionsOf(registryName, name).then((releases) => ({ releases }), (error: unknown) => ({ error: error instanceof Error ? error : new Error(String(error)) }));
         cache.set(key, lookup);
         return lookup;
     };

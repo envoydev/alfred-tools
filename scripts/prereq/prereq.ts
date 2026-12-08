@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as catalogLib from '../catalog/catalog.ts';
-import { isTextList } from '../core/shapes.ts';
+import { isRecord, isTextList } from '../core/shapes.ts';
 import { androidSdk, javaHome } from '../fix/registration.ts';
 import { pathFor } from '../entries/platform.ts';
 import { parseJson } from '../core/json-file.ts';
@@ -22,7 +22,7 @@ import type { AuditResult, CheckResult, PrereqCheck, PrereqCtx, PrereqPick, Prer
 
 const versionOf = (text: unknown): string | null => (/(\d+\.\d+(?:\.\d+)?)/.exec(String(text || '')) || [])[1] || null;
 
-// Each check -> { ok, found, install?: { command?, url, note? } }. `context` = { platform, env, home, machine }.
+// Each prerequisite's check, by its id: what was found, or how to install it.
 export const CHECKS: Record<string, PrereqCheck | undefined> = {
     uvx: (context: PrereqCtx): CheckResult =>
     {
@@ -61,19 +61,18 @@ function browser(context: PrereqCtx, which: string): CheckResult
     const { env, machine: machine, platform } = context;
     const pathApi = pathFor(platform);
     const names = which === 'chrome' ? { mac: 'Google Chrome', bins: ['google-chrome', 'google-chrome-stable'], win: { vendor: 'Google', product: 'Chrome', exe: 'chrome.exe' } } : { mac: 'Microsoft Edge', bins: ['microsoft-edge', 'microsoft-edge-stable'], win: { vendor: 'Microsoft', product: 'Edge', exe: 'msedge.exe' } };
-    let found: string | null | undefined = null;
-    if (platform === 'darwin') found = [`/Applications/${names.mac}.app`, pathApi.join(context.home, 'Applications', `${names.mac}.app`)].find((appFolder) => machine.exists(appFolder));
+    let found: string | null = null;
+    if (platform === 'darwin') found = [`/Applications/${names.mac}.app`, pathApi.join(context.home, 'Applications', `${names.mac}.app`)].find((appFolder) => machine.exists(appFolder)) ?? null;
     else if (platform === 'linux') { const binary = names.bins.map((binaryName) => machine.which(binaryName)).find(Boolean); found = binary || null; }
     else
     {
         const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter((programRoot): programRoot is string => Boolean(programRoot));
-        found = roots.map((programRoot) => pathApi.join(programRoot, names.win.vendor, names.win.product, 'Application', names.win.exe)).find((appFolder) => machine.exists(appFolder));
+        found = roots.map((programRoot) => pathApi.join(programRoot, names.win.vendor, names.win.product, 'Application', names.win.exe)).find((appFolder) => machine.exists(appFolder)) ?? null;
     }
-    const label = which === 'chrome' ? 'Google Chrome' : 'Microsoft Edge';
-    return found ? { ok: true, found } : { ok: false, install: { url: which === 'chrome' ? 'https://www.google.com/chrome/' : 'https://www.microsoft.com/edge/download', note: `${label} is not installed; or name a browser binary at the browser ask` } };
+    return found ? { ok: true, found } : { ok: false, install: { url: which === 'chrome' ? 'https://www.google.com/chrome/' : 'https://www.microsoft.com/edge/download', note: `${names.mac} is not installed; or name a browser binary at the browser ask` } };
 }
 
-// -> { ok, counts: { critical, high, moderate, low, total }, note } for one npm package at its pinned version
+// The npm audit of one package at its pinned version: the counts, or why it did not run.
 function auditPrereqs(packageSpec: CatalogPackage, context: PrereqCtx): AuditResult
 {
     const machine = context.machine;
@@ -88,14 +87,17 @@ function auditPrereqs(packageSpec: CatalogPackage, context: PrereqCtx): AuditRes
         const auditRun = machine.run('npm', ['audit', '--json'], { cwd: dir });
         const noResult: AuditResult = { ok: false, note: `audit not run: npm audit gave no result: ${tail(auditRun)}` };
         if (!auditRun) return noResult;
-        let vulnerabilities: { critical?: number; high?: number; moderate?: number; low?: number; total?: number };
-        try { vulnerabilities = JSON.parse(auditRun.stdout).metadata.vulnerabilities; } catch { return noResult; }
-        return { ok: true, counts: { critical: vulnerabilities.critical || 0, high: vulnerabilities.high || 0, moderate: vulnerabilities.moderate || 0, low: vulnerabilities.low || 0, total: vulnerabilities.total || 0 } };
+        let audit: unknown;
+        try { audit = JSON.parse(auditRun.stdout); } catch { return noResult; }
+        const metadata = isRecord(audit) ? audit['metadata'] : undefined;
+        const vulnerabilities = isRecord(metadata) ? metadata['vulnerabilities'] : undefined;
+        if (!isRecord(vulnerabilities)) return noResult;
+        const count = (level: string): number => { const value = vulnerabilities[level]; return typeof value === 'number' ? value || 0 : 0; };
+        return { ok: true, counts: { critical: count('critical'), high: count('high'), moderate: count('moderate'), low: count('low'), total: count('total') } };
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-// -> { tools: [{ row, route, needs: [{ id, ok, found, install }], audit? }], missing: n, machine }
 export function checkPrereqs(picks: PrereqPick[], context: PrereqCtx, catalog: Catalog = catalogLib.load(), { withAudit = false }: { withAudit?: boolean } = {}): PrereqReport
 {
     const out: PrereqReport = { tools: [], missing: 0, machine: {} };
@@ -147,7 +149,7 @@ export function renderPrereqs(report: PrereqReport): string
 
 export function picksFrom(argv: string[], catalog: Catalog): PrereqPick[] | null
 {
-    const recommended = (id: string): string | undefined => { const row = catalog.byId.get(id); return row ? row.recommendedRoute : undefined; };
+    const recommended = (id: string): string | null => catalog.byId.get(id)?.recommendedRoute ?? null;
     const rows = argv.indexOf('--rows');
     if (rows >= 0) return (argv[rows + 1] || '').split(',').filter(Boolean).map((id) => ({ row: id, route: recommended(id) }));
     const file = argv.find((argument) => !argument.startsWith('--'));
