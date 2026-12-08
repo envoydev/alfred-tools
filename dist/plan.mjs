@@ -3691,8 +3691,9 @@ function takenNames(inventory, context, upserts) {
   }
   return out;
 }
+var isAbsent = (code) => code === "ENOENT" || code === "ENOTDIR";
 var hasGit = (dir, pathApi) => fs13.existsSync(pathApi.join(dir, ".git"));
-function outsideItsRepo(project, pathApi) {
+function outsideItsRepo(project, pathApi, notes) {
   if (!hasGit(project, pathApi))
     for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir)) {
       if (hasGit(dir, pathApi)) return true;
@@ -3700,7 +3701,9 @@ function outsideItsRepo(project, pathApi) {
     }
   try {
     return fs13.readdirSync(project, { withFileTypes: true }).some((dirent) => dirent.isDirectory() && hasGit(pathApi.join(project, dirent.name), pathApi));
-  } catch {
+  } catch (caught) {
+    const code = errorCode(caught);
+    if (!isAbsent(code)) notes.push(`could not read ${project} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
     return false;
   }
 }
@@ -3812,13 +3815,16 @@ function cursorSteps(inventory, context, out, answers = {}) {
       const own = managedSet([{ file: target, scopes, servers: afterServers }]);
       const top = context.project !== workspaceHere.root && own.size ? gitTop(context.project) : null;
       let rootReal = null;
-      try {
-        rootReal = fs13.realpathSync(workspaceHere.root);
-      } catch {
-      }
+      if (top)
+        try {
+          rootReal = fs13.realpathSync(workspaceHere.root);
+        } catch (caught) {
+          const code = errorCode(caught);
+          if (!isAbsent(code)) out.notes.push(`could not resolve ${workspaceHere.root} (${code ?? errorMessage(caught)}) - the check whether ${context.project} is a folder of its git repo was skipped`);
+        }
       if (top && top === rootReal)
         out.notes.push(`${context.project} is a folder of ${workspaceHere.root}'s git repo; Cursor's CLI reads ${pathApi.join(workspaceHere.root, ".cursor", "mcp.json")} there, so these servers reach the editor opened at ${context.project} only. Install them at the root or at Global scope for the CLI`);
-    } else if (outsideItsRepo(context.project, pathApi))
+    } else if (outsideItsRepo(context.project, pathApi, out.notes))
       out.notes.push(`Cursor reads .cursor/mcp.json only from the folder it opens (its git root for the CLI), never a parent's: open Cursor at ${context.project}, or install at Global scope for servers every folder needs`);
   }
   const again = [...new Set(steps.flatMap((step) => step.reapprove || []))];
@@ -4120,57 +4126,6 @@ function makeCtx(inventory, options2 = {}) {
   };
 }
 
-// scripts/plan/pick/root.ts
-function resolveName(pick, row, current, context) {
-  const nameAnswer = pick.name === void 0 ? "keep" : pick.name;
-  if (nameAnswer === "keep") return current ? current.name : row.name;
-  if (nameAnswer === "prefixed") return perProjectName(row.name, context.project);
-  return nameAnswer;
-}
-function wantedRoot(row, pick, current, name, scope, context) {
-  const locations = locationsOf(row);
-  const serenaWin = locations.windowsAbsolute && context.platform === "win32";
-  let locationAnswer = pick.location || { side: current ? "keep" : recommendedSide(row, scope, context) };
-  if (locationAnswer.side === "default" && !serenaWin) locationAnswer = { side: recommendedSide(row, scope, context) };
-  const pathApi = pathFor(context.platform);
-  if (scope !== "user" && !(current && current.name === name) && context.roots && context.roots.project === pathApi.join(context.project, ALFRED_DATA)) {
-    const problem = alfredNameProblem(name, context);
-    if (problem) return { error: problem };
-  }
-  let root2;
-  let existing = false;
-  if (locationAnswer.side === "keep" && current && current.rootStr) root2 = logicalRoot(current.rootStr, context);
-  else if (locationAnswer.side === "project") root2 = otherPlace(row, name, "project", context);
-  else if (locationAnswer.side === "account") root2 = otherPlace(row, name, "account", context);
-  else if (locationAnswer.side === "path") {
-    if (locationAnswer.path === void 0) return { error: `a 'path' location names its folder: { "side": "path", "path": <folder> }` };
-    root2 = parseRoot(locationAnswer.path, context);
-  } else if (locationAnswer.side === "alfred-data") {
-    if (!context.alfredHere) return { error: "alfred-code is not set up here (no .alfred/.gitignore) - pick another folder" };
-    const problem = alfredNameProblem(name, context);
-    if (problem) return { error: problem };
-    root2 = { kind: "project", rel: `${ALFRED_DATA}/${name}` };
-  } else if (locationAnswer.side === "alfred") {
-    const old = alfredRoot(row, context);
-    if (!old) return { error: "no alfred-code data folder for it on disk" };
-    root2 = old;
-    existing = true;
-  } else {
-    const defaultPlace = defaultRoot(row, name, context);
-    if (defaultPlace.root !== void 0) root2 = defaultPlace.root;
-    else if (!serenaWin) return { error: defaultPlace.needsInput };
-    else root2 = serenaSpaceFree(context);
-  }
-  if (serenaWin) {
-    const resolved2 = formatRoot(root2, "local", context);
-    const text = resolved2.value && resolved2.value.replace(/\//g, "\\");
-    if (!text || !validWindowsSerenaHome(text))
-      return { error: `serena's home on Windows must be absolute, in backslashes and space-free (fix row serena-windows-home); '${text || locationAnswer.path}' is not` };
-    return { root: { kind: "abs", path: text }, existing };
-  }
-  return { root: root2, existing };
-}
-
 // scripts/plan/pick/target.ts
 function listedOf(inventory, registration) {
   const familyList = inventory.lists && inventory.lists[familyOf(registration.scope)];
@@ -4195,7 +4150,7 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
     return out.errors.push(`${row.id}: its local route needs a key written into the registration, so it is not offered at project scope - the committed .mcp.json carries no key; pick local or global scope, or the hosted route`);
   const bad = inventory.unreadable.find((unreadable) => unreadable.scope === scope || scope !== "project" && ["local", "user"].includes(unreadable.scope) && ["local", "user"].includes(scope));
   if (bad) return out.errors.push(`${row.id}: the ${scope} scope is unreadable (${bad.file} is ${bad.state}); nothing is written there`);
-  const name = resolveName(pick, row, current, context);
+  const name = nameFor(row, pick.name, current, context);
   const same = !pick.target && here.find((registration) => registration.name === name && registration.scope === scope);
   for (const registration of here) {
     if (registration === target || registration === same || context.changing.has(keyOf("mcp", registration.name, registration.scope))) continue;
@@ -4261,6 +4216,51 @@ function pickAnswers(base, pick, inventory, context, out) {
   }
   const exclude = !route.excludeFile ? false : pick.exclude !== void 0 ? Boolean(pick.exclude) : sameRoute && current ? excludeArgAt(current.entry, route.excludeFile, context) >= 0 : excludeRecommended({ platform: context.platform, home: context.home, exists: existsOf(context) });
   return { params, wantToken, keyState, liveKey, keyName, sendNow, urlNames, exclude };
+}
+
+// scripts/plan/pick/root.ts
+function wantedRoot(row, pick, current, name, scope, context) {
+  const locations = locationsOf(row);
+  const serenaWin = locations.windowsAbsolute && context.platform === "win32";
+  let locationAnswer = pick.location || { side: current ? "keep" : recommendedSide(row, scope, context) };
+  if (locationAnswer.side === "default" && !serenaWin) locationAnswer = { side: recommendedSide(row, scope, context) };
+  const pathApi = pathFor(context.platform);
+  if (scope !== "user" && !(current && current.name === name) && context.roots && context.roots.project === pathApi.join(context.project, ALFRED_DATA)) {
+    const problem = alfredNameProblem(name, context);
+    if (problem) return { error: problem };
+  }
+  let root2;
+  let existing = false;
+  if (locationAnswer.side === "keep" && current && current.rootStr) root2 = logicalRoot(current.rootStr, context);
+  else if (locationAnswer.side === "project") root2 = otherPlace(row, name, "project", context);
+  else if (locationAnswer.side === "account") root2 = otherPlace(row, name, "account", context);
+  else if (locationAnswer.side === "path") {
+    if (locationAnswer.path === void 0) return { error: `a 'path' location names its folder: { "side": "path", "path": <folder> }` };
+    root2 = parseRoot(locationAnswer.path, context);
+  } else if (locationAnswer.side === "alfred-data") {
+    if (!context.alfredHere) return { error: "alfred-code is not set up here (no .alfred/.gitignore) - pick another folder" };
+    const problem = alfredNameProblem(name, context);
+    if (problem) return { error: problem };
+    root2 = { kind: "project", rel: `${ALFRED_DATA}/${name}` };
+  } else if (locationAnswer.side === "alfred") {
+    const old = alfredRoot(row, context);
+    if (!old) return { error: "no alfred-code data folder for it on disk" };
+    root2 = old;
+    existing = true;
+  } else {
+    const defaultPlace = defaultRoot(row, name, context);
+    if (defaultPlace.root !== void 0) root2 = defaultPlace.root;
+    else if (!serenaWin) return { error: defaultPlace.needsInput };
+    else root2 = serenaSpaceFree(context);
+  }
+  if (serenaWin) {
+    const resolved2 = formatRoot(root2, "local", context);
+    const text = resolved2.value && resolved2.value.replace(/\//g, "\\");
+    if (!text || !validWindowsSerenaHome(text))
+      return { error: `serena's home on Windows must be absolute, in backslashes and space-free (fix row serena-windows-home); '${text || locationAnswer.path}' is not` };
+    return { root: { kind: "abs", path: text }, existing };
+  }
+  return { root: root2, existing };
 }
 
 // scripts/plan/pick/entry.ts

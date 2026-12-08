@@ -4,7 +4,7 @@ import { nameProblem } from '../../entries/names.ts';
 import { recommendedScope, ALL_SCOPES } from '../asks-keys.ts';
 import * as roots from '../../roots/roots.ts';
 import { keyOf, fromHere, otherWindowsMcp } from '../../inventory/inventory.ts';
-import { resolveName } from './root.ts';
+import { nameFor } from '../asks-tool.ts';
 import { required } from '../required.ts';
 import type { Catalog, CatalogRow } from '../../catalog/types.ts';
 import type { Inventory, InvRegistration } from '../../inventory/types.ts';
@@ -51,7 +51,7 @@ export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Invento
     const bad = inventory.unreadable.find((unreadable) => (unreadable.scope === scope) || (scope !== 'project' && ['local', 'user'].includes(unreadable.scope) && ['local', 'user'].includes(scope)));
     if (bad) return out.errors.push(`${row.id}: the ${scope} scope is unreadable (${bad.file} is ${bad.state}); nothing is written there`);
 
-    const name = resolveName(pick, row, current, context);
+    const name = nameFor(row, pick.name, current, context);
     // an install pick already there under this name and scope - a re-run, or a tool installed since: never changed here
     const same = !pick.target && here.find((registration) => registration.name === name && registration.scope === scope);
     for (const registration of here)

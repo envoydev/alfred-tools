@@ -3094,8 +3094,9 @@ function takenNames(inventory, context, upserts) {
   }
   return out;
 }
+var isAbsent = (code) => code === "ENOENT" || code === "ENOTDIR";
 var hasGit = (dir, pathApi) => fs15.existsSync(pathApi.join(dir, ".git"));
-function outsideItsRepo(project, pathApi) {
+function outsideItsRepo(project, pathApi, notes) {
   if (!hasGit(project, pathApi))
     for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir)) {
       if (hasGit(dir, pathApi)) return true;
@@ -3103,7 +3104,9 @@ function outsideItsRepo(project, pathApi) {
     }
   try {
     return fs15.readdirSync(project, { withFileTypes: true }).some((dirent) => dirent.isDirectory() && hasGit(pathApi.join(project, dirent.name), pathApi));
-  } catch {
+  } catch (caught) {
+    const code = errorCode(caught);
+    if (!isAbsent(code)) notes.push(`could not read ${project} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
     return false;
   }
 }
@@ -3215,13 +3218,16 @@ function cursorSteps(inventory, context, out, answers = {}) {
       const own = managedSet([{ file: target, scopes, servers: afterServers }]);
       const top = context.project !== workspaceHere.root && own.size ? gitTop(context.project) : null;
       let rootReal = null;
-      try {
-        rootReal = fs15.realpathSync(workspaceHere.root);
-      } catch {
-      }
+      if (top)
+        try {
+          rootReal = fs15.realpathSync(workspaceHere.root);
+        } catch (caught) {
+          const code = errorCode(caught);
+          if (!isAbsent(code)) out.notes.push(`could not resolve ${workspaceHere.root} (${code ?? errorMessage(caught)}) - the check whether ${context.project} is a folder of its git repo was skipped`);
+        }
       if (top && top === rootReal)
         out.notes.push(`${context.project} is a folder of ${workspaceHere.root}'s git repo; Cursor's CLI reads ${pathApi.join(workspaceHere.root, ".cursor", "mcp.json")} there, so these servers reach the editor opened at ${context.project} only. Install them at the root or at Global scope for the CLI`);
-    } else if (outsideItsRepo(context.project, pathApi))
+    } else if (outsideItsRepo(context.project, pathApi, out.notes))
       out.notes.push(`Cursor reads .cursor/mcp.json only from the folder it opens (its git root for the CLI), never a parent's: open Cursor at ${context.project}, or install at Global scope for servers every folder needs`);
   }
   const again = [...new Set(steps.flatMap((step) => step.reapprove || []))];

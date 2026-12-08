@@ -8,6 +8,7 @@ import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import * as workspace from '../roots/workspace.ts';
 import * as kept from '../core/kept.ts';
 import { deepEqual } from '../core/json-file.ts';
+import { errorCode, errorMessage } from '../core/guards.ts';
 import { foundList, REG_OPS } from './lists.ts';
 import type { PathApi, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
@@ -66,10 +67,13 @@ export function takenNames(inventory: Inventory, context: CursorPlaceCtx, upsert
     return out;
 }
 
+// a folder that is not there is no finding; any other error is one the plan names
+const isAbsent = (code: string | undefined): boolean => code === 'ENOENT' || code === 'ENOTDIR';
 const hasGit = (dir: string, pathApi: PathApi): boolean => fs.existsSync(pathApi.join(dir, '.git'));
 
-// D4a's 'No workspace' check: the project is a folder of a parent folder's git repo, or holds child git repos.
-function outsideItsRepo(project: string, pathApi: PathApi): boolean
+// D4a's 'No workspace' check: the project is a folder of a parent folder's git repo, or holds child git repos. A folder that
+// cannot be read for another reason than being absent is a note, and the check for child repos is skipped.
+function outsideItsRepo(project: string, pathApi: PathApi, notes: string[]): boolean
 {
     if (!hasGit(project, pathApi))
         for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir))
@@ -78,7 +82,12 @@ function outsideItsRepo(project: string, pathApi: PathApi): boolean
             if (pathApi.dirname(dir) === dir) break;
         }
     try { return fs.readdirSync(project, { withFileTypes: true }).some((dirent) => dirent.isDirectory() && hasGit(pathApi.join(project, dirent.name), pathApi)); }
-    catch { return false; }
+    catch (caught)
+    {
+        const code = errorCode(caught);
+        if (!isAbsent(code)) notes.push(`could not read ${project} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
+        return false;
+    }
 }
 
 // A workspace folder's list, as a member's cursor-write reads it (D4a): the first mcps.json the commands' order finds for
@@ -222,11 +231,17 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
             const own = cursorMcp.managedSet([{ file: target, scopes, servers: afterServers }]);
             const top = context.project !== workspaceHere.root && own.size ? workspace.gitTop(context.project) : null;
             let rootReal: string | null = null;
-            try { rootReal = fs.realpathSync(workspaceHere.root); } catch { /* none */ }
+            if (top)
+                try { rootReal = fs.realpathSync(workspaceHere.root); }
+                catch (caught)
+                {
+                    const code = errorCode(caught);
+                    if (!isAbsent(code)) out.notes.push(`could not resolve ${workspaceHere.root} (${code ?? errorMessage(caught)}) - the check whether ${context.project} is a folder of its git repo was skipped`);
+                }
             if (top && top === rootReal)
                 out.notes.push(`${context.project} is a folder of ${workspaceHere.root}'s git repo; Cursor's CLI reads ${pathApi.join(workspaceHere.root, '.cursor', 'mcp.json')} there, so these servers reach the editor opened at ${context.project} only. Install them at the root or at Global scope for the CLI`);
         }
-        else if (outsideItsRepo(context.project, pathApi))
+        else if (outsideItsRepo(context.project, pathApi, out.notes))
             out.notes.push(`Cursor reads .cursor/mcp.json only from the folder it opens (its git root for the CLI), never a parent's: open Cursor at ${context.project}, or install at Global scope for servers every folder needs`);
     }
     const again = [...new Set(steps.flatMap((step) => step.reapprove || []))];

@@ -284,6 +284,28 @@ test('a project inside a parent repo gets the no-workspace note; a repo root wit
     assert.deepStrictEqual(out.notes, []);
 });
 
+const NO_POSIX_MODES = (process.platform === 'win32' || process.getuid?.() === 0) && 'NOT RUN: POSIX modes, and root reads any folder';
+
+test('a project folder that cannot be read is a note, not a silent no-child-repos answer, and the plan does not throw', { skip: NO_POSIX_MODES }, (t) => {
+    const w = cursorWorld();
+    const out = outOf(listWriteOf(w, [srv('serena')]));
+    fs.chmodSync(w.project, 0o300);
+    t.after(() => fs.chmodSync(w.project, 0o700));
+    assert.doesNotThrow(() => cursorSteps(w.inv, w.ctx, out, {}));
+    assert.ok(out.notes.includes(`could not read ${w.project} (EACCES) - the check for git repos in its folders was skipped`), out.notes.join('\n'));
+});
+
+test('a workspace root that cannot be resolved is a note, not a silent no-root answer, and the plan does not throw', { skip: (process.platform === 'win32' || !GIT) && 'NOT RUN: a symlink needs Developer Mode on Windows, and the root check needs git' }, () => {
+    const w = cursorWorld();
+    gitInit(w.project);
+    const loop = path.join(w.dir, 'loop');
+    fs.symlinkSync(loop, loop);
+    w.inv.workspace = { root: loop, members: [], ancestors: [], notes: [] };
+    const out = outOf(listWriteOf(w, [srv('serena')]));
+    assert.doesNotThrow(() => cursorSteps(w.inv, w.ctx, out, {}));
+    assert.ok(out.notes.includes(`could not resolve ${loop} (ELOOP) - the check whether ${w.project} is a folder of its git repo was skipped`), out.notes.join('\n'));
+});
+
 test('a member file holding the name asks for that file, keyed <name>@<file>', () => {
     const w = cursorWorld({ cursor: '{"mcpServers":{"serena":{"command":"uvx","args":["--from","serena-agent@2.0.0","serena","start-mcp-server"]}}}' });
     const member = path.join(w.project, 'app', '.cursor', 'mcp.json');

@@ -1,21 +1,11 @@
-// One pick's registration name and data folder: the name its `names` answer stands for, and the folder its location
-// answer places the data in.
+// One pick's data folder: the folder its location answer places the data in (the name is `nameFor`'s, in asks-tool.ts).
 import { pathFor } from '../../entries/platform.ts';
 import { recommendedSide, alfredNameProblem, logicalRoot, otherPlace, parseRoot, alfredRoot, defaultRoot, serenaSpaceFree, formatRoot, validWindowsSerenaHome } from '../../entries/locations.ts';
 import { locationsOf } from '../../catalog/rows.ts';
 import { ALFRED_DATA } from '../../core/constants.ts';
-import { perProjectName } from '../asks-tool.ts';
 import type { CatalogRow } from '../../catalog/types.ts';
 import type { Current, Root } from '../../entries/types.ts';
 import type { PickAnswer, PlanCtx } from '../types.ts';
-
-export function resolveName(pick: PickAnswer, row: CatalogRow, current: Current | null, context: { project: string }): string
-{
-    const nameAnswer = pick.name === undefined ? 'keep' : pick.name;
-    if (nameAnswer === 'keep') return current ? current.name : row.name;
-    if (nameAnswer === 'prefixed') return perProjectName(row.name, context.project);
-    return nameAnswer;
-}
 
 // A data folder is `<root>/<name>` in the root of the scope's family (spec D2): side 'project' - the project root,
 // 'account' - the global root; 'default' is the recommended side (serena on Windows: its profile's .serena, or a

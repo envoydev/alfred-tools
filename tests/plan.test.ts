@@ -409,12 +409,17 @@ test('a browser binary the user names sets --executable-path, and only then', ()
     assert.strictEqual(named.args![named.args!.indexOf('--executable-path') + 1], '/Apps/Chromium');
 });
 
+test('an empty names answer is read as keep, as the name ask reads it, never as the name \'\'', () => {
+    const p = plan(inv(MAC), pickOne('serena', { name: '' }), opts('/h'));
+    assert.deepStrictEqual(p.errors, []);
+    assert.strictEqual(addStep(p).name, 'serena');
+});
+
 test('names: the 64-character limit, characters, the reserved set, a collision, and the per-project spelling', () => {
     const ok64 = 'a'.repeat(64);
     assert.deepStrictEqual(plan(inv(MAC), pickOne('serena', { name: ok64 }), opts('/h')).errors, []);
     assert.match(plan(inv(MAC), pickOne('serena', { name: 'a'.repeat(65) }), opts('/h')).errors[0]!, /must match/);
     assert.match(plan(inv(MAC), pickOne('serena', { name: 'has space' }), opts('/h')).errors[0]!, /must match/);
-    assert.match(plan(inv(MAC), pickOne('serena', { name: '' }), opts('/h')).errors[0]!, /must match/);
     for (const reserved of ['alfred-navigation', 'chrome-control', 'browser', 'windows-control'])
         assert.match(plan(inv(MAC), pickOne('serena', { name: reserved }), opts('/h')).errors[0]!, /alfred-code once registered/, reserved);
     assert.deepStrictEqual(plan(inv(MAC), pickOne('serena', { name: 'memory-x' }), opts('/h')).errors, []);

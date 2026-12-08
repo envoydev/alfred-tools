@@ -109,9 +109,9 @@ export function scopeQuestion(row: CatalogRow, inventory: Inventory, { route, cu
 // it and a 'prefixed' answer writes it (pick.ts), so the two cannot differ.
 export const perProjectName = (rowName: string, project: string | null | undefined): string => `${(project ? path.basename(project).replace(NAME_UNSAFE_RUN, '-').replace(EDGE_DASHES, '') : '') || PROJECT_NAME_FALLBACK}-${rowName}`.slice(0, MAX_NAME_LENGTH);
 
-// The registration name a `names` answer stands for: 'keep' (or none) - the name it has now, else the original;
+// The registration name a `names` answer stands for: 'keep', '' or none - the name it has now, else the original;
 // 'prefixed' - the per-project name; else the name itself.
-export function nameFor(row: CatalogRow, name: string | null | undefined, current: Partial<Current> | null | undefined, context: AskCtx | null | undefined): string
+export function nameFor(row: CatalogRow, name: string | null | undefined, current: Partial<Current> | null | undefined, context: Pick<AskCtx, 'project'> | null | undefined): string
 {
     if (!name || name === 'keep') return current ? required(current.name, `${row.id}: a registration to configure is read with its name`) : row.name;
     return name === 'prefixed' ? perProjectName(row.name, context?.project) : name;
