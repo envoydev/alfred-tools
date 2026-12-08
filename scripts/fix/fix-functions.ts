@@ -7,6 +7,7 @@ export * from './paths.ts';
 export * from './lists.ts';
 export * from './rename.ts';
 export * from './key-env.ts';
+export * from './always-load.ts';
 export * from './key-to-launcher.ts';
 export * from './retired-server.ts';
 export * from './macos-config.ts';
@@ -19,6 +20,7 @@ import { helperChildFolderDetect, mcpOrderDetect, mcpOrderFix, projectRelativePa
 import { clientDriftDetect, clientDriftSteps, cursorFileDetect, listImportDetect, listImportSteps, readGuardDetect, readGuardSteps, serenaBaseModesDetect, serenaBaseModesSteps, serenaProjectFolderDetect, serenaProjectFolderSteps } from './lists.ts';
 import { rootMoveDetect, rootMoveFix, rootRepointDetect, rootRepointFix } from './rename.ts';
 import { context7KeyEnvDetect, context7KeyEnvFix, sentryAuthEnvDetect, sentryAuthEnvFix } from './key-env.ts';
+import { context7AlwaysLoadDetect, context7AlwaysLoadFix } from './always-load.ts';
 import { keyToLauncherCursorSteps, keyToLauncherDetect, keyToLauncherFix } from './key-to-launcher.ts';
 import { retiredServerDetect } from './retired-server.ts';
 import { helperForeignFileDetect, helperForeignFileSteps } from './helper-foreign-file.ts';
@@ -40,6 +42,7 @@ export const DETECTORS: ReadonlyMap<string, Detector> = new Map<string, Detector
     ['serenaTelemetryDetect', serenaTelemetryDetect],
     ['tokenSyncDetect', tokenSyncDetect],
     ['context7KeyEnvDetect', context7KeyEnvDetect],
+    ['context7AlwaysLoadDetect', context7AlwaysLoadDetect],
     ['sentryAuthEnvDetect', sentryAuthEnvDetect],
     ['keyToLauncherDetect', keyToLauncherDetect],
     ['serenaContextDetect', serenaContextDetect],
@@ -78,6 +81,7 @@ export const REGISTRATION_FIXES: ReadonlyMap<string, RegistrationFix> = new Map<
     ['serenaTelemetryFix', serenaTelemetryFix],
     ['tokenSyncFix', tokenSyncFix],
     ['context7KeyEnvFix', context7KeyEnvFix],
+    ['context7AlwaysLoadFix', context7AlwaysLoadFix],
     ['sentryAuthEnvFix', sentryAuthEnvFix],
     ['keyToLauncherFix', keyToLauncherFix],
     ['serenaContextFix', serenaContextFix],

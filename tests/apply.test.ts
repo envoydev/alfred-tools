@@ -79,7 +79,7 @@ test('a fresh install writes through the CLI at each scope, and every add is rea
         const proj = accountDoc(w).projects[accountKey(w.project)].mcpServers;
         assert.deepStrictEqual(Object.keys(proj), ['serena']);
         assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers), ['playwright-chrome']);
-        assert.deepStrictEqual(mcpJson(w), { mcpServers: { context7: { type: 'http', url: 'https://mcp.context7.com/mcp' } } });
+        assert.deepStrictEqual(mcpJson(w), { mcpServers: { context7: { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false } } });
         // in the project root, absolute at local scope (serena on Windows too, the throwaway path being space-free)
         assert.ok(proj.serena.env.SERENA_HOME.startsWith(w.project), 'an absolute path at local scope');
         // the argv the CLI saw

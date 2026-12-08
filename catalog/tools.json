@@ -183,6 +183,7 @@
         "remote": {
           "type": "http",
           "url": "https://mcp.context7.com/mcp",
+          "alwaysLoad": false,
           "authMode": "optional-token",
           "helper": {
             "var": "CONTEXT7_API_KEY",

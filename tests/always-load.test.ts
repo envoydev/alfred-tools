@@ -1,0 +1,89 @@
+// context7's hosted route keeps its two tools behind tool search (F6, tools audit 2026-12-08): a fresh install writes
+// "alwaysLoad": false, and the context7-always-load row in fix and update adds it to a registration an older alfred-tools wrote.
+import test from 'node:test';
+import assert from 'node:assert';
+import * as catalogLib from '../scripts/catalog/catalog.ts';
+import { plan } from '../scripts/plan/plan.ts';
+import { MAC, inv, opts, pickOne, addStep } from './plan-helpers.ts';
+import { world } from './helpers.ts';
+import * as F from '../scripts/fix/fix-functions.ts';
+import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
+import { reg as fixReg, ctxFor, detect, seed, ctxOf, localEntry, logged } from './fix-helpers.ts';
+import { run, fakeRegistry, reAdd, localReg } from './update-helpers.ts';
+import type { Finding } from '../scripts/fix/types.ts';
+
+const catalog = catalogLib.load();
+const ROW = 'context7-always-load';
+const HOSTED = { type: 'http', url: 'https://mcp.context7.com/mcp' };
+const KEYED = { ...HOSTED, headersHelper: 'node /home/me/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' };
+const LOCAL = { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.9.2'], env: { npm_config_before: '2026-12-08T23:59:59Z' } };
+const found = (registrations: ReturnType<typeof fixReg>[]) => detect(ctxFor({ registrations })).found.filter((finding) => finding.id === ROW);
+
+test('only context7 hosted route sets alwaysLoad false in the catalog, and the row is an upgrade step', () => {
+    const withIt = [...catalog.byId.values()].flatMap((row) => Object.entries(row.routes).filter(([, route]) => route.alwaysLoad !== undefined).map(([id, route]) => [row.id, id, route.alwaysLoad]));
+    assert.deepStrictEqual(withIt, [['context7', 'remote', false]]);
+    const fixRow = catalog.fixes.find((candidate) => candidate.id === ROW);
+    assert.deepStrictEqual([fixRow?.kind, fixRow?.upgrade, fixRow?.tool], ['registration', '0.11.0', ['context7']]);
+});
+
+test('a fresh hosted context7 install writes alwaysLoad false, with or without a key, and its local route does not', () => {
+    for (const token of [false, true])
+    {
+        const p = plan(inv(MAC), pickOne('context7', { route: 'remote', scope: 'local', token }), opts('/Users/me'));
+        assert.deepStrictEqual(p.errors, [], `token ${token}`);
+        assert.strictEqual(addStep(p).entry['alwaysLoad'], false, `token ${token}`);
+        assert.strictEqual(addStep(p).entry.url, HOSTED.url);
+    }
+    const local = plan(inv(MAC), pickOne('context7', { route: 'local', scope: 'local', token: false }), opts('/Users/me'));
+    assert.ok(!('alwaysLoad' in addStep(local).entry));
+    const other = plan(inv(MAC), pickOne('gitlab', { route: 'remote', scope: 'local' }), opts('/Users/me'));
+    assert.ok(!('alwaysLoad' in addStep(other).entry), 'a hosted server of another row keeps the default');
+});
+
+test('context7-always-load finds a hosted registration without the field, and leaves a set one, either value, and the local route', () => {
+    assert.deepStrictEqual(found([fixReg('context7', HOSTED, { route: 'remote' })]).map((finding) => finding.name), ['context7']);
+    assert.deepStrictEqual(found([fixReg('context7', KEYED, { route: 'remote', scope: 'user' })]).map((finding) => finding.scope), ['user']);
+    assert.deepStrictEqual(found([fixReg('context7', { ...HOSTED, alwaysLoad: false }, { route: 'remote' })]), [], 'already off');
+    assert.deepStrictEqual(found([fixReg('context7', { ...HOSTED, alwaysLoad: true }, { route: 'remote' })]), [], "the user's own 'true' stays");
+    assert.deepStrictEqual(found([fixReg('context7', LOCAL, { route: 'local' })]), [], 'its npm package marks no tool, so nothing to defer');
+});
+
+test('context7-always-load keeps the URL, the key helper and any other field, and adds only alwaysLoad false', () => {
+    const entry = { ...KEYED, timeout: 5000 };
+    const ctx = ctxFor({ registrations: [fixReg('context7', entry, { route: 'remote' })] });
+    const [finding] = detect(ctx).found.filter((candidate) => candidate.id === ROW) as [Finding];
+    assert.deepStrictEqual(F.context7AlwaysLoadFix(entry), { ...entry, alwaysLoad: false });
+    assert.deepStrictEqual(finding.route, 'remote');
+});
+
+test('fix applies context7-always-load to the registration and a second run finds nothing', () => {
+    const w = world();
+    try
+    {
+        seed(w, 'context7', 'local', HOSTED);
+        assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((finding) => finding.id === ROW).map((finding) => [finding.name, finding.scope]), [['context7', 'local']]);
+        const out = logged();
+        const res = applyFixes(ctxOf(w), [ROW], { log: out.log });
+        assert.strictEqual(res.failed, null, out.text());
+        assert.deepStrictEqual(localEntry(w, 'context7'), { ...HOSTED, alwaysLoad: false });
+        assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((finding) => finding.id === ROW), []);
+    }
+    finally { w.clean(); }
+});
+
+test('update offers context7-always-load under New ways to pass data and writes the field', async () => {
+    const w = world();
+    try
+    {
+        reAdd(w, 'context7', HOSTED);
+        const registry = fakeRegistry({});
+        const check = await run(w, ['--check', '--no-refresh'], { registry });
+        assert.match(check.text, /New ways to pass data:[\s\S]*context7 \(local\)\s+context7-always-load: /);
+        const applied = await run(w, ['--apply', `upgrade:${ROW}:context7~local`, '--no-refresh'], { registry });
+        assert.strictEqual(applied.code, 0, applied.text);
+        assert.deepStrictEqual(localReg(w, 'context7').entry, { ...HOSTED, alwaysLoad: false });
+        const again = await run(w, ['--check', '--no-refresh'], { registry });
+        assert.ok(!again.text.includes(ROW), again.text);
+    }
+    finally { w.clean(); }
+});

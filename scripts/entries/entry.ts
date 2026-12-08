@@ -7,7 +7,7 @@ import { parsePairs } from '../copied/mcp-headers.js';
 import { pathFor, pythonRequest, slashes } from './platform.ts';
 import { alfredSerenaHome, applyRoot, familyOf, rootOf, rootOfEntry } from './locations.ts';
 import { FILES } from '../core/constants.ts';
-import { API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, HEADER_FLAG, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
+import { ALWAYS_LOAD_KEY, API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, HEADER_FLAG, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
 import { isBridgePath, isNodeCommand, launcherParts, launchOf } from './launcher.ts';
 import { signInParts } from './sign-in.ts';
 import { withExclude } from './exclude.ts';
@@ -320,6 +320,7 @@ export function buildEntry(row: CatalogRow, routeId: string, answers: BuildAnswe
         const entry: ServerEntry = { type: route.type, url: subst(route.url, answers.params || {}) };
         const useKey = route.helper && (route.authMode === 'token' || (route.authMode === 'optional-token' && answers.token));
         if (useKey) entry.headersHelper = helperFor(route, answers.scope, context, answers.keyName, answers.settings);
+        if (route.alwaysLoad === false) entry[ALWAYS_LOAD_KEY] = false;
         return entry;
     }
     if (route.runtime === 'bridge')

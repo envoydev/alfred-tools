@@ -186,10 +186,10 @@ test('buildEntry refuses a local route whose runtime it has no form for, naming 
 
 test('routes: context7, github and sentry each build both ways; the others have one', () => {
     const c7r = addStep(plan(inv(MAC), pickOne('context7', { route: 'remote', token: false }), opts('/h'))).entry;
-    assert.deepStrictEqual(c7r, { type: 'http', url: 'https://mcp.context7.com/mcp' });
+    assert.deepStrictEqual(c7r, { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false });
     // no key answer: the key is sent, from the project root, where the recommended scope puts the server
     const c7k = addStep(plan(inv(MAC), pickOne('context7', { route: 'remote' }), opts('/h'))).entry;
-    assert.deepStrictEqual(c7k, { type: 'http', url: 'https://mcp.context7.com/mcp', headersHelper: 'node /work/shop/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' });
+    assert.deepStrictEqual(c7k, { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false, headersHelper: 'node /work/shop/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' });
     // a stdio key whose name is filled nowhere: the optional launcher, which starts keyless until the name is filled
     const c7l = launcherParts(addStep(plan(inv(MAC), pickOne('context7', { route: 'local', token: true, scope: 'local' }), opts('/h'))).entry);
     assert.deepStrictEqual([c7l?.envVar, c7l?.keyName, c7l?.optional, c7l?.inner.command, c7l?.inner.args], ['CONTEXT7_API_KEY', 'CONTEXT7_API_KEY', true, 'npx', ['-y', '@upstash/context7-mcp@4.9.2']]);
@@ -521,7 +521,7 @@ test('changing the route rebuilds from the catalog; changing only the key adds t
     const r = installed('context7', { route: 'remote', scope: 'project', token: false });
     const key = plan(inv(MAC, { registrations: [r] }), changeOf(r, { token: true }), opts('/h'));
     assert.deepStrictEqual(key.steps.map((s) => s.op), ['root-ignore', 'write-helper', 'ensure-key-name', 'mcp-replace', 'deny-read', 'list-write', 'record-root', 'order-mcp-json']);
-    assert.deepStrictEqual((key.steps[3] as McpAddStep).entry, { type: 'http', url: 'https://mcp.context7.com/mcp', headersHelper: 'node /work/shop/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' });
+    assert.deepStrictEqual((key.steps[3] as McpAddStep).entry, { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false, headersHelper: 'node /work/shop/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' });
     // remote at project scope becomes local there: the local launch replaces it in the committed file
     const toLocal = plan(inv(MAC, { registrations: [r] }), changeOf(r, { route: 'local' }), opts('/h'));
     assert.deepStrictEqual(toLocal.errors, []);

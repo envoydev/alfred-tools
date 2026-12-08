@@ -6,7 +6,7 @@ export const ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
 
 // The fix rows fix/'s code names, by their catalog/fixes.json id.
 export const FIX_ID = {
-    context7KeyEnv: 'context7-key-env', sentryAuthEnv: 'sentry-auth-env', keyToLauncher: 'key-to-launcher', retiredServer: 'retired-server', macosConfig: 'macos-config', startTimeout: 'start-timeout',
+    context7KeyEnv: 'context7-key-env', context7AlwaysLoad: 'context7-always-load', sentryAuthEnv: 'sentry-auth-env', keyToLauncher: 'key-to-launcher', retiredServer: 'retired-server', macosConfig: 'macos-config', startTimeout: 'start-timeout',
     serenaContext: 'serena-context', serenaProjectFolder: 'serena-project-folder', listImport: 'list-import', retiredPlugin: 'retired-plugin', lspBinary: 'lsp-binary', readGuard: 'read-guard',
     clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing',
 } as const;

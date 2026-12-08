@@ -93,6 +93,7 @@ export interface CatalogRoute
     type?: string; // stored - do not rename
     url?: string; // stored - do not rename
     authMode?: string; // stored - do not rename
+    alwaysLoad?: boolean; // stored - do not rename
     helper?: RouteHelper; // stored - do not rename
     tokenVar?: string; // stored - do not rename
     optionalArgs?: { executablePath?: string[]; token?: string[]; [arg: string]: string[] | undefined }; // stored - do not rename

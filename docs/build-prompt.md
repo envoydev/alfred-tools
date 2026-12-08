@@ -81,7 +81,7 @@ Items marked (verify) are facts from the alfred-code record or from memory, unch
 
 A route's key mode sits in `authMode` (`token`, `oauth`, `optional-token`), and a hosted route that signs in with OAuth
 when no key is chosen carries `keyless: "oauth"`. No field is named like a credential unless it holds a `${VAR}`, a
-variable's name or a flag (a test in `tests/catalog.test.js`): a secret guard reads a string under such a name as a
+variable's name or a flag (a test in `tests/catalog.test.ts`): a secret guard reads a string under such a name as a
 key, and 0.2.0's `auth` and `noKey` made one treat the whole catalog as a key file (the user's ruling, 2026-11-11:
 rename them here rather than ask a guard to learn the mode words).
 

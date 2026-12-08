@@ -912,6 +912,7 @@ import path8 from "node:path";
 // scripts/entries/constants.ts
 var EXECUTABLE_PATH_FLAG = "--executable-path";
 var API_KEY_FLAG = "--api-key";
+var ALWAYS_LOAD_KEY = "alwaysLoad";
 var BRIDGE_SLOT = { path: 0, template: 1, keyName: 2, scheme: 3, packageSpec: 4, globalRoot: 5 };
 var MACOS_USER_CONFIG = [".macos-mcp", "config.toml"];
 var TRAILING_SEPARATORS = /[\\/]+$/;
@@ -1338,6 +1339,7 @@ function buildEntry(row, routeId, answers, context, rules) {
     const entry2 = { type: route.type, url: subst(route.url, answers.params || {}) };
     const useKey = route.helper && (route.authMode === "token" || route.authMode === "optional-token" && answers.token);
     if (useKey) entry2.headersHelper = helperFor(route, answers.scope, context, answers.keyName, answers.settings);
+    if (route.alwaysLoad === false) entry2[ALWAYS_LOAD_KEY] = false;
     return entry2;
   }
   if (route.runtime === "bridge") {

@@ -918,6 +918,7 @@ function compareVersions(left, right) {
 import path7 from "node:path";
 
 // scripts/entries/constants.ts
+var ALWAYS_LOAD_KEY = "alwaysLoad";
 var TRAILING_SEPARATORS = /[\\/]+$/;
 var RUN = { flag: "--run", end: "--", optional: "?" };
 var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
@@ -4356,6 +4357,7 @@ import path24 from "node:path";
 var ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
 var FIX_ID = {
   context7KeyEnv: "context7-key-env",
+  context7AlwaysLoad: "context7-always-load",
   sentryAuthEnv: "sentry-auth-env",
   keyToLauncher: "key-to-launcher",
   retiredServer: "retired-server",
@@ -6412,6 +6414,16 @@ function sentryAuthEnvFix(entry, finding2, context) {
   return renameSinceEnv(entry, route, pinOf(entry, route.package?.name));
 }
 
+// scripts/fix/always-load.ts
+function context7AlwaysLoadDetect(context) {
+  return registrationsOf(context, FIX_ID.context7AlwaysLoad).flatMap((registration) => {
+    const route = routeOf(context, registration);
+    if (!route || route.alwaysLoad !== false || Object.hasOwn(registration.entry, ALWAYS_LOAD_KEY)) return [];
+    return [finding(FIX_ID.context7AlwaysLoad, registration, 'its two tools load upfront in every session; "alwaysLoad": false keeps them behind tool search', { route: registration.route })];
+  });
+}
+var context7AlwaysLoadFix = (entry) => ({ ...entry, [ALWAYS_LOAD_KEY]: false });
+
 // scripts/fix/retired-server.ts
 import crypto2 from "node:crypto";
 import path32 from "node:path";
@@ -6500,6 +6512,7 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["serenaTelemetryDetect", serenaTelemetryDetect],
   ["tokenSyncDetect", tokenSyncDetect],
   ["context7KeyEnvDetect", context7KeyEnvDetect],
+  ["context7AlwaysLoadDetect", context7AlwaysLoadDetect],
   ["sentryAuthEnvDetect", sentryAuthEnvDetect],
   ["keyToLauncherDetect", keyToLauncherDetect],
   ["serenaContextDetect", serenaContextDetect],
@@ -6538,6 +6551,7 @@ var REGISTRATION_FIXES = /* @__PURE__ */ new Map([
   ["serenaTelemetryFix", serenaTelemetryFix],
   ["tokenSyncFix", tokenSyncFix],
   ["context7KeyEnvFix", context7KeyEnvFix],
+  ["context7AlwaysLoadFix", context7AlwaysLoadFix],
   ["sentryAuthEnvFix", sentryAuthEnvFix],
   ["keyToLauncherFix", keyToLauncherFix],
   ["serenaContextFix", serenaContextFix],

@@ -266,6 +266,24 @@
       "source": "docs/sources.md 'Sentry MCP server - SENTRY_AUTH_TOKEN (read 2026-11-19)'; docs/superpowers/specs/2026-11-19-pre-release-follow-up-design.md D2"
     },
     {
+      "id": "context7-always-load",
+      "upgrade": "0.11.0",
+      "tool": [
+        "context7"
+      ],
+      "os": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "kind": "registration",
+      "symptom": "context7's hosted server marks both its tools to load upfront, so their two schemas (about 2,900 characters of descriptions) sit in every session; since 0.11.0 alfred-tools sets \"alwaysLoad\": false on the hosted registration, which keeps them behind tool search (Claude Code 2.1.287 or later)",
+      "detect": "context7AlwaysLoadDetect",
+      "fix": "context7AlwaysLoadFix",
+      "verifiedOn": "this build: tests/always-load.test.ts context7-always-load (2026-12-08)",
+      "source": "docs/sources.md 'Claude Code - alwaysLoad, and context7's marked tools (read and measured 2026-12-08'"
+    },
+    {
       "id": "key-to-launcher",
       "upgrade": "0.7.0",
       "tool": [

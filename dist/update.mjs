@@ -1035,6 +1035,7 @@ import path7 from "node:path";
 // scripts/entries/constants.ts
 var EXECUTABLE_PATH_FLAG = "--executable-path";
 var API_KEY_FLAG = "--api-key";
+var ALWAYS_LOAD_KEY = "alwaysLoad";
 var BRIDGE_SLOT = { path: 0, template: 1, keyName: 2, scheme: 3, packageSpec: 4, globalRoot: 5 };
 var MACOS_USER_CONFIG = [".macos-mcp", "config.toml"];
 var TRAILING_SEPARATORS = /[\\/]+$/;
@@ -1515,6 +1516,7 @@ function buildEntry(row, routeId, answers, context, rules) {
     const entry2 = { type: route.type, url: subst(route.url, answers.params || {}) };
     const useKey = route.helper && (route.authMode === "token" || route.authMode === "optional-token" && answers.token);
     if (useKey) entry2.headersHelper = helperFor(route, answers.scope, context, answers.keyName, answers.settings);
+    if (route.alwaysLoad === false) entry2[ALWAYS_LOAD_KEY] = false;
     return entry2;
   }
   if (route.runtime === "bridge") {
@@ -5281,6 +5283,7 @@ import path26 from "node:path";
 var ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
 var FIX_ID = {
   context7KeyEnv: "context7-key-env",
+  context7AlwaysLoad: "context7-always-load",
   sentryAuthEnv: "sentry-auth-env",
   keyToLauncher: "key-to-launcher",
   retiredServer: "retired-server",
@@ -7324,6 +7327,16 @@ function sentryAuthEnvFix(entry, finding2, context) {
   return renameSinceEnv(entry, route, pinOf2(entry, route.package?.name));
 }
 
+// scripts/fix/always-load.ts
+function context7AlwaysLoadDetect(context) {
+  return registrationsOf(context, FIX_ID.context7AlwaysLoad).flatMap((registration) => {
+    const route = routeOf(context, registration);
+    if (!route || route.alwaysLoad !== false || Object.hasOwn(registration.entry, ALWAYS_LOAD_KEY)) return [];
+    return [finding(FIX_ID.context7AlwaysLoad, registration, 'its two tools load upfront in every session; "alwaysLoad": false keeps them behind tool search', { route: registration.route })];
+  });
+}
+var context7AlwaysLoadFix = (entry) => ({ ...entry, [ALWAYS_LOAD_KEY]: false });
+
 // scripts/fix/retired-server.ts
 import crypto2 from "node:crypto";
 import path34 from "node:path";
@@ -7412,6 +7425,7 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["serenaTelemetryDetect", serenaTelemetryDetect],
   ["tokenSyncDetect", tokenSyncDetect],
   ["context7KeyEnvDetect", context7KeyEnvDetect],
+  ["context7AlwaysLoadDetect", context7AlwaysLoadDetect],
   ["sentryAuthEnvDetect", sentryAuthEnvDetect],
   ["keyToLauncherDetect", keyToLauncherDetect],
   ["serenaContextDetect", serenaContextDetect],
@@ -7450,6 +7464,7 @@ var REGISTRATION_FIXES = /* @__PURE__ */ new Map([
   ["serenaTelemetryFix", serenaTelemetryFix],
   ["tokenSyncFix", tokenSyncFix],
   ["context7KeyEnvFix", context7KeyEnvFix],
+  ["context7AlwaysLoadFix", context7AlwaysLoadFix],
   ["sentryAuthEnvFix", sentryAuthEnvFix],
   ["keyToLauncherFix", keyToLauncherFix],
   ["serenaContextFix", serenaContextFix],

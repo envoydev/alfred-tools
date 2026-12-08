@@ -388,6 +388,27 @@ Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
   and already in 4.4.4's README. The local row registered the key as an arg built from `${CONTEXT7_API_KEY}` until 0.7.0;
   since then it passes it in the environment ('context7 - the key in the environment').
 
+## Claude Code - alwaysLoad, and context7's marked tools (read and measured 2026-12-08, Claude Code docs, context7 hosted 4.9.8)
+
+- **The server field** (https://code.claude.com/docs/en/mcp, 'Defer a server's tools', read 2026-12-08): 'To keep all of a
+  server's tools behind tool search, set `"alwaysLoad": false` in that server's entry in your MCP configuration. That
+  includes tools that the server's author has marked to load upfront. If you leave `alwaysLoad` out, those marked tools
+  load upfront. Requires Claude Code v2.1.287 or later.' The same page: 'The `alwaysLoad` field is available on all
+  server types' ('Exempt a server from deferral'), and `true` makes startup wait for the server's tools.
+- **The tool mark** (same page, 'Mark a tool to load upfront or stay deferred'): a tool sets `"anthropic/alwaysLoad": true`
+  in its `_meta`; `true` 'loads upfront'.
+- **context7's hosted server marks both tools** (measured 2026-12-08, `tools/list` against `https://mcp.context7.com/mcp`,
+  server version 4.9.8): `resolve-library-id` (1,864 characters of description) and `query-docs` (1,055) each carry
+  `_meta` `{ "anthropic/alwaysLoad": true, "antigravity/alwaysLoad": true }`.
+- **Its npm package does not** (read from the `@upstash/context7-mcp@4.9.2` tarball, 2026-12-08): no `alwaysLoad` and no tool
+  `_meta` in `dist`. The default there is already deferred, so only the hosted route carries `"alwaysLoad": false`
+  (`catalog/tools.json`, 0.11.0; the audit's text said hosted and local).
+- **Not verified:** that `claude mcp add-json` and Cursor's `mcp.json` accept the field. The first run here was blocked
+  (a worktree guard on `HOME`). Cursor's and Grok Build's MCP pages, read the same day, say nothing about an unknown field in
+  a server entry. The keyless hosted entry reaches Cursor's file as written; a keyed one gets the bridge form, which holds none.
+- The 0.11.0 `context7-always-load` row adds the field to an installed hosted registration that lacks it, and leaves one
+  that holds it, either value.
+
 ## Claude Code - MCP registration (`claude mcp`) and `.mcp.json`
 
 - `claude mcp add-json <name> '<json>' [-s local|project|user]`, `remove <name> [-s <scope>]`, `get <name>` - CONFIRMED.
