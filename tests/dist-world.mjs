@@ -1,3 +1,4 @@
+// @ts-check
 // The throwaway world every bundle run happens in: a temp home, account folder, project and temp folder, a `claude` stub
 // that records each call, and a PATH that reaches no real claude. Plain JavaScript on purpose: tests/dist-smoke.mjs imports
 // it and runs with no install and no type stripping. It repeats the Windows PATH logic and the keychain stub of
@@ -43,6 +44,11 @@ function inheritedPath()
         .join(path.delimiter);
 }
 
+/**
+ * @param {string} bin
+ * @param {string} marker
+ * @returns {void}
+ */
 function writeClaudeStub(bin, marker)
 {
     if (process.platform === 'win32')
@@ -68,6 +74,10 @@ case "$1" in --version) echo '${CLAUDE_VERSION_LINE}';; *) echo '[]';; esac
     fs.chmodSync(file, 0o755);
 }
 
+/**
+ * @param {string} bin
+ * @returns {void}
+ */
 function writeKeychainStub(bin)
 {
     if (process.platform !== 'darwin') return;
@@ -93,6 +103,7 @@ export function distWorld()
     writeClaudeStub(bin, marker);
     writeKeychainStub(bin);
     // built from nothing: no variable of the shell that runs the test reaches a child
+    /** @type {Record<string, string>} */
     const env = {
         HOME: home,
         USERPROFILE: home,
@@ -128,11 +139,21 @@ export function runEntry(world, file, args)
 }
 
 // every spelling a path takes in output: raw, with forward slashes, and escaped inside JSON
+/**
+ * @param {string} folder
+ * @returns {string[]}
+ */
 function spellings(folder)
 {
     return [...new Set([JSON.stringify(folder).slice(1, -1), folder, folder.replace(/\\/g, '/')])];
 }
 
+/**
+ * @param {string} folder
+ * @param {string} label
+ * @param {string} text
+ * @returns {string}
+ */
 function replaceFolder(folder, label, text)
 {
     return spellings(folder).reduce((out, form) => out.split(form).join(label), text);
@@ -153,8 +174,10 @@ export function mask(world, text)
         .replaceAll(`"arch":"${process.arch}"`, '"arch":"<ARCH>"');
 }
 
+/** @type {(world: { dir: string }, run: Run, ...folders: Array<[string, string]>) => Run} */
 const maskRun = (world, run, ...folders) =>
 {
+    /** @param {string} text */
     const apply = (text) => folders.reduce((out, [folder, label]) => replaceFolder(folder, label, out), text);
     return { status: run.status, stdout: mask(world, apply(run.stdout)), stderr: mask(world, apply(run.stderr)) };
 };
@@ -167,9 +190,11 @@ const maskRun = (world, run, ...folders) =>
  */
 export function chain(world, ext)
 {
+    /** @param {string} name */
     const entry = (name) => (ext === 'ts' ? `scripts/${name}.ts` : `dist/${name}.mjs`);
     const made = runEntry(world, entry('tmpdir'), []);
     const tmpFolder = made.stdout.trim();
+    /** @type {[string, string]} */
     const tmp = [tmpFolder, '<TMP>'];
     const inventoryFile = path.join(tmpFolder, 'inv.json');
     const inventory = runEntry(world, entry('inventory'), ['--project', world.project, '--json', inventoryFile]);
@@ -185,6 +210,7 @@ export function chain(world, ext)
     };
 }
 
+/** @param {string} text */
 export const sha256Of = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
 
 /**

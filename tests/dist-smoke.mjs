@@ -1,3 +1,4 @@
+// @ts-check
 // The smoke run of the bundles: starts the eight entries that refuse with no arguments and runs the tmpdir -> inventory ->
 // table -> plan chain, all from dist/ and all in a throwaway world, then compares with EXPECTED. It imports only
 // tests/dist-world.mjs and Node built-ins, so Node 26.13 - the oldest Node a user may have - runs it with no
@@ -45,9 +46,15 @@ export const EXPECTED = {
     },
 };
 
-/** The refusing entries' starts, as the smoke and its test record them. */
+/**
+ * The refusing entries' starts, as the smoke and its test record them.
+ * @param {{ project: string, env: Record<string, string>, dir: string }} world
+ * @param {(name: string) => string} entryFile
+ * @returns {Record<string, import('./dist-world.mjs').Run>}
+ */
 export function startsOf(world, entryFile)
 {
+    /** @type {Record<string, import('./dist-world.mjs').Run>} */
     const starts = {};
     for (const name of REFUSING)
     {
@@ -58,12 +65,22 @@ export function startsOf(world, entryFile)
 }
 
 // every leaf of two values as `a.b.c`, so a mismatch names where it is
+/**
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {Array<[string, unknown]>}
+ */
 function leaves(value, prefix = '')
 {
     if (value === null || typeof value !== 'object') return [[prefix, value]];
     return Object.entries(value).flatMap(([key, child]) => leaves(child, prefix ? `${prefix}.${key}` : key));
 }
 
+/**
+ * @param {unknown} actual
+ * @param {unknown} expected
+ * @returns {string[]}
+ */
 export function mismatches(actual, expected)
 {
     const wanted = new Map(leaves(expected));
