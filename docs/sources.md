@@ -202,6 +202,83 @@ Unchanged: `serena-agent` 2.1.0, `macos-mcp` 0.4.7 and `appium-mcp` 1.99.3 are t
   ack timeout' (#606, https://github.com/CursorTouch/Windows-MCP/releases), which may end the sticky failure the
   `windows-mcp-one-per-desktop` advice rests on - NOT RUN (no Windows here), so the advice row stays.
 
+## Pins - refresh on 2026-12-08
+
+Moved in the 2026-12-08 tools audit by `npm run refresh-pins`, the script's own gate (a release at least 7 x 24 hours
+old, `scripts/catalog/registry.ts`), each moved route's cut-off to `2026-12-08T23:59:59Z` as the script sets it. The
+GitHub image tag was moved by hand: the script reads no Docker tag. Release times are the registries' own
+(`https://registry.npmjs.org/<package>`, `https://pypi.org/pypi/<package>/json`,
+`https://api.github.com/repos/github/github-mcp-server/releases`), read 2026-12-08. Each new release was unpacked and
+read beside the old pin's, never run. OSV (`https://api.osv.dev/v1/query`) knows no vulnerability at any new pin, nor
+at the old ones.
+
+| Package | Was | Now (published) | Held back by the age gate |
+|---|---|---|---|
+| `mcp-memory-service` | 12.8.0 | 13.1.0 (2026-11-27) | 13.2.0 (2026-12-01) to 13.2.2 (2026-12-04) |
+| `@upstash/context7-mcp` | 4.7.0 | 4.9.2 (2026-12-01) | 4.9.3 (2026-12-03) to 4.9.7 (2026-12-07) |
+| `@playwright/mcp` | 0.0.85 | 0.0.86 (2026-11-18) | - |
+| `appium-mcp` | 1.99.3 | 2.1.3 (2026-12-01) | 2.1.4 (2026-12-02), 2.1.5 (2026-12-07) |
+| `windows-mcp` | 0.8.9 | 0.9.0 (2026-11-22) | 0.9.1 (2026-12-02) |
+| `@sentry/mcp-server` | 0.49.0 | 0.51.0 (2026-11-24) | 4.0.0 (2026-12-04) to 4.7.0 (2026-12-07) |
+| `mcp-remote` | 0.16.6 | 0.17.2 (2026-11-28) | 0.17.3 (2026-12-03) to 0.18.0 (2026-12-07) |
+| `ghcr.io/github/github-mcp-server` | v2.1.0 | v2.3.0 (2026-11-24) | - |
+
+Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
+
+- `mcp-memory-service` 13.1.0 - CONFIRMED from the wheel (`mcp_memory_service-13.1.0-py3-none-any.whl`, sha256
+  `8ff39166...` as PyPI lists it): console script `memory` and the click command `server`, whose `--http` is still an
+  opt-in flag; extra `[sqlite]`, `Requires-Python` `>=3.11`; `MCP_MEMORY_STORAGE_BACKEND`, `MCP_MEMORY_SQLITE_PATH`,
+  `MCP_MEMORY_SQLITE_PRAGMAS` and `MCP_MEMORY_ONNX_ALLOW_DOWNLOAD` still read; the ONNX model from the same
+  `chroma-onnx-models` URL. 13.0.0 is a major release: five tools were renamed to the `memory_*` prefix with no alias
+  (`commit_session_legacy`, `get_bootstrap_profile`, `get_onboarding_guide`, `get_quarantined_memories`,
+  `unquarantine_memory`); this plugin names none of them. One new migration, `023_add_secondary_forwarded.sql` (a table
+  for the hybrid hub, a backend the row does not use). 13.2.1 fixes a DNS-rebinding hole in the HTTP entry point
+  (`--http`), which the row does not start. Release notes: https://github.com/doobidoo/mcp-memory-service/releases
+  (v12.9.0 to v13.1.0). MEASURED 2026-12-08, in a scratch folder with its own uv cache, model cache and data path,
+  never on real data: a database 12.8.0 made and wrote (schema 22) opened by 13.1.0 migrates to 23 at the first start,
+  keeps its memory, and `memory server` answers `initialize` with 28 tools; opened by 12.8.0 again it reads the same
+  memory, and 12.8.0's `memory check-db` reports the schema healthy - its runner applies only the migrations it ships
+  and skips 023's row. 13.1.0 ships `rollback/023_add_secondary_forwarded.down.sql` (drops the table and its index);
+  no `memory` command runs it, and going back to 12.8.0 does not need it.
+- `@upstash/context7-mcp` 4.9.2 - CONFIRMED from the tarball: bin `context7-mcp`, `engines.node` `>=20.18.1`;
+  `--api-key` and `CONTEXT7_API_KEY` are still read (`dist/index.js:707`), and an unexpanded `${CONTEXT7_API_KEY}` still
+  prints 'Running without an API key' (`:710`). 4.8.0 moved the library version from the library ID to a `version`
+  input of `query-docs`. `npm audit` at the pin: 0 (4.7.0 had 1 moderate), over 104 dependencies. From 4.9.4 (held
+  back) a stdio server marks its tools `anthropic/alwaysLoad`; the hosted server already does (read 2026-12-08: a
+  `tools/list` gives `resolve-library-id` and `query-docs` `_meta` `{"anthropic/alwaysLoad":true}`, and `initialize`
+  gives 1,761 characters of server instructions). Release notes: https://github.com/upstash/context7/releases.
+- `@playwright/mcp` 0.0.86 - CONFIRMED from the tarball: the README still documents `--browser`, `--no-webmcp`,
+  `--user-data-dir`, `--output-dir`, `--executable-path` and `browser_run_code_unsafe`, with the same `browser_*` names
+  as 0.0.85's; bin `playwright-mcp`, `engines.node` `>=20`. New are the extension-only `--session-name` and
+  `--session-color`, which the row does not pass. `npm audit`: 0 over 3 dependencies.
+  https://github.com/microsoft/playwright-mcp/releases/tag/v0.0.86.
+- `appium-mcp` 2.1.3 - CONFIRMED from the tarball: bin `appium-mcp`; `NO_UI`, `ALLOW_REMOTE_APP_URLS`,
+  `REMOTE_SERVER_URL_ALLOW_REGEX`, `SCREENSHOTS_DIR` and `PAGE_SOURCES_DIR` are still read in `dist`. 2.0.0 is a major
+  release: WebDriver 10 and `engines.node` `>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1`
+  (https://github.com/appium/appium-mcp/releases/tag/v2.0.0); this plugin's own floor, Node 26.13, meets it. `npm audit`
+  at the cut-off: 6 high, all through one advisory (`ws`, GHSA-37g9-w4hg-h9qr), 0 critical, over 1092 dependencies.
+  1.99.3 at its own cut-off had 1 critical (`cross-spawn`, GHSA-ghv9-86vm-4v8m, command injection on Windows) and 20
+  high over 1177.
+- `windows-mcp` 0.9.0 - CONFIRMED from the wheel (sha256 `f9e464e2...`): console script `windows-mcp`, `serve`,
+  `--exclude-tools` and `WINDOWS_MCP_EXCLUDE_TOOLS`, `ANONYMIZED_TELEMETRY` (`false` still skips its analytics), `App`'s
+  `launch_executable`, `Requires-Python` `>=3.14`; the tool names are 0.8.9's. The one change is a snapshot fix
+  (#615, https://github.com/CursorTouch/Windows-MCP/releases/tag/v0.9.0).
+- `@sentry/mcp-server` 0.51.0 - CONFIRMED from the tarball: bin `sentry-mcp` -> `dist/sentry-mcp.cjs`, `engines.node`
+  `>=22.15`, published by sentry-bot; `SENTRY_AUTH_TOKEN` is read, and `SENTRY_ACCESS_TOKEN` is still a deprecated alias
+  (`dist/sentry-mcp.cjs:3169-3170`). `npm audit`: 0. The 4.x releases (4.0.0, 2026-12-04, onward) are under the gate;
+  read them before the next move.
+- `mcp-remote` 0.17.2 - CONFIRMED from the tarball: the bins `mcp-remote` and `mcp-remote-client` are unchanged, and
+  everything `scripts/sign-in` and `mcp-bridge.js` rely on is still in `dist`: the stderr lines 'Please authorize this
+  client by visiting:', 'Could not open a browser automatically' and 'Browser opened automatically',
+  `MCP_REMOTE_CONFIG_DIR`, the `mcp-remote-v1` folder (`CONFIG_STORE_VERSION = 1`), `http-only`, `--auth-timeout`, the
+  `/oauth/callback` redirect, and the `${NAME}` expansion of a header from the environment. 0.17.0 adds
+  `--authorization-server` and `--skip-issuer-metadata-validation`, which the routes do not pass. `npm audit`: 0 over
+  81 dependencies. A real sign-in (matrix `sign-in`) stays NOT RUN.
+- `ghcr.io/github/github-mcp-server` v2.3.0 - CONFIRMED: the tag answers on ghcr.io (linux/amd64 and arm64), and the
+  image config keeps Entrypoint `/server/github-mcp-server`, Cmd `stdio`; `GITHUB_PERSONAL_ACCESS_TOKEN` is still the
+  variable (`cmd/github-mcp-server/main.go:70`, at the tag). The v2.2.0 and v2.3.0 notes name no change to `stdio` or
+  the variable (https://github.com/github/github-mcp-server/releases). The binary fallback stays unpinned, as before.
+
 ## GitHub MCP server - github/github-mcp-server
 
 - Remote URL `https://api.githubcopilot.com/mcp/` - CONFIRMED. README (https://github.com/github/github-mcp-server).
@@ -270,16 +347,18 @@ Unchanged: `serena-agent` 2.1.0, `macos-mcp` 0.4.7 and `appium-mcp` 1.99.3 are t
   The remote also accepts `/mcp/{organizationSlug}/{projectSlug}`.
 - Local stdio - CONFIRMED. https://github.com/getsentry/sentry-mcp: `npx @sentry/mcp-server@latest --access-token=...`;
   flags `--access-token`, `--host` (hostname only), `--insecure-http`, `--skills`, `--disable-skills`; env
-  `SENTRY_ACCESS_TOKEN`, `SENTRY_HOST` (names from a page summary, not a direct quote). The catalog registers
-  `npx -y @sentry/mcp-server@0.42.0` with `SENTRY_ACCESS_TOKEN=${SENTRY_ACCESS_TOKEN}`.
+  `SENTRY_ACCESS_TOKEN`, `SENTRY_HOST` (names from a page summary, not a direct quote). The catalog registered
+  `npx -y @sentry/mcp-server@0.42.0` with `SENTRY_ACCESS_TOKEN=${SENTRY_ACCESS_TOKEN}` until 0.7.0 (today's pin: the
+  'Pins' sections; today's variable: 'Sentry MCP server - SENTRY_AUTH_TOKEN').
 - The hosted key - read 2026-11-10, https://github.com/getsentry/sentry-mcp (README): the hosted server takes
   `"Authorization": "Sentry-Bearer ${SENTRY_ACCESS_TOKEN}"` beside OAuth - 'Sentry-Bearer is intentionally separate from
   Bearer: Bearer is reserved for MCP OAuth access tokens'. So the hosted route's helper block uses the scheme
   `Sentry-Bearer` (0.2.0, D5), and 'Sign in with OAuth' stays its no-key choice. The hosted URL takes `?skills=` and
   `?disable-skills=` queries.
 - The stdio variable - same README, same date: the stdio server now reads `SENTRY_AUTH_TOKEN`; `--access-token` /
-  `SENTRY_ACCESS_TOKEN` 'still work but are deprecated'. The catalog's pin 0.42.0 keeps `SENTRY_ACCESS_TOKEN`, the
-  server's contract at that version (D9: the server's own variable keeps its name); revisit on a pin bump.
+  `SENTRY_ACCESS_TOKEN` 'still work but are deprecated'. The catalog's pin 0.42.0 kept `SENTRY_ACCESS_TOKEN`, the
+  server's contract at that version (D9: the server's own variable keeps its name); since 0.7.0 the local route passes
+  `SENTRY_AUTH_TOKEN`, which every pin from 0.48.0 reads ('Sentry MCP server - SENTRY_AUTH_TOKEN').
 - Scoping by path (0.4.0's bridge, F1) - read 2026-11-11, https://mcp.sentry.dev/ and https://github.com/getsentry/sentry-mcp
   (README): the hosted server takes `/mcp/{organizationSlug}` and `/mcp/{organizationSlug}/{projectSlug}`, also under
   `/sse`; no header names the organization. The key goes in `Authorization: Sentry-Bearer <token>`. The page: 'Scoping
@@ -306,7 +385,8 @@ Unchanged: `serena-agent` 2.1.0, `macos-mcp` 0.4.7 and `appium-mcp` 1.99.3 are t
   Recommended ... higher rate limits'; the API guide says no key means low rate limits).
 - Local `npx -y @upstash/context7-mcp --api-key YOUR_API_KEY` - CONFIRMED (flag). CORRECTED 2026-11-10: the README
   also documents a `CONTEXT7_API_KEY` environment variable (`--api-key` takes precedence) - read in the 4.5.0 tarball,
-  and already in 4.4.4's README. The local row still registers the key as an arg built from `${CONTEXT7_API_KEY}`.
+  and already in 4.4.4's README. The local row registered the key as an arg built from `${CONTEXT7_API_KEY}` until 0.7.0;
+  since then it passes it in the environment ('context7 - the key in the environment').
 
 ## Claude Code - MCP registration (`claude mcp`) and `.mcp.json`
 
@@ -554,7 +634,7 @@ Docs: https://code.claude.com/docs/en/plugins/cli-reference.md and https://code.
     exists, `<folder>/.serena` does not, the key reads 'same' after serena saved the file, and serena had filled the
     other keys (`auth_secret` among them, the file 246 lines). Linux and Windows: NOT RUN.
 
-## Playwright MCP - microsoft/playwright-mcp 0.0.83 (pin 0.0.84 since 2026-11-10)
+## Playwright MCP - microsoft/playwright-mcp 0.0.83 (pinned from 0.0.84 on; today's pin: the 'Pins' sections)
 
 - https://github.com/microsoft/playwright-mcp/blob/main/README.md - CONFIRMED options: `--browser` (chrome, firefox,
   webkit, msedge), `--executable-path`, `--no-webmcp` ('do not collect or expose the tools that a page registers through

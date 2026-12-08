@@ -31,7 +31,7 @@ const R2 = '/other/.alfred-tools';
 const G = '/home/dev/.alfred-tools';
 const CUT = '2026-11-19T23:59:59Z';
 const GITHUB_ENV = 'GITHUB_PERSONAL_ACCESS_TOKEN';
-const DOCKER_ARGS = ['run', '-i', '--rm', '-e', GITHUB_ENV, 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio'];
+const DOCKER_ARGS = ['run', '-i', '--rm', '-e', GITHUB_ENV, 'ghcr.io/github/github-mcp-server:v2.3.0', 'stdio'];
 const LAUNCHER = (root: string, globalRoot: string | null): ServerEntry => ({ command: 'node', args: [`${root}/mcp-bridge.js`, '--run', `${GITHUB_ENV}=${GITHUB_ENV}`, ...(globalRoot ? [globalRoot] : []), '--', 'docker', ...DOCKER_ARGS], env: {} });
 const C7 = (root: string, globalRoot: string | null): ServerEntry => ({ command: 'node', args: [`${root}/mcp-bridge.js`, '--run', 'CONTEXT7_API_KEY=CONTEXT7_API_KEY?', ...(globalRoot ? [globalRoot] : []), '--', 'npx', '-y', '@upstash/context7-mcp@4.7.0'], env: { npm_config_before: '2026-11-01T23:59:59Z' } });
 const SENTRY = (): ServerEntry => ({ command: 'node', args: [`${R}/mcp-bridge.js`, '--run', 'SENTRY_ACCESS_TOKEN=SENTRY_ACCESS_TOKEN', G, '--', 'npx', '-y', '@sentry/mcp-server@0.49.0'], env: { npm_config_before: CUT } });
@@ -89,7 +89,7 @@ test("a launcher's fingerprint is its catalog row's", () =>
 test('fetchStep of a launcher fetches the inner package, and launchesPackage is true', () =>
 {
     assert.deepStrictEqual(fetchStep('c7', C7(R, G))!.argv, ['npm', 'exec', '--yes', '--package', '@upstash/context7-mcp@4.7.0', '--', 'node', '-e', '0']);
-    assert.deepStrictEqual(fetchStep('github', LAUNCHER(R, G))!.argv, ['docker', 'pull', 'ghcr.io/github/github-mcp-server:v2.1.0']);
+    assert.deepStrictEqual(fetchStep('github', LAUNCHER(R, G))!.argv, ['docker', 'pull', 'ghcr.io/github/github-mcp-server:v2.3.0']);
     assert.deepStrictEqual(fetchStep('c7', C7(R, G))!.env, { npm_config_before: '2026-11-01T23:59:59Z' });
     assert.strictEqual(launchesPackage('c7', C7(R, G)), true);
     assert.strictEqual(fetchStep('sentry', URL_BRIDGE)!.what, 'mcp-remote@0.16.0');
@@ -176,7 +176,7 @@ test('a new github setting reaches the container through a launcher', () =>
 {
     const merged = mergeSettings(LAUNCHER(R, G), row('github').routes.local!, { GITHUB_TOOLSETS: 'repos' });
     const args = merged.args!;
-    const image = args.indexOf('ghcr.io/github/github-mcp-server:v2.1.0');
+    const image = args.indexOf('ghcr.io/github/github-mcp-server:v2.3.0');
     assert.deepStrictEqual(args.slice(image - 2, image), ['-e', 'GITHUB_TOOLSETS']);
     assert.strictEqual(merged.env!['GITHUB_TOOLSETS'], 'repos');
     assert.deepStrictEqual(args.slice(0, 5), LAUNCHER(R, G).args!.slice(0, 5));

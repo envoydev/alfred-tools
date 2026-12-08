@@ -479,7 +479,7 @@ test('update --apply keeps <tmp> while a fetch file is handed on, and apply() ca
         const before = inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((r) => r.rowId === 'sentry')!;
         cli.runClaude(['mcp', 'remove', before.name, '-s', 'local'], { cwd: w.project, env: w.env });
         cli.runClaude(['mcp', 'add-json', before.name, JSON.stringify({ ...before.entry, env: { ...before.entry.env, SENTRY_ACCESS_TOKEN: token } }), '-s', 'local'], { cwd: w.project, env: w.env });
-        const reg = fakeRegistry({ ...pypiSerena(['2.1.0', 60], ['2.2.0', 20]), 'npm:@sentry/mcp-server': [{ version: '0.49.0', time: ago(60) }, { version: '0.50.0', time: ago(20) }] });
+        const reg = fakeRegistry({ ...pypiSerena(['2.1.0', 60], ['2.2.0', 20]), 'npm:@sentry/mcp-server': [{ version: '0.51.0', time: ago(60) }, { version: '0.52.0', time: ago(20) }] });
 
         const dir = t.made();
         fs.writeFileSync(path.join(dir, 'inventory.json'), '{}');
@@ -913,13 +913,13 @@ test('update moves cursorEntry\'s mcp-remote pin from Cursor\'s copy as read', a
     {
         const { listFile, cursorFile } = bothContext7(w);
         const claudeBefore = JSON.stringify(accountOf(w).mcpServers.context7);
-        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.17.0', 8]));
+        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8]));
         const c = await run(w, ['--check', '--no-refresh'], { registry: reg });
-        assert.match(c.text, /context7 \(user, Cursor\)\s+0\.16\.6 -> 0\.17\.0/);
+        assert.match(c.text, /context7 \(user, Cursor\)\s+0\.17\.2 -> 0\.18\.0/);
         const a = await run(w, ['--apply', 'cursor-pin:context7~user'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
         const copy = readJson(cursorFile).mcpServers.context7;
-        assert.strictEqual(copy.args[4], 'mcp-remote@0.17.0');
+        assert.strictEqual(copy.args[4], 'mcp-remote@0.18.0');
         assert.strictEqual(copy.env.MINE, '1', 'the kept pair survives');
         assert.strictEqual(copy.env.npm_config_before, '2026-10-27T23:59:59Z');
         assert.deepStrictEqual(readJson(listFile).servers.find((x: { name: string }) => x.name === 'context7').cursorEntry, copy);
@@ -937,8 +937,8 @@ test('a drifted Cursor copy gets no cursor-pin offer and is named', async () =>
         const doc = readJson(cursorFile);
         doc.mcpServers.context7.args.push('--extra');
         writeJson(cursorFile, doc);
-        const c = await run(w, ['--check', '--no-refresh'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.17.0', 8])) });
-        assert.doesNotMatch(c.text, /cursor-pin|\(user, Cursor\)\s+0\.16\.6/);
+        const c = await run(w, ['--check', '--no-refresh'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8])) });
+        assert.doesNotMatch(c.text, /cursor-pin|\(user, Cursor\)\s+0\.17\.2/);
         assert.match(c.text, /context7 \(user\): Cursor's copy in .*mcp\.json differs from the list - not checked; \/alfred-tools:fix settles it/);
     }
     finally { w.clean(); }
@@ -950,13 +950,13 @@ test('update moves the shared form\'s mcp-remote pin in Claude Code', async () =
     try
     {
         install(w, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } });
-        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.17.0', 8]));
+        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8]));
         const c = await run(w, ['--check', '--no-refresh'], { registry: reg });
-        assert.match(c.text, /atlassian \(user\)\s+0\.16\.6 -> 0\.17\.0/);
+        assert.match(c.text, /atlassian \(user\)\s+0\.17\.2 -> 0\.18\.0/);
         const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
         const e = accountOf(w).mcpServers.atlassian;
-        assert.ok(e.args.includes('mcp-remote@0.17.0'), JSON.stringify(e));
+        assert.ok(e.args.includes('mcp-remote@0.18.0'), JSON.stringify(e));
         assert.strictEqual(e.env.MCP_REMOTE_CONFIG_DIR, path.join(w.home, '.alfred-tools'));
     }
     finally { w.clean(); }
@@ -1057,10 +1057,10 @@ test('update moves the shared sign-in form\'s mcp-remote pin, and the list and t
     try
     {
         install(w, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } });
-        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.17.0', 8]));
+        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8]));
         const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        const has = (e: ServerEntry) => e.args!.includes('mcp-remote@0.17.0');
+        const has = (e: ServerEntry) => e.args!.includes('mcp-remote@0.18.0');
         assert.ok(has(accountOf(w).mcpServers.atlassian), 'Claude Code');
         assert.ok(has(readJson(path.join(w.home, '.alfred-tools', 'mcps.json')).servers.find((x: { name: string }) => x.name === 'atlassian').entry), 'the list');
         assert.ok(has(cursorCopy(w, 'atlassian', path.join(w.home, '.cursor', 'mcp.json'))), 'Cursor');
@@ -1077,13 +1077,13 @@ test('a pin move that changes Cursor\'s copy prints the re-approval line in the 
         install(w, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } });
         const inv = inventory.buildInventory({ project: w.project, env: w.env });
         const r = inv.registrations.find((x) => x.name === 'atlassian')!;
-        const step = { op: 'mcp-replace', name: 'atlassian', scope: 'user', old: r.entry, entry: bumpEntry(r.entry, 'mcp-remote', '0.17.0', '2026-10-27T23:59:59Z')!, row: 'atlassian', route: r.route } as PlanStep;
+        const step = { op: 'mcp-replace', name: 'atlassian', scope: 'user', old: r.entry, entry: bumpEntry(r.entry, 'mcp-remote', '0.18.0', '2026-10-27T23:59:59Z')!, row: 'atlassian', route: r.route } as PlanStep;
         const notes: string[] = [];
         const tail = repairTail(inv, { platform: process.platform, project: w.project, home: w.home, env: w.env, notes }, [step]);
         assert.deepStrictEqual(tail.map((s) => s.op), ['list-write', 'cursor-write']);
         assert.deepStrictEqual((tail[1] as CursorWritePlanStep).reapprove, ['atlassian']);
         assert.ok(notes.some((n) => LINE.test(n)), notes.join('\n'));
-        const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.17.0', 8])) });
+        const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8])) });
         assert.match(a.text, LINE);
     }
     finally { w.clean(); }
@@ -1267,7 +1267,7 @@ test('accepting it prints the plan notes, hands its fetch on and states each mov
         assert.ok(!a.text.includes('serena: now the shared sign-in'), 'a server that does not move is not stated');
         const job = readJson(path.join(tmp, 'fetch.json'));
         const launch = (name: string) => job.fetch.find((s: { name: string }) => s.name === name).argv.join(' ');
-        assert.ok(launch('atlassian').includes('mcp-remote@0.16.6'), launch('atlassian'));
+        assert.ok(launch('atlassian').includes('mcp-remote@0.17.2'), launch('atlassian'));
         assert.deepStrictEqual(job.fetch.map((s: { name: string }) => s.name), ['atlassian'], 'serena\'s launch is unchanged, so the cache already holds it');
     }
     finally { w.clean(); }

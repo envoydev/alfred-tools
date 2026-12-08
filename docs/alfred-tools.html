@@ -414,7 +414,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p>Runs mcp-memory-service with a local SQLite database. Claude can store notes and decisions and search them later by meaning, so a new session can pick up what an earlier one learned. Nothing leaves your machine.</p>
             <p>The database follows the scope you install at: Global is one memory shared by every project, Local or Project is this project's own. The first start downloads an embedding model, which takes about 2 minutes. Install does that in the background.</p>
             <dl class="facts">
-              <div><dt>Runs</dt><dd><code>uvx</code>, Python 3.13 - <code>mcp-memory-service</code> 12.8.0</dd></div>
+              <div><dt>Runs</dt><dd><code>uvx</code>, Python 3.13 - <code>mcp-memory-service</code> 13.1.0</dd></div>
               <div><dt>Needs</dt><dd><code>uvx</code></dd></div>
               <div><dt>Key</dt><dd>None</dd></div>
               <div><dt>Data</dt><dd><code>&lt;root&gt;/memory/memory.db</code></dd></div>
@@ -445,7 +445,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p>Claude asks context7 for the docs of a library and gets the current version's pages and examples, instead of relying on what it remembers. Useful for anything that changes often.</p>
             <dl class="facts">
               <div><dt>Hosted</dt><dd><code>https://mcp.context7.com/mcp</code> - recommended, nothing to run</dd></div>
-              <div><dt>Local</dt><dd><code>npx</code> - <code>@upstash/context7-mcp</code> 4.7.0</dd></div>
+              <div><dt>Local</dt><dd><code>npx</code> - <code>@upstash/context7-mcp</code> 4.9.2</dd></div>
               <div><dt>Key</dt><dd>Optional, <code>CONTEXT7_API_KEY</code>. Without it the rate limits are lower. At Local or Global the local route passes it in the server's environment.</dd></div>
             </dl>
           </div>
@@ -458,7 +458,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p>GitHub's own MCP server. Claude can read and search code, and work with issues and pull requests, with the permissions of the token you give it.</p>
             <dl class="facts">
               <div><dt>Hosted</dt><dd><code>https://api.githubcopilot.com/mcp/</code> - recommended</dd></div>
-              <div><dt>Local</dt><dd>Docker - <code>ghcr.io/github/github-mcp-server</code> v2.1.0, or the <code>github-mcp-server</code> binary when Docker is not there</dd></div>
+              <div><dt>Local</dt><dd>Docker - <code>ghcr.io/github/github-mcp-server</code> v2.3.0, or the <code>github-mcp-server</code> binary when Docker is not there</dd></div>
               <div><dt>Key</dt><dd>Required, <code>GITHUB_PERSONAL_ACCESS_TOKEN</code> - a GitHub personal access token</dd></div>
             </dl>
           </div>
@@ -501,7 +501,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p>Four separate tools built on Playwright MCP, one per browser engine. Claude can open pages, click, type, read what is on screen and take screenshots. That covers checking a change in a real browser or walking through a flow on a site.</p>
             <p>Each one keeps its own profile folder, so a login you make stays for the next session and the browsers do not share cookies. Install as many engines as you want to test in.</p>
             <dl class="facts">
-              <div><dt>Runs</dt><dd><code>npx</code> - <code>@playwright/mcp</code> 0.0.85</dd></div>
+              <div><dt>Runs</dt><dd><code>npx</code> - <code>@playwright/mcp</code> 0.0.86</dd></div>
               <div><dt>Needs</dt><dd><code>npx</code>. playwright-chrome needs Chrome installed, playwright-msedge needs Edge. You can also name a browser binary.</dd></div>
               <div><dt>Key</dt><dd>None</dd></div>
               <div><dt>Data</dt><dd>The profile in <code>&lt;root&gt;/&lt;name&gt;</code>, saved files in <code>&lt;root&gt;/&lt;name&gt;/output</code></dd></div>
@@ -521,7 +521,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p>Lets Claude drive a mobile app through Appium on an emulator, a simulator or a real device: tap, type, read the screen and take screenshots. Screenshots and page sources are saved in its data folder.</p>
             <p>It is set up conservatively: remote app downloads are off, and a remote Appium server is accepted only on this machine (localhost). Install runs <code>npm audit</code> on the package and shows the result before you confirm.</p>
             <dl class="facts">
-              <div><dt>Runs</dt><dd><code>npx</code> - <code>appium-mcp</code> 1.99.3, registered as <code>appium-mcp</code></dd></div>
+              <div><dt>Runs</dt><dd><code>npx</code> - <code>appium-mcp</code> 2.1.3, registered as <code>appium-mcp</code></dd></div>
               <div><dt>Needs</dt><dd><code>npx</code>, the Android SDK, a JDK</dd></div>
               <div><dt>Key</dt><dd>None</dd></div>
               <div><dt>Data</dt><dd><code>&lt;root&gt;/appium-mcp</code></dd></div>
@@ -549,7 +549,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p class="tool-sum">Control of the Windows desktop.</p>
             <p>Lets Claude see and operate desktop apps on Windows. The plugin switches off its PowerShell, Registry, Process and FileSystem tools, and its telemetry.</p>
             <dl class="facts">
-              <div><dt>Runs</dt><dd><code>uvx</code>, Python 3.14 - <code>windows-mcp</code> 0.8.9, registered as <code>windows-desktop</code></dd></div>
+              <div><dt>Runs</dt><dd><code>uvx</code>, Python 3.14 - <code>windows-mcp</code> 0.9.0, registered as <code>windows-desktop</code></dd></div>
               <div><dt>Needs</dt><dd><code>uvx</code></dd></div>
               <div><dt>Key</dt><dd>None</dd></div>
             </dl>
@@ -564,7 +564,7 @@ claude plugin update alfred-tools@envoydev</code></pre>
             <p>Claude can look up an error, read its stack trace and events, and connect it to your code. There are three ways to run it.</p>
             <dl class="facts">
               <div><dt>Hosted</dt><dd><code>https://mcp.sentry.dev/mcp</code> - recommended. A key, or OAuth without one.</dd></div>
-              <div><dt>Local</dt><dd><code>npx</code> - <code>@sentry/mcp-server</code> 0.49.0. A key is required.</dd></div>
+              <div><dt>Local</dt><dd><code>npx</code> - <code>@sentry/mcp-server</code> 0.51.0. A key is required.</dd></div>
               <div><dt>Bridge</dt><dd>The hosted server, limited to one organization and project. See <a href="#bridge">the Sentry bridge</a>.</dd></div>
               <div><dt>Key</dt><dd>Recommended, <code>SENTRY_ACCESS_TOKEN</code> - a Sentry user auth token, passed to the local server as <code>SENTRY_AUTH_TOKEN</code></dd></div>
             </dl>

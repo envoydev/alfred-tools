@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "The 15 rows of alfred-tools. A plugin row is added only when it works in Claude Code and Cursor (spec D8, 0.5.0). Facts are checked against the vendor docs in docs/sources.md (read 2026-10-27 to 2026-11-19; pins refreshed 2026-11-19). Placeholders: {root} location root, {name} registration name, {host}, {value}, {contextFile} serena's context file. No secret in this file: a hosted key is named by its helper block, which mcp-headers.js reads from .mcps-secrets; a stdio key is only ever a ${VAR} reference.",
+  "note": "The 15 rows of alfred-tools. A plugin row is added only when it works in Claude Code and Cursor (spec D8, 0.5.0). Facts are checked against the vendor docs in docs/sources.md (read 2026-10-27 to 2026-12-08; pins refreshed 2026-12-08). Placeholders: {root} location root, {name} registration name, {host}, {value}, {contextFile} serena's context file. No secret in this file: a hosted key is named by its helper block, which mcp-headers.js reads from .mcps-secrets; a stdio key is only ever a ${VAR} reference.",
   "rules": {
     "windowsArmPython": "cpython-{minor}-windows-x86_64-none",
     "windowsNpxCmd": {
@@ -130,9 +130,9 @@
           "package": {
             "registry": "pypi",
             "name": "mcp-memory-service",
-            "version": "12.8.0",
+            "version": "13.1.0",
             "fromSpec": "mcp-memory-service[sqlite]=={version}",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [
             "memory",
@@ -203,8 +203,8 @@
           "package": {
             "registry": "npm",
             "name": "@upstash/context7-mcp",
-            "version": "4.7.0",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "4.9.2",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [],
           "optionalEnv": {
@@ -271,7 +271,7 @@
           "tokenVar": "GITHUB_PERSONAL_ACCESS_TOKEN",
           "image": {
             "name": "ghcr.io/github/github-mcp-server",
-            "tag": "v2.1.0"
+            "tag": "v2.3.0"
           },
           "run": [
             "stdio"
@@ -397,8 +397,8 @@
           "package": {
             "registry": "npm",
             "name": "@playwright/mcp",
-            "version": "0.0.85",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "0.0.86",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [
             "--browser",
@@ -468,8 +468,8 @@
           "package": {
             "registry": "npm",
             "name": "@playwright/mcp",
-            "version": "0.0.85",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "0.0.86",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [
             "--browser",
@@ -539,8 +539,8 @@
           "package": {
             "registry": "npm",
             "name": "@playwright/mcp",
-            "version": "0.0.85",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "0.0.86",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [
             "--browser",
@@ -609,8 +609,8 @@
           "package": {
             "registry": "npm",
             "name": "@playwright/mcp",
-            "version": "0.0.85",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "0.0.86",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [
             "--browser",
@@ -679,8 +679,8 @@
           "package": {
             "registry": "npm",
             "name": "appium-mcp",
-            "version": "1.99.3",
-            "cutoff": "2026-11-11T23:59:59Z"
+            "version": "2.1.3",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [],
           "env": {
@@ -793,9 +793,9 @@
           "package": {
             "registry": "pypi",
             "name": "windows-mcp",
-            "version": "0.8.9",
+            "version": "0.9.0",
             "fromSpec": "windows-mcp=={version}",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [
             "windows-mcp",
@@ -861,8 +861,8 @@
           "package": {
             "registry": "npm",
             "name": "@sentry/mcp-server",
-            "version": "0.49.0",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "0.51.0",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "run": [],
           "env": {
@@ -908,8 +908,8 @@
           "package": {
             "registry": "npm",
             "name": "mcp-remote",
-            "version": "0.16.6",
-            "cutoff": "2026-11-19T23:59:59Z"
+            "version": "0.17.2",
+            "cutoff": "2026-12-08T23:59:59Z"
           },
           "fingerprints": [
             {

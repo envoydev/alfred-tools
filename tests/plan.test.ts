@@ -146,13 +146,13 @@ test('serena on Windows: a root and a profile path with a space take the space-f
 
 test('uvx rows get their own python: windows-control 3.14 (x64 build on ARM64), memory 3.13', () => {
     const w = addStep(plan(inv(WIN), pickOne('windows-control'), opts('C:\\Users\\me'))).entry;
-    assert.deepStrictEqual(w.args!.slice(0, 4), ['--python', '3.14', '--exclude-newer', '2026-11-19T23:59:59Z']);
+    assert.deepStrictEqual(w.args!.slice(0, 4), ['--python', '3.14', '--exclude-newer', '2026-12-08T23:59:59Z']);
     assert.deepStrictEqual(w.args!.slice(-3), ['serve', '--exclude-tools', 'PowerShell,Registry,Process,FileSystem']);
     assert.strictEqual((w.env as EntryEnv).ANONYMIZED_TELEMETRY, 'false');
     const arm = addStep(plan(inv(WINARM), pickOne('windows-control'), opts('C:\\Users\\me'))).entry;
     assert.strictEqual(arm.args![1], 'cpython-3.14-windows-x86_64-none');
     const mem = addStep(plan(inv(MAC), pickOne('memory'), opts('/Users/me'))).entry;
-    assert.ok(mem.args!.includes('mcp-memory-service[sqlite]==12.8.0'));
+    assert.ok(mem.args!.includes('mcp-memory-service[sqlite]==13.1.0'));
     assert.ok(!mem.args!.includes('--with'), 'numpy is a core dependency of the pin');
     assert.strictEqual((mem.env as EntryEnv).MCP_MEMORY_SQLITE_PATH, '/work/shop/.alfred-tools/memory/memory.db');
 });
@@ -167,15 +167,15 @@ test('desktop control is offered only on its own OS', () => {
 test('npx rows: pinned, with the cut-off in npm_config_before; native Windows gets the cmd /c precaution', () => {
     const mac = addStep(plan(inv(MAC), pickOne('playwright-chrome'), opts('/Users/me'))).entry;
     assert.strictEqual(mac.command, 'npx');
-    assert.deepStrictEqual(mac.args!.slice(0, 4), ['-y', '@playwright/mcp@0.0.85', '--browser', 'chrome']);
+    assert.deepStrictEqual(mac.args!.slice(0, 4), ['-y', '@playwright/mcp@0.0.86', '--browser', 'chrome']);
     assert.ok(mac.args!.includes('--no-webmcp'));
-    assert.strictEqual(mac.env!.npm_config_before, '2026-11-19T23:59:59Z');
+    assert.strictEqual(mac.env!.npm_config_before, '2026-12-08T23:59:59Z');
     const win = addStep(plan(inv(WIN), pickOne('playwright-chrome'), opts('C:\\Users\\me'))).entry;
     assert.strictEqual(win.command, 'cmd');
     assert.deepStrictEqual(win.args!.slice(0, 3), ['/c', 'npx', '-y']);
-    assert.strictEqual(win.env!.npm_config_before, '2026-11-19T23:59:59Z');
+    assert.strictEqual(win.env!.npm_config_before, '2026-12-08T23:59:59Z');
     const ap = addStep(plan(inv(MAC), pickOne('appium'), opts('/Users/me'))).entry;
-    assert.deepStrictEqual(ap.args, ['-y', 'appium-mcp@1.99.3']);
+    assert.deepStrictEqual(ap.args, ['-y', 'appium-mcp@2.1.3']);
     assert.strictEqual((ap.env as EntryEnv).SCREENSHOTS_DIR, '/work/shop/.alfred-tools/appium-mcp/screenshots');
     assert.strictEqual((ap.env as EntryEnv).PAGE_SOURCES_DIR, '/work/shop/.alfred-tools/appium-mcp/page-sources');
     assert.strictEqual((ap.env as EntryEnv).ALLOW_REMOTE_APP_URLS, 'false');
@@ -195,9 +195,9 @@ test('routes: context7, github and sentry each build both ways; the others have 
     assert.deepStrictEqual(c7k, { type: 'http', url: 'https://mcp.context7.com/mcp', headersHelper: 'node /work/shop/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' });
     // a stdio key whose name is filled nowhere: the optional launcher, which starts keyless until the name is filled
     const c7l = launcherParts(addStep(plan(inv(MAC), pickOne('context7', { route: 'local', token: true, scope: 'local' }), opts('/h'))).entry);
-    assert.deepStrictEqual([c7l?.envVar, c7l?.keyName, c7l?.optional, c7l?.inner.command, c7l?.inner.args], ['CONTEXT7_API_KEY', 'CONTEXT7_API_KEY', true, 'npx', ['-y', '@upstash/context7-mcp@4.7.0']]);
+    assert.deepStrictEqual([c7l?.envVar, c7l?.keyName, c7l?.optional, c7l?.inner.command, c7l?.inner.args], ['CONTEXT7_API_KEY', 'CONTEXT7_API_KEY', true, 'npx', ['-y', '@upstash/context7-mcp@4.9.2']]);
     const gh = launcherParts(addStep(plan(inv(MAC), pickOne('github', { route: 'local' }), opts('/h'))).entry);
-    assert.deepStrictEqual([gh?.envVar, gh?.keyName, gh?.optional, gh?.inner.command, gh?.inner.args], ['GITHUB_PERSONAL_ACCESS_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN', false, 'docker', ['run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio']]);
+    assert.deepStrictEqual([gh?.envVar, gh?.keyName, gh?.optional, gh?.inner.command, gh?.inner.args], ['GITHUB_PERSONAL_ACCESS_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN', false, 'docker', ['run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server:v2.3.0', 'stdio']]);
     assert.deepStrictEqual(addStep(plan(inv(MAC), pickOne('github', { route: 'local' }), opts('/h'))).entry.env, {});
     const ghb = launcherParts(addStep(plan(inv(MAC), pickOne('github', { route: 'local' }), opts('/h', { machine: { docker: false } }))).entry);
     assert.deepStrictEqual([ghb?.inner.command, ghb?.inner.args], ['github-mcp-server', ['stdio']]);
@@ -1753,7 +1753,7 @@ test('settings: \'Keep these settings\' lists NAME=value; \'No settings\' for an
     assert.deepStrictEqual([(env as EntryEnv).NO_UI, (env as EntryEnv).EXTRA_FLAG, (env as EntryEnv).ALLOW_REMOTE_APP_URLS], ['false', '1', 'false']);
     // a Docker route passes each new setting into the container
     const gh = addStep(plan(inv(MAC), { picks: { github: { route: 'local', scope: 'local' } }, settings: { github: { GITHUB_TOOLSETS: 'repos' } } }, opts('/Users/me'))).entry;
-    assert.deepStrictEqual(launchOf(gh).args, ['run', '-i', '--rm', '-e', G, '-e', 'GITHUB_TOOLSETS', 'ghcr.io/github/github-mcp-server:v2.1.0', 'stdio']);
+    assert.deepStrictEqual(launchOf(gh).args, ['run', '-i', '--rm', '-e', G, '-e', 'GITHUB_TOOLSETS', 'ghcr.io/github/github-mcp-server:v2.3.0', 'stdio']);
     assert.strictEqual((gh.env as EntryEnv).GITHUB_TOOLSETS, 'repos');
 });
 
@@ -2415,10 +2415,10 @@ test('the project-scope helper note says why and names the remedy, once', () => 
 
 test('buildEntry for the sentry bridge at local, project and user scope', () => {
     const row = catalog.byId.get('sentry');
-    const tail = (t: string) => [t, 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.16.6'];
+    const tail = (t: string) => [t, 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.17.2'];
     const mac = { platform: 'darwin', home: '/Users/me', project: '/work/shop' };
     const local = buildEntry(row!, 'bridge', { scope: 'local', urlNames: { SENTRY_ORG: 'SENTRY_SLUG' } }, mac, catalog.rules);
-    assert.deepStrictEqual(local, { command: 'node', args: ['/work/shop/.alfred-tools/mcp-bridge.js', ...tail('https://mcp.sentry.dev/mcp/{SENTRY_SLUG}/{SENTRY_PROJECT?}')], env: { npm_config_before: '2026-11-19T23:59:59Z' } });
+    assert.deepStrictEqual(local, { command: 'node', args: ['/work/shop/.alfred-tools/mcp-bridge.js', ...tail('https://mcp.sentry.dev/mcp/{SENTRY_SLUG}/{SENTRY_PROJECT?}')], env: { npm_config_before: '2026-12-08T23:59:59Z' } });
     const project = buildEntry(row!, 'bridge', { scope: 'project' }, mac, catalog.rules);
     assert.strictEqual(project.args![0], '/work/shop/.alfred-tools/mcp-bridge.js', 'absolute at project scope too');
     assert.strictEqual(project.args![1], 'https://mcp.sentry.dev/mcp/{SENTRY_ORG}/{SENTRY_PROJECT?}');
@@ -2438,7 +2438,7 @@ test('buildEntry for the sentry bridge at local, project and user scope', () => 
         assert.deepStrictEqual(cur.urlNames, urlNames, scope);
     }
     assert.deepStrictEqual(settingsOf(row!, 'bridge', local), [], 'the bridge passes no setting of the user\'s');
-    assert.deepStrictEqual(bridgeParts(local), { path: '/work/shop/.alfred-tools/mcp-bridge.js', template: 'https://mcp.sentry.dev/mcp/{SENTRY_SLUG}/{SENTRY_PROJECT?}', keyName: 'SENTRY_ACCESS_TOKEN', scheme: 'Sentry-Bearer', packageSpec: 'mcp-remote@0.16.6', globalRoot: null, pairs: [] });
+    assert.deepStrictEqual(bridgeParts(local), { path: '/work/shop/.alfred-tools/mcp-bridge.js', template: 'https://mcp.sentry.dev/mcp/{SENTRY_SLUG}/{SENTRY_PROJECT?}', keyName: 'SENTRY_ACCESS_TOKEN', scheme: 'Sentry-Bearer', packageSpec: 'mcp-remote@0.17.2', globalRoot: null, pairs: [] });
     assert.strictEqual(bridgeParts({ command: 'npx', args: ['-y', 'mcp-remote@0.16.0'] }), null);
     assert.strictEqual(renameTemplate('https://h/mcp/{A}/{B?}', { A: 'X', B: 'Y' }), 'https://h/mcp/{X}/{Y?}');
 });
