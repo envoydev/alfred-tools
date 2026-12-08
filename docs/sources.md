@@ -1842,3 +1842,13 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
   lines 77-82, read 2026-12-01).
 - A plugin's LSP server starts again after `/reload-plugins`; no Claude Code restart is needed (the fix says so after an
   install; not measured here).
+
+## Claude Code - auto mode and the apply calls (read 2026-12-08, https://code.claude.com/docs/en/permission-modes)
+
+- In auto mode 'a second model, the classifier, reviews actions instead of you': a call no allow or ask rule matches
+  runs with no permission prompt unless the classifier blocks it. A prompt still comes for an explicit ask rule,
+  `AskUserQuestion`, a recognized critical-path `rm` and some reads outside the working folders.
+- So `dist/apply.mjs`, `fix.mjs --apply` and `update.mjs --apply`, kept out of `allowed-tools`, run unasked in auto
+  mode, and so does the marketplace refresh of `update.mjs --check`: the command's own ask is the only confirmation,
+  and it names what it applies. Both consuming-project sessions of the usage audit of 2026-12-08 ran in auto mode
+  on every record.

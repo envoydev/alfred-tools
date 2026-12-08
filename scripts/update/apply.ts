@@ -66,7 +66,7 @@ function updateMcp(context: ApplyCtx, offer: McpOffer, tmp: string, log: Log): b
     const tail = repairTail(now, { platform: now.os, project: context.project, home: account.homeDir(context.env), env: context.env, catalog: context.catalog, notes }, [replace]);
     for (const note of notes) log(`note   ${note}`);
     const plan = { project: context.project, alfredCodeEnabled: Boolean(context.inventory && context.inventory.alfredCodeEnabled), steps: mcpOrder.withOrderStep([replace, ...(fetch ? [fetch] : []), ...tail], context.project, mcpOrder.ownProjectNames(context.inventory || {})), expect: [{ kind: 'mcp', name: offer.name, scope: offer.scope, route: offer.route }] };
-    const report = apply(plan, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, log: (...parts: string[]) => log(parts.join(' ')) });
+    const report = apply(plan, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
     if (report.fetch && report.fetch.fetch.length) context.fetches.push(report.fetch);
     if (report.failed) return false;
     const again = tail.flatMap((step) => ('reapprove' in step && step.reapprove) || []);
@@ -88,7 +88,7 @@ function updateCursorPin(context: UpdateCtx, offer: CursorPinOffer, tmp: string,
         { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, cursorEntry: offer.entry }, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
         { op: 'cursor-write', file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` },
     ];
-    const report = apply({ project: context.project, steps }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, log: (...parts: string[]) => log(parts.join(' ')) });
+    const report = apply({ project: context.project, steps }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
     if (report.failed) return false;
     const got = readCursor(offer.file);
     const pin = got.state === 'ok' ? pinnedVersion(got.servers[offer.name] || {}, offer.package) : null;
@@ -121,7 +121,7 @@ function updateUpgrade(context: ApplyCtx, offer: UpgradeOffer, dir: string, log:
 {
     const projectInventory = inventory.buildInventory({ project: context.project, env: context.env, run: context.runCli, data: context.data, catalog: context.catalog });
     const fixContext = fixLib.makeCtx({ inventory: projectInventory, catalog: upgradeCatalog(context.catalog), env: context.env, machine: context.machine, data: context.data });
-    const result = fixLib.applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || undefined, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true });
+    const result = fixLib.applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || undefined, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true, restart: false });
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
     for (const finding of result.applied.filter((candidate) => candidate.kind === 'registration')) { context.restart = true; context.touched.add(`${finding.name}~${finding.scope}`); }
     // a plugin taken out leaves the session's plugins as they were until it reloads
@@ -140,7 +140,7 @@ function applyCursorOffer(context: ApplyCtx, cursorOffer: CursorOffer, answer: s
     if (answer === 'declined')
     {
         const step: ListWriteStep = { op: 'list-write', file: cursorOffer.list, family: cursorOffer.family, upserts: [], drops: [], own: null, cursorOffer: 'declined', why: `${cursorOffer.list}: Cursor is not offered again for ${cursorOffer.root}` };
-        const declinedResult = apply({ project: context.project, steps: [step] }, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, log: say });
+        const declinedResult = apply({ project: context.project, steps: [step] }, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
         log(`${declinedResult.failed ? 'FAILED' : 'ok    '} ${cursorOffer.id}: not now - kept in ${cursorOffer.list}`);
         return !declinedResult.failed;
     }
@@ -157,7 +157,7 @@ function applyCursorOffer(context: ApplyCtx, cursorOffer: CursorOffer, answer: s
     if (builtPlan.errors.length) { log(`FAILED ${cursorOffer.id}: ${builtPlan.errors.join('; ')}`); return false; }
     // the settings guards the plan adds say so before they are written, as install's plan does
     for (const step of builtPlan.steps) if (step.op === 'settings-env' || step.op === 'deny-read') log(renderLine(step).trim());
-    const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, log: say });
+    const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
     // the plan's notes and its fetch are the built plan's to hand on: a server moved onto the shared sign-in needs both
     for (const note of builtPlan.notes) log(`note   ${note}`);
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
@@ -235,8 +235,9 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
         log('', ...fetchLib.nextLines(result.fetchFile, job));
     }
     // a helper runs at each connect: rewriting one needs no restart; a new way to pass data needs one when it rewrote a
-    // registration (a .gitignore or the .mcp.json order changes nothing a session started)
-    if (result.applied.some((id) => !id.startsWith('helper:') && !id.startsWith('upgrade:')) || applying.restart) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? ' - after the fetch reports' : ''}.`);
+    // registration (a .gitignore or the .mcp.json order changes nothing a session started), and Cursor's offer answered
+    // 'Not now' writes the list alone
+    if (result.applied.some((id) => !id.startsWith('helper:') && !id.startsWith('upgrade:') && input[id] !== 'declined') || applying.restart) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? ' - after the fetch reports' : ''}.`);
     // a new alfred-tools version's own data moves ('New ways to pass data') are found by its code, which a session started
     // before the update does not run: a second update after the restart finds them
     if (result.applied.some((id) => PLUGIN_KEY_PREFIXES.some((prefix) => id.startsWith(`plugin:${prefix}`)))) log('', 'The new alfred-tools version may bring its own New ways to pass data, and they run only from the new code - run /alfred-tools:update again after the restart.');

@@ -158,8 +158,10 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   family's root folder (project root: project and local scope; global root: global scope), memory's data included.
 - **`allowed-tools` pre-approves read-only calls only.** `dist/apply.mjs`, `dist/fetch.mjs`, `dist/fix.mjs --apply`,
   `dist/update.mjs --apply` and the `hud-statusline.ts` writes (`scripts/hud/`, run inside the fix bundle)
-  are never listed, so Claude Code's own prompt guards a change beside the command's written ask. `tests/lint.ts`
-  enforces it. Two exceptions write into a temp folder. `dist/inventory.mjs --json` and `dist/plan.mjs --out`,
+  are never listed, so Claude Code's own prompt guards a change beside the command's written ask - outside auto mode,
+  whose classifier runs them with no prompt (`docs/sources.md`, 'Claude Code - auto mode and the apply calls'), so the
+  written ask names what it applies. `tests/lint.ts` enforces it. Two exceptions write into a temp folder.
+  `dist/inventory.mjs --json` and `dist/plan.mjs --out`,
   `--record`, `--rewind` and `--skip` each refuse (exit 2) a file outside a folder `dist/tmpdir.mjs` made, and write
   through that folder's real path with a temporary file and a rename; `dist/tmpdir.mjs` makes the folder and removes
   its own old ones. And `dist/prereq.mjs --audit` makes a `pt-audit-*` folder of its own, runs

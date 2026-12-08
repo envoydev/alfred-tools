@@ -3416,9 +3416,258 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
   return names2;
 }
 
+// scripts/plan/hosted-settings-constants.ts
+var TOOLSETS_HEADER = "SONARQUBE_TOOLSETS";
+
+// scripts/plan/record-constants.ts
+var WALK_QUESTION = { settings: "settings", clients: "clients" };
+var TOOLSET_SEPARATOR = ",";
+var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings]: "Settings" };
+
+// scripts/plan/hosted-settings.ts
+function defaultHostedSettings(route) {
+  return Object.fromEntries((route.settings || []).flatMap((setting) => setting.default === void 0 ? [] : [[setting.header, setting.default]]));
+}
+function currentHostedSettings(route, entry) {
+  const known = new Set((route.settings || []).map((setting) => setting.header));
+  const pairs = entry && helperParts(entry.headersHelper)?.pairs || [];
+  const fixed = pairs.map(splitPair).flatMap((pair) => pair !== null && pair.kind === "fixed" && known.has(pair.header) ? [[pair.header, pair.rest]] : []);
+  return Object.fromEntries(fixed);
+}
+function checkHostedSettings(route, given) {
+  const known = route.settings || [];
+  const settings = {};
+  for (const [header, value] of Object.entries(given)) {
+    const setting = known.find((candidate) => candidate.header === header);
+    if (!setting) return { error: `'${header}' is not a setting of its hosted route - ${known.map((candidate) => candidate.header).join(", ")}` };
+    const allowed = setting.values || [];
+    if (header === TOOLSETS_HEADER) {
+      const keys = [...new Set(String(value).split(TOOLSET_SEPARATOR).map((key) => key.trim()).filter(Boolean))];
+      if (!keys.length) return { error: `${header} needs at least one toolset - ${allowed.join(", ")}` };
+      const unknown = keys.find((key) => !allowed.includes(key));
+      if (unknown !== void 0) return { error: `'${unknown}' is not a toolset - one of ${allowed.join(", ")}` };
+      settings[header] = keys.join(TOOLSET_SEPARATOR);
+    } else {
+      if (allowed.length && !allowed.includes(value)) return { error: `${header} takes ${allowed.join(", ")} - leave it out for the server's default` };
+      settings[header] = value;
+    }
+  }
+  return { settings };
+}
+function pairNames(entry) {
+  const pairs = entry && helperParts(entry.headersHelper)?.pairs || [];
+  return pairs.map(splitPair).flatMap((pair) => pair !== null && pair.kind === "name" ? [pair.rest] : []);
+}
+function optionalNameNotes(rowId, route, names2, file) {
+  return names2.map((name) => {
+    const label = (route.helper && route.helper.headers || []).find((header) => header.var === name)?.label;
+    return `${rowId}: ${name}${label ? ` (${label})` : ""} is optional - fill it in ${file} to send that header; with no value the header is left out`;
+  });
+}
+
+// scripts/plan/asks-keys.ts
+var markFirst = (options2) => options2.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ""}` }));
+var PARENT_HELPER_IN_CHILD = false;
+var rowWord = (row) => row.id.toUpperCase().replace(/-/g, "_");
+function keyStateOf(row, routeId, context, _alfredEnabled, scope = "user") {
+  const route = row.routes && row.routes[routeId];
+  if (!route || !context) return null;
+  const variable = route.helper ? route.helper.var : route.tokenVar;
+  if (!variable) return null;
+  const kind = route.helper ? "helper" : "stdio";
+  const projectRoot = rootOf("project", context);
+  const globalRoot = rootOf("global", context);
+  const files = kind === "helper" ? hostedChain({ scope, projectRoot, globalRoot, globalNamed: Boolean(context.roots && context.roots.globalNamed), home: context.home, platform: context.platform }) : stdioChain({ scope, projectRoot, globalRoot, platform: context.platform });
+  const readHome = Object.hasOwn(context, "keyHome") ? Boolean(context.keyHome) : true;
+  const pathApi = pathFor(context.platform);
+  const inProject = (filePath) => isInside(pathApi, context.project, filePath, { orSame: false });
+  const word = rowWord(row);
+  const offered = (list) => {
+    const out = [];
+    for (const { file, names: names3 } of filledNames(readHome ? list : list.filter(inProject)))
+      for (const name of names3) if (offeredName(name, variable, word) && !out.some((nameAt) => nameAt.name === name)) out.push({ name, file });
+    return out;
+  };
+  const names2 = offered(files);
+  const found = names2.find((nameAt) => nameAt.name === variable) || names2[0] || null;
+  const old = offered(oldFiles(context.project, context.home)).filter((nameAt) => !names2.some((filled) => filled.name === nameAt.name));
+  return { variable, kind, scope, files, names: names2, found, old };
+}
+var liveReader = (project, env) => env && (env.CLAUDE_CONFIG_DIR || env.HOME || env.USERPROFILE) ? (name, scope) => readRegistration(name, scope, project, env) : () => void 0;
+function heldKey(entry, route) {
+  const field = tokenFields(entry, route)[0];
+  const value = field ? valueAt(entry, field.at) : void 0;
+  return typeof value === "string" && value !== "" && !PLACEHOLDER.test(value) ? value : null;
+}
+function scopesFor(row, routeId, _context = null) {
+  const route = row.routes && row.routes[routeId];
+  const stdioKey = routeId !== "remote" && route && route.runtime !== "bridge" && route.authMode === "token";
+  return ALL_SCOPES.filter((scope) => scope !== "project" || !stdioKey);
+}
+function recommendedScope(row, routeId) {
+  return scopesFor(row, routeId).includes("project") ? "project" : "local";
+}
+
+// scripts/plan/constants.ts
+var MAX_OPTIONS = 4;
+var MAX_QUESTIONS = 4;
+var MAX_NAME_LENGTH = 64;
+var NAME_UNSAFE_RUN = /[^A-Za-z0-9_-]+/g;
+var EDGE_DASHES = /^-+|-+$/g;
+var PROJECT_NAME_FALLBACK = "project";
+var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
+
+// scripts/plan/asks-picks.ts
+function chunk(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+function alsoProvided(inventory, rowId, connectors) {
+  const out = [];
+  if ((connectors || []).some((connector) => matchConnector(connector) === rowId)) out.push({ owner: "claude.ai", tag: "also connected through claude.ai" });
+  const enabled = new Set((inventory.plugins || []).filter((plugin) => plugin.enabledHere ?? plugin.enabled).map((plugin) => plugin.id));
+  const owners = (inventory.pluginServers || []).filter((server) => server.rowId === rowId && enabled.has(server.plugin)).map((server) => server.plugin.split("@", 1).join(""));
+  for (const owner of new Set(owners)) out.push({ owner, tag: `also provided by the ${owner} plugin` });
+  return out;
+}
+
+// scripts/plan/asks-tool.ts
+import path17 from "node:path";
+var CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? "" : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
+var perProjectName = (rowName, project) => `${(project ? path17.basename(project).replace(NAME_UNSAFE_RUN, "-").replace(EDGE_DASHES, "") : "") || PROJECT_NAME_FALLBACK}-${rowName}`.slice(0, MAX_NAME_LENGTH);
+
+// scripts/plan/files/shapes.ts
+var isRegistration = (item) => "entry" in item;
+
+// scripts/entries/launcher-form.ts
+var launcherRoute = (route, routeId, scope) => routeId !== "remote" && route.runtime !== "bridge" && !route.helper && Boolean(route.tokenVar) && scope !== "project";
+function launcherForm(route, keyName, place, inner) {
+  const moved = moveArgKeyToEnv(inner, route);
+  const fields = tokenFields(moved, route);
+  const first = fields.find((field) => field.at[0] === "env");
+  if (!first || fields.some((field) => field.at[0] === "args")) return null;
+  const pair = `${first.at[1]}=${keyName}${route.authMode === "optional-token" ? RUN.optional : ""}`;
+  return {
+    command: "node",
+    args: [place.bridgePath, RUN.flag, pair, ...place.globalRoot ? [place.globalRoot] : [], RUN.end, moved.command ?? "", ...moved.args ?? []],
+    env: withoutTokenFields(moved, route).env ?? {}
+  };
+}
+
+// scripts/plan/asks-other.ts
+function cursorNameQuestion({ file, name, sameRow }) {
+  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the same entry as Claude Code; the old one is dropped, not saved", value: "replace" };
+  const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: "keep" };
+  const options2 = markFirst(sameRow ? [replace, keep] : [keep, replace]);
+  return {
+    question: { id: `cursor-name-${name}@${file}`, header: "Cursor", multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options2.map(({ label, description }) => ({ label, description })) },
+    answers: Object.fromEntries(options2.map((option) => [option.label, option.value]))
+  };
+}
+function driftQuestion(driftAsk) {
+  const app = driftAsk.appLabel || (driftAsk.app === "cursor" ? "Cursor" : "Claude Code");
+  const restore2 = { label: "Restore from the list", description: `${app} gets the list's entry back`, value: "restore" };
+  let text = `${driftAsk.name} in ${app} differs from the plugin's list. Which should stay?`;
+  let options2;
+  if (driftAsk.inherited) {
+    text = driftAsk.change === "missing" ? `${driftAsk.name} from ${driftAsk.inherited} is no longer in Cursor's file here. What should happen?` : `${driftAsk.name} in Cursor differs from ${driftAsk.inherited}'s list. Which should stay?`;
+    options2 = [{ label: `Restore from ${driftAsk.inherited}`, description: `Cursor gets ${driftAsk.inherited}'s entry back`, value: "restore" }, { label: "Leave it as it is", description: `nothing changes; configure in ${driftAsk.inherited} changes it there`, value: "leave" }];
+  } else if (driftAsk.change === "missing") {
+    text = `${driftAsk.name} is on the plugin's list for ${app} but ${app} no longer has it. What should happen?`;
+    options2 = [{ label: `Take ${app} off its list entry`, description: "the server stays in the other app; with no app left, the entry leaves the list", value: "drop" }, restore2];
+  } else if (driftAsk.keyGuard) options2 = [restore2, { label: `Leave ${app}'s copy as it is`, description: "the copy holds what looks like a key outside its key field, so it is copied nowhere; fix asks again next run", value: "leave" }];
+  else if (driftAsk.keyEmpty) options2 = [restore2, { label: `Leave ${app}'s copy as it is`, description: "its key field is empty - keeping it would blank the key in the other app; fix asks again next run", value: "leave" }];
+  else options2 = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? "the list lets go of it - it is no longer the plugin's server" : "the list and the other app take the edited entry", value: "keep" }, restore2];
+  const marked = markFirst(options2);
+  return {
+    question: { id: `drift-${driftAsk.app}-${driftAsk.name}~${driftAsk.scope}`, header: "Drift", multiSelect: false, question: text, options: marked.map(({ label, description }) => ({ label, description })) },
+    answers: Object.fromEntries(marked.map((option) => [option.label, option.value]))
+  };
+}
+function cursorOfferQuestion(root2, serverCount, signIns = []) {
+  const options2 = [
+    { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do${signIns.length ? `; ${signIns.join(", ")} move to one browser sign-in shared with Cursor - sign in once before your next session` : ""}`, value: "set" },
+    { label: "Not now", description: "nothing changes, and update does not ask again for this root", value: "declined" }
+  ];
+  return {
+    question: { id: `cursor-offer:${root2}`, header: "Cursor", multiSelect: false, question: `Cursor is on this machine, and the ${serversIn3(serverCount, root2)} set up for Claude Code only. Set them up for Cursor too?`, options: options2.map(({ label, description }) => ({ label, description })) },
+    answers: Object.fromEntries(options2.map((option) => [option.label, option.value]))
+  };
+}
+function serversIn3(serverCount, root2) {
+  return serverCount === 1 ? `1 server in ${root2} is` : `${serverCount} servers in ${root2} are`;
+}
+var CLIENTS = [
+  { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
+  { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] }
+];
+function clientsOptions(firstIsCursor) {
+  const options2 = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
+  return { options: options2.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options2.map((option) => [option.label, option.value])) };
+}
+function clientsQuestion(found) {
+  const { options: options2, answers } = clientsOptions(found);
+  return { question: { id: WALK_QUESTION.clients, header: "Apps", multiSelect: false, question: "Which apps should these servers be set up for?", options: options2 }, answers };
+}
+var STATIC = {
+  menu: { id: "menu", header: "Action", multiSelect: false, question: "What do you want to change?", options: [
+    { label: `Change tools${RECOMMENDED_SUFFIX}`, description: "pick installed tools, servers on their own or a root folder, then what to change" },
+    { label: "Remove tools", description: "choose the servers to remove" },
+    { label: "Done", description: "nothing changes" }
+  ] },
+  settings: { id: WALK_QUESTION.settings, header: "Settings", multiSelect: false, question: "How do you want to set the tools up?", options: [
+    { label: `Use the recommended settings for all${RECOMMENDED_SUFFIX}`, description: "route, scope, name and location as recommended" },
+    { label: "Set each tool", description: "ask route, scope, name and location per tool" }
+  ] },
+  // one pick (spec F1): the same choice, about that tool alone
+  settingsOne: (tool) => ({ id: WALK_QUESTION.settings, header: "Settings", multiSelect: false, question: `How do you want to set ${tool} up?`, options: [
+    { label: `Use the recommended settings for ${tool}${RECOMMENDED_SUFFIX}`, description: "route, scope, name and location as recommended" },
+    { label: `Set ${tool} up`, description: "ask its route, scope, name and location" }
+  ] }),
+  apply: { id: "apply", header: "Apply", multiSelect: false, question: "Apply this plan?", options: [
+    { label: `Apply${RECOMMENDED_SUFFIX}`, description: "runs the calls above in order, stops at the first failure" },
+    { label: "Change something", description: "go back to the answers" },
+    { label: "Cancel", description: "nothing is applied" }
+  ] },
+  removeFirst: { id: "remove-first", header: "Remove", multiSelect: false, question: "Remove what?", options: [
+    { label: `Pick which${RECOMMENDED_SUFFIX}`, description: "choose the servers to remove" },
+    { label: "Cancel", description: "nothing is removed" }
+  ] },
+  signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
+    { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
+    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
+  ] },
+  fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
+    { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },
+    { label: "Pick which", description: "choose among them" },
+    { label: "Skip", description: "nothing changes" }
+  ] },
+  updateOffer: { id: "update-offer", header: "Update", multiSelect: false, question: "Update what is behind?", options: [
+    { label: `All of them${RECOMMENDED_SUFFIX}`, description: "update everything offered" },
+    { label: "Pick which", description: "choose among them" },
+    { label: "Skip", description: "nothing changes" }
+  ] },
+  prereqMissing: (tool, need2) => ({ id: `prereq-${tool}`, header: "Missing", multiSelect: false, question: `${tool} needs ${need2}, which is missing. What now?`, options: [
+    { label: `Skip this tool${RECOMMENDED_SUFFIX}`, description: "leave it out of the plan" },
+    { label: "Install it now", description: "run the install line shown, or install it yourself and re-check" },
+    { label: "Register anyway", description: "register it; it will not start until the prerequisite is there" }
+  ] }),
+  prereqInstalled: (tool, need2) => ({ id: `prereq-installed-${tool}`, header: "Installed?", multiSelect: false, question: `Is ${need2} installed for ${tool} now?`, options: [
+    { label: `Check again${RECOMMENDED_SUFFIX}`, description: "run the prerequisite check again" },
+    { label: "Skip this tool", description: "leave it out of the plan" }
+  ] }),
+  clients: clientsQuestion(true).question,
+  // a STATIC function whose labels hold placeholders names them, so tests/ask-blocks.ts fills the block's own
+  "cursor-name-taken": Object.assign((file, name) => cursorNameQuestion({ file, name, sameRow: true }).question, { placeholders: ["<file>", "<name>"] }),
+  "cursor-offer": Object.assign((serverCount, root2) => cursorOfferQuestion(root2, serverCount).question, { placeholders: ["<n>", "<root>"] }),
+  drift: Object.assign((name, app) => driftQuestion({ name, scope: "local", app: "claude", appLabel: app, change: "differs" }).question, { placeholders: ["<name>", "<app>"] }),
+  "drift-missing": Object.assign((name, app) => driftQuestion({ name, scope: "local", app: "claude", appLabel: app, change: "missing" }).question, { placeholders: ["<name>", "<app>"] })
+};
+
 // scripts/plan/repair-tail.ts
 import fs15 from "node:fs";
-import path17 from "node:path";
+import path18 from "node:path";
 
 // scripts/entries/names.ts
 function nameProblem(name, { catalog, taken = [], self = null }) {
@@ -3604,7 +3853,7 @@ function readGuardOf(context, want, dir) {
 }
 function configDirsWhere(home, current, platform, wanted) {
   const realKey = (dir) => {
-    let real = path17.resolve(dir);
+    let real = path18.resolve(dir);
     try {
       real = fs15.realpathSync(dir);
     } catch {
@@ -3622,7 +3871,7 @@ function configDirsWhere(home, current, platform, wanted) {
   const found = [];
   for (const name of names2.sort()) {
     if (name !== CONFIG_DIR_NAME && !name.startsWith(`${CONFIG_DIR_NAME}-`)) continue;
-    const dir = path17.join(home, name);
+    const dir = path18.join(home, name);
     const key = realKey(dir);
     if (key === currentKey || listed.has(key)) continue;
     if (wanted(dir)) {
@@ -3635,7 +3884,7 @@ function configDirsWhere(home, current, platform, wanted) {
 function configDirsWithPlugin(home, current, platform = process.platform) {
   return configDirsWhere(home, current, platform, (dir) => {
     try {
-      const doc = JSON.parse(stripBom(fs15.readFileSync(path17.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE), "utf8")));
+      const doc = JSON.parse(stripBom(fs15.readFileSync(path18.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE), "utf8")));
       const plugins = isRecord(doc) ? doc["plugins"] : null;
       return isRecord(plugins) && Object.keys(plugins).some((pluginKey) => PLUGIN_KEY_PREFIXES.some((prefix) => pluginKey.startsWith(prefix)));
     } catch {
@@ -3651,7 +3900,7 @@ function configDirsUnderHome(home, current, platform = process.platform) {
       return false;
     }
   };
-  return configDirsWhere(home, current, platform, (dir) => there(path17.join(dir, ACCOUNT_FILE)) || there(path17.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path17.basename(dir) === CONFIG_DIR_NAME && there(path17.join(home, ACCOUNT_FILE)));
+  return configDirsWhere(home, current, platform, (dir) => there(path18.join(dir, ACCOUNT_FILE)) || there(path18.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path18.basename(dir) === CONFIG_DIR_NAME && there(path18.join(home, ACCOUNT_FILE)));
 }
 function denyReadStep(file, rules) {
   return { op: "deny-read", file, rules, why: `${file}: keeps an AI session's Read tool out of ${rules.map((rule) => rule === READ_GUARD.signIns ? "the sign-in tokens" : "the key file").join(" and ")}` };
@@ -3717,7 +3966,7 @@ function renderLine(step) {
 
 // scripts/update/offers-plugins.ts
 import fs16 from "node:fs";
-import path18 from "node:path";
+import path19 from "node:path";
 function bumpEntry(entry, packageName, to, cutoff) {
   const from = pinnedVersion(entry, packageName);
   if (!from) return null;
@@ -3739,7 +3988,7 @@ function listedVersion(installLocation, pluginName) {
   if (!installLocation) return null;
   let file = installLocation;
   try {
-    if (!fs16.statSync(file).isFile()) file = path18.join(installLocation, ".claude-plugin", "marketplace.json");
+    if (!fs16.statSync(file).isFile()) file = path19.join(installLocation, ".claude-plugin", "marketplace.json");
   } catch {
     return null;
   }
@@ -3753,14 +4002,14 @@ function listedVersion(installLocation, pluginName) {
   const plugins = Array.isArray(marketplace["plugins"]) ? marketplace["plugins"] : [];
   const entry = plugins.find((plugin) => isRecord(plugin) && plugin["name"] === pluginName);
   if (!entry) return null;
-  const root2 = path18.dirname(path18.dirname(file));
+  const root2 = path19.dirname(path19.dirname(file));
   const metadata = marketplace["metadata"];
   const pluginRoot2 = isRecord(metadata) && typeof metadata["pluginRoot"] === "string" ? metadata["pluginRoot"] : "";
   const source = entry["source"];
   if (typeof source === "string") {
-    const dir = path18.resolve(root2, pluginRoot2, source);
+    const dir = path19.resolve(root2, pluginRoot2, source);
     try {
-      const version = JSON.parse(fs16.readFileSync(path18.join(dir, ".claude-plugin", "plugin.json"), "utf8")).version;
+      const version = JSON.parse(fs16.readFileSync(path19.join(dir, ".claude-plugin", "plugin.json"), "utf8")).version;
       if (version) return String(version);
     } catch {
     }
@@ -3907,15 +4156,15 @@ import path35 from "node:path";
 
 // scripts/apply/run.ts
 import fs24 from "node:fs";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // scripts/apply/fetch.ts
 import fs18 from "node:fs";
-import path20 from "node:path";
+import path21 from "node:path";
 
 // scripts/apply/serena-config.ts
 import fs17 from "node:fs";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // scripts/apply/yaml.ts
 function scalarOf(raw) {
@@ -4050,7 +4299,7 @@ function writeMinimalConfig(file, home) {
   const wanted = folderValue(home);
   if ("error" in wanted) return { wrote: false, detail: wanted.error };
   if (fs17.existsSync(file)) return { wrote: false, detail: `${file} is there already` };
-  fs17.mkdirSync(path19.dirname(file), { recursive: true });
+  fs17.mkdirSync(path20.dirname(file), { recursive: true });
   fs17.writeFileSync(file, `projects: []
 base_modes: []
 ${FOLDER_KEY}: ${wanted.value}
@@ -4083,7 +4332,7 @@ var ROLLBACK_FILE = "rollback.json";
 var VERSION = 1;
 var fetchJob = (project, fetch2, check) => ({ version: VERSION, project, fetch: fetch2, check: [...new Set(check)] });
 function writeJob(file, job, { append = false } = {}) {
-  fs18.mkdirSync(path20.dirname(file), { recursive: true });
+  fs18.mkdirSync(path21.dirname(file), { recursive: true });
   const prior = append && fs18.existsSync(file) ? JSON.parse(fs18.readFileSync(file, "utf8")) : null;
   const fetch2 = job.fetch.map((step) => {
     const keptStep = maskCredentials({ args: step.argv, env: step.env }, null);
@@ -4297,7 +4546,7 @@ function fillStep(step, context) {
 
 // scripts/apply/file-steps.ts
 import fs20 from "node:fs";
-import path21 from "node:path";
+import path22 from "node:path";
 var import_mcp_headers3 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge3 = __toESM(require_mcp_bridge(), 1);
 var eolOf = (text) => /\r\n/.test(text) ? "\r\n" : "\n";
@@ -4309,7 +4558,7 @@ var PLUGIN_FILES = /* @__PURE__ */ new Set([GITIGNORE_FILE, PACKAGE_JSON, ...Obj
 function pluginWritten(root2, name) {
   if (PLUGIN_FILES.has(name)) return true;
   try {
-    return fs20.readFileSync(path21.join(root2, name, GITIGNORE_FILE), "utf8").trim() === "*";
+    return fs20.readFileSync(path22.join(root2, name, GITIGNORE_FILE), "utf8").trim() === "*";
   } catch {
     return false;
   }
@@ -4322,7 +4571,7 @@ function rootIgnoreLines(root2) {
   }
   const mine = names2.every((name) => pluginWritten(root2, name));
   const want = mine ? GITIGNORE.trim().split("\n") : [FILES.secrets, FILES.record, FILES.list, `${FILES.signIns}/`];
-  const file = path21.join(root2, GITIGNORE_FILE);
+  const file = path22.join(root2, GITIGNORE_FILE);
   let text = null;
   try {
     text = fs20.readFileSync(file, "utf8");
@@ -4332,14 +4581,14 @@ function rootIgnoreLines(root2) {
   return { file, text, mine, want, lack: want.filter((line) => !have.has(line)) };
 }
 function writeExcludeFile(root2, tools) {
-  const file = path21.join(root2, FILES.macosExclude);
+  const file = path22.join(root2, FILES.macosExclude);
   if (fs20.existsSync(file)) return { ok: true, detail: `${file} is there - kept as it is`, unchanged: true };
   fs20.mkdirSync(root2, { recursive: true });
   replaceFile(file, excludeToml(tools));
   return { ok: true, detail: `wrote ${file} (${tools.join(", ")} off)` };
 }
 function rootIgnore(root2) {
-  if (path21.basename(root2) === ALFRED_DATA) return { ok: true, detail: `${root2} is alfred-code's - its own .gitignore covers it; nothing written` };
+  if (path22.basename(root2) === ALFRED_DATA) return { ok: true, detail: `${root2} is alfred-code's - its own .gitignore covers it; nothing written` };
   const { file, text, want, lack } = rootIgnoreLines(root2);
   if (text === null) {
     fs20.mkdirSync(root2, { recursive: true });
@@ -4351,7 +4600,7 @@ function rootIgnore(root2) {
   return { ok: true, detail: `appended ${lack.join(", ")} to ${file}` };
 }
 function ensureCommonjs(root2) {
-  const file = path21.join(root2, PACKAGE_JSON);
+  const file = path22.join(root2, PACKAGE_JSON);
   let text = null;
   try {
     text = fs20.readFileSync(file, "utf8");
@@ -4376,15 +4625,15 @@ var SHIPPED = {
   serenaContext: { word: "context", version: () => SERENA_CONTEXT_VERSION, plain: true }
 };
 function writeShipped(kind, root2) {
-  const file = path21.join(root2, FILES[kind]);
+  const file = path22.join(root2, FILES[kind]);
   const { state, number } = shippedState(kind, file);
   const { word, version, plain } = SHIPPED[kind];
   if (plain && !fs20.existsSync(root2)) {
     fs20.mkdirSync(root2, { recursive: true });
-    fs20.writeFileSync(path21.join(root2, GITIGNORE_FILE), GITIGNORE_ALL);
+    fs20.writeFileSync(path22.join(root2, GITIGNORE_FILE), GITIGNORE_ALL);
   }
   const packageJsonResult = plain ? { wrote: false, note: null } : ensureCommonjs(root2);
-  const withPkg = (detail) => ({ ok: true, detail: [detail, packageJsonResult.wrote ? `wrote ${path21.join(root2, PACKAGE_JSON)} (type commonjs)` : null, packageJsonResult.note].filter(Boolean).join("; ") });
+  const withPkg = (detail) => ({ ok: true, detail: [detail, packageJsonResult.wrote ? `wrote ${path22.join(root2, PACKAGE_JSON)} (type commonjs)` : null, packageJsonResult.note].filter(Boolean).join("; ") });
   if (state === "same") return withPkg(`${file} is up to date - left as it is`);
   if (state === "higher") return withPkg(`${FILES[kind]} in ${root2} is newer than this plugin - update alfred-tools`);
   if (state === "edited") return withPkg(`${file} changed since alfred-tools wrote it - left; /alfred-tools:fix rewrites it`);
@@ -4395,7 +4644,7 @@ function serenaConfigInit(file, home) {
   try {
     if (!fs20.existsSync(home)) {
       fs20.mkdirSync(home, { recursive: true });
-      fs20.writeFileSync(path21.join(home, GITIGNORE_FILE), GITIGNORE_ALL);
+      fs20.writeFileSync(path22.join(home, GITIGNORE_FILE), GITIGNORE_ALL);
     }
     return { ok: true, detail: writeMinimalConfig(file, home).detail };
   } catch (error) {
@@ -4417,7 +4666,7 @@ function ensureKeyName(file, names2) {
   const lack = [...new Set(names2)].filter((name) => !have.has(name));
   const list = lack.map((name) => `${name}=`).join(", ");
   if (text === null) {
-    fs20.mkdirSync(path21.dirname(file), { recursive: true });
+    fs20.mkdirSync(path22.dirname(file), { recursive: true });
     fs20.writeFileSync(file, appendLines("", [KEY_HEAD, ...lack.map((name) => `${name}=`)]), process.platform === "win32" ? {} : { mode: 384 });
     return { ok: true, detail: `created ${file} with ${list || "no name"} - names only, you fill in each value` };
   }
@@ -4431,7 +4680,7 @@ function keepAsIs(read2) {
   return { ok: true, detail: `${what} - left as it is; ${read2.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
 }
 function writeJson(file, doc, read2) {
-  fs20.mkdirSync(path21.dirname(file), { recursive: true });
+  fs20.mkdirSync(path22.dirname(file), { recursive: true });
   let backupPath = null;
   if (read2 && read2.state === "bad" && fs20.existsSync(file)) {
     backupPath = `${file}.bak`;
@@ -4446,7 +4695,7 @@ function listWrite(step, context, { failure = false } = {}) {
   const read2 = readList(step.file);
   let base = read2;
   if (!read2) {
-    const old = readOldRecord(path21.join(path21.dirname(step.file), FILES.record));
+    const old = readOldRecord(path22.join(path22.dirname(step.file), FILES.record));
     base = old && !old.state ? { servers: [], own: ownOnly(old.servers) } : null;
   }
   const applied = context.report && context.report.appliedKeys || /* @__PURE__ */ new Set();
@@ -4564,7 +4813,7 @@ function moveRootFile(from, to) {
   } catch {
   }
   if (!there) {
-    fs20.mkdirSync(path21.dirname(to), { recursive: true });
+    fs20.mkdirSync(path22.dirname(to), { recursive: true });
     try {
       fs20.renameSync(from, to);
     } catch (caught) {
@@ -4616,8 +4865,8 @@ function recordRoot(step, data) {
   const map = readMap(data);
   const kept = keepAsIs(map);
   if (kept) return kept;
-  const file = path21.join(data, FILES.map);
-  const next = withRoot(map, step.family, path21.resolve(step.project), step.root);
+  const file = path22.join(data, FILES.map);
+  const next = withRoot(map, step.family, path22.resolve(step.project), step.root);
   if (!map.state && fs20.existsSync(file) && JSON.stringify(next) === JSON.stringify(map)) return { ok: true, detail: `${file} already names the ${step.family} root ${step.root} - left as it is` };
   const backupPath = writeJson(file, next, map);
   return { ok: true, detail: `recorded the ${step.family} root ${step.root} in ${file}${readNote(map, backupPath)}` };
@@ -4744,18 +4993,18 @@ function serenaFolderMove(step, ops = {}) {
 
 // scripts/apply/retire-helper.ts
 import fs23 from "node:fs";
-import path23 from "node:path";
+import path24 from "node:path";
 
 // scripts/apply/git-tracked.ts
 import { spawnSync as spawnSync7 } from "node:child_process";
-import path22 from "node:path";
+import path23 from "node:path";
 var NOT_A_REPOSITORY = /not a git repository/i;
 var runGit = (args, cwd) => {
   const result = spawnSync7("git", args, { cwd, encoding: "utf8", windowsHide: true, env: { ...process.env, LC_ALL: "C" } });
   return { status: result.status, stderr: result.stderr || "", error: result.error };
 };
 function trackedState(file, run = runGit) {
-  const answer = run(["ls-files", "--error-unmatch", "--", path22.basename(file)], path22.dirname(file));
+  const answer = run(["ls-files", "--error-unmatch", "--", path23.basename(file)], path23.dirname(file));
   if (answer.error) return "unknown";
   if (answer.status === 0) return "tracked";
   if (answer.status === 1) return "untracked";
@@ -4786,7 +5035,7 @@ function keepReason(file, { project, env, platform = process.platform, run = run
   if (tracked === "tracked") return "tracked by git";
   if (tracked === "unknown") return "git could not say whether it is tracked";
   const fold = foldsCase(platform);
-  const name = fold ? path23.basename(file).toLowerCase() : path23.basename(file);
+  const name = fold ? path24.basename(file).toLowerCase() : path24.basename(file);
   const accountPath = accountFile(env);
   const accountText = textOf2(accountPath);
   const listed = accountText ? projectKeys(accountText) : [];
@@ -4796,7 +5045,7 @@ function keepReason(file, { project, env, platform = process.platform, run = run
   const candidates = [
     accountPath,
     fileFor("global", place),
-    ...projects.flatMap((each) => [path23.join(each, MCP_JSON), fileFor("project", { ...place, project: each })])
+    ...projects.flatMap((each) => [path24.join(each, MCP_JSON), fileFor("project", { ...place, project: each })])
   ];
   for (const candidate of candidates) {
     const text = candidate === accountPath ? accountText : textOf2(candidate);
@@ -4819,7 +5068,7 @@ function runStep(step, context, call) {
     case "ensure-dir": {
       const existed = fs24.existsSync(step.path);
       fs24.mkdirSync(step.path, { recursive: true });
-      if (!existed) fs24.writeFileSync(path24.join(step.path, GITIGNORE_FILE), GITIGNORE_ALL);
+      if (!existed) fs24.writeFileSync(path25.join(step.path, GITIGNORE_FILE), GITIGNORE_ALL);
       return { ok: true, detail: existed ? `${step.path} exists - left as it is` : `created ${step.path} with a .gitignore holding *` };
     }
     case "root-ignore":
@@ -4872,7 +5121,7 @@ function runStep(step, context, call) {
     case "mcp-remove":
       return removeAndVerify(call, context, step.name, step.scope);
     case "mcp-replace": {
-      const file = path24.join(context.tmp, ROLLBACK_FILE);
+      const file = path25.join(context.tmp, ROLLBACK_FILE);
       fs24.mkdirSync(context.tmp, { recursive: true });
       fs24.writeFileSync(file, JSON.stringify({ name: step.name, scope: step.scope, entry: maskCredentials(step.old, rowOf(context, step)), project: context.project }, null, 2));
       const removeResult = removeAndVerify(call, context, step.name, step.scope);
@@ -4893,7 +5142,7 @@ function runStep(step, context, call) {
       return { ok: false, detail: `unknown operation ${step.op}` };
   }
 }
-function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = console.log, fetchFile, data = null } = {}) {
+function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = console.log, fetchFile, restart = true, data = null } = {}) {
   const project = plan2.project;
   const report = { applied: [], failed: null, notRun: [], readback: [], keys: [], noop: false, toFetch: [], fetch: null, fetchFile: null, tmp: tmp || null, appliedKeys: /* @__PURE__ */ new Set(), cursorFiles: /* @__PURE__ */ new Set(), lists: [] };
   if (!plan2.steps.length) {
@@ -4946,7 +5195,7 @@ function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = consol
     const got = builtInventory.registrations.find((registration) => registration.name === expected2.name && registration.scope === expected2.scope);
     report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
-  log("", "Read back:");
+  if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
     log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
@@ -4967,12 +5216,12 @@ function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = consol
   else {
     if (now.size) statuses = serverStatus([...now], { cwd: project, env, runCli, log });
     if (fetchFile !== false) {
-      report.fetchFile = writeJob(fetchFile || path24.join(context.tmp, FETCH_FILE), report.fetch);
+      report.fetchFile = writeJob(fetchFile || path25.join(context.tmp, FETCH_FILE), report.fetch);
       log("", ...nextLines(report.fetchFile, report.fetch));
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;
@@ -4989,7 +5238,7 @@ function reconnectLines(reconnect, statuses, project) {
 
 // scripts/fix/registration.ts
 import fs25 from "node:fs";
-import path25 from "node:path";
+import path26 from "node:path";
 
 // scripts/fix/constants.ts
 var ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
@@ -5079,7 +5328,7 @@ var eachReg = (context, id, toFinding) => registrationsOf(context, id).flatMap((
 });
 function windowsHomeOf(value, context) {
   const expanded = value.replace(/\$\{(?:HOME|USERPROFILE)\}/g, context.home);
-  return path25.win32.resolve(context.inventory.project, expanded).replace(/\\+$/, "");
+  return path26.win32.resolve(context.inventory.project, expanded).replace(/\\+$/, "");
 }
 function serenaWindowsHomeDetect(context) {
   if (context.platform !== "win32") return [];
@@ -5088,7 +5337,7 @@ function serenaWindowsHomeDetect(context) {
     if (value === void 0) return unsetSerenaHome(registration, context);
     if (typeof value !== "string" || validWindowsSerenaHome(value)) return null;
     if (registration.scope === "project" && value.includes("${")) return null;
-    const faults = [!path25.win32.isAbsolute(value) && "not absolute", value.includes("/") && "forward slashes", /\s/.test(value) && "a space"].filter(Boolean);
+    const faults = [!path26.win32.isAbsolute(value) && "not absolute", value.includes("/") && "forward slashes", /\s/.test(value) && "a space"].filter(Boolean);
     const what = `SERENA_HOME is '${value}' (${faults.join(", ")})`;
     const same2 = windowsHomeOf(value, context);
     if (validWindowsSerenaHome(same2)) return finding("serena-windows-home", registration, what, { proposal: { SERENA_HOME: same2 }, note: `same folder, written absolute with backslashes: ${same2}` });
@@ -5102,10 +5351,10 @@ var SPACED_PROJECT = "serena's home on Windows must be space-free - pick a space
 function unsetSerenaHome(registration, context) {
   const profile = context.home || "";
   if (!/\s/.test(profile)) return null;
-  const what = `no SERENA_HOME: serena's default home, ${path25.win32.join(profile, ".serena")}, has a space`;
+  const what = `no SERENA_HOME: serena's default home, ${path26.win32.join(profile, ".serena")}, has a space`;
   if (registration.scope === "project") return finding("serena-windows-home", registration, what, { blocked: SPACED_PROJECT });
   const free = serenaSpaceFree(context).path;
-  return finding("serena-windows-home", registration, what, { proposal: { SERENA_HOME: free }, note: `a new home, ${free} - serena's data in ${path25.win32.join(profile, ".serena")} is not moved and its language servers download again (~327MB)` });
+  return finding("serena-windows-home", registration, what, { proposal: { SERENA_HOME: free }, note: `a new home, ${free} - serena's data in ${path26.win32.join(profile, ".serena")} is not moved and its language servers download again (~327MB)` });
 }
 function serenaWindowsHomeFix(entry, finding2, _context, input = {}) {
   const home = finding2.proposal && finding2.proposal.SERENA_HOME || input.serenaHome;
@@ -5142,7 +5391,7 @@ function windowsArmPythonFix(entry, finding2) {
 function windowsNpxCmdDetect(context) {
   if (context.platform !== "win32") return [];
   return eachReg(context, "windows-npx-cmd", (registration) => {
-    if (path25.basename(String(launchOf(registration.entry).command || "")).replace(/\.(exe|cmd)$/i, "") !== "npx") return null;
+    if (path26.basename(String(launchOf(registration.entry).command || "")).replace(/\.(exe|cmd)$/i, "") !== "npx") return null;
     return finding("windows-npx-cmd", registration, "npx is launched directly on native Windows", { note: "a precaution: Claude Code no longer documents the cmd /c wrapper and this build has not proved it on a Windows machine" });
   });
 }
@@ -5314,11 +5563,11 @@ function windowsMcpOneDetect(context) {
 // scripts/fix/machine.ts
 import crypto from "node:crypto";
 import fs29 from "node:fs";
-import path29 from "node:path";
+import path30 from "node:path";
 
 // scripts/fix/rename.ts
 import fs26 from "node:fs";
-import path26 from "node:path";
+import path27 from "node:path";
 var OLD_PLUGIN_ID = "preferred-tools@envoydev";
 var gates = (finding2) => !finding2.blocked && (finding2.id === "root-move" && finding2.name !== "data" || finding2.id === "root-repoint");
 var passesGate = (finding2) => finding2.id === "root-move" || finding2.id === "root-repoint" || finding2.id === "retired-plugin" && finding2.name === OLD_PLUGIN_ID;
@@ -5486,12 +5735,12 @@ function rootMoveDetect(context) {
   if (carry) out.push({ id: "root-move", row: null, name: "data", scope: null, moveFrom: carry.from, moveTo: carry.to, found: `copies the roots map ${carry.from} to ${carry.to}, its moved folders re-pointed; the old one is left as it was`, ...carry.note ? { blocked: `${carry.note} - not copied; each root is found again from its files` } : {} });
   return out;
 }
-var runsAsFormer = (data) => typeof data === "string" && data !== "" && path26.basename(data).startsWith(FORMER_DATA_PREFIX);
+var runsAsFormer = (data) => typeof data === "string" && data !== "" && path27.basename(data).startsWith(FORMER_DATA_PREFIX);
 function mapToCarry(data) {
   const sibling = dataSibling(data);
   if (!sibling || !data) return null;
-  const from = path26.join(sibling, FILES.map);
-  const to = path26.join(data, FILES.map);
+  const from = path27.join(sibling, FILES.map);
+  const to = path27.join(data, FILES.map);
   if (!fs26.existsSync(from) || fs26.existsSync(to)) return null;
   const map = readMap(sibling);
   return map.state ? { from, to, note: map.note } : { from, to };
@@ -5511,7 +5760,7 @@ function repointDataMap(data, moved, machine) {
   const next = repointMap(map, moved, machine);
   if (deepEqual(next, { version: map.version, global: map.global, projects: map.projects })) return null;
   writeMap(data, next);
-  return { ok: true, detail: `re-pointed ${path26.join(data, FILES.map)} at the moved folders` };
+  return { ok: true, detail: `re-pointed ${path27.join(data, FILES.map)} at the moved folders` };
 }
 function firstPath(entry, root2, machine) {
   const one = [{ from: root2, to: root2 }];
@@ -5523,9 +5772,9 @@ function firstPath(entry, root2, machine) {
 }
 function rootMoveFix(finding2, context) {
   if (finding2.name === "data") {
-    const map = readMap(path26.dirname(fieldOf(finding2, "moveFrom")));
+    const map = readMap(path27.dirname(fieldOf(finding2, "moveFrom")));
     if (map.state) return { ok: false, detail: `${map.note} - not copied; delete it or fix it, then run /alfred-tools:fix` };
-    writeMap(path26.dirname(fieldOf(finding2, "moveTo")), repointMap(map, movedRoots(context), machineOf(context)));
+    writeMap(path27.dirname(fieldOf(finding2, "moveTo")), repointMap(map, movedRoots(context), machineOf(context)));
     return { ok: true, detail: `copied the roots map ${finding2.moveFrom} to ${finding2.moveTo}` };
   }
   const from = fieldOf(finding2, "moveFrom");
@@ -5549,9 +5798,9 @@ function rootMoveFix(finding2, context) {
 
 // scripts/core/declines.ts
 import fs27 from "node:fs";
-import path27 from "node:path";
+import path28 from "node:path";
 var FILE = "retired-declined.json";
-var fileOf = (dataDir) => path27.join(dataDir, FILE);
+var fileOf = (dataDir) => path28.join(dataDir, FILE);
 var same = (first, second) => first.id === second.id && first.scope === second.scope;
 var isDeclined = (entry) => isRecord(entry) && typeof entry["id"] === "string" && typeof entry["scope"] === "string";
 function load2(dataDir) {
@@ -5597,7 +5846,7 @@ function parse(value) {
 
 // scripts/hud/hud-statusline.ts
 import fs28 from "node:fs";
-import path28 from "node:path";
+import path29 from "node:path";
 
 // scripts/hud/constants.ts
 var HUD_NAME = "claude-hud";
@@ -5634,7 +5883,7 @@ function sourceLabel(command) {
 }
 function cmdPath(env, exists2) {
   const root2 = env.SystemRoot || env.SYSTEMROOT || env.windir || DEFAULT_WINDOWS_ROOT;
-  const absolutePath = path28.win32.join(root2, "System32", "cmd.exe");
+  const absolutePath = path29.win32.join(root2, "System32", "cmd.exe");
   return exists2(absolutePath) ? absolutePath : "cmd.exe";
 }
 function pathDirs(env, platform) {
@@ -5645,31 +5894,31 @@ function pathDirs(env, platform) {
 function gitBash(env, exists2, cwd = process.cwd()) {
   if (env.MSYSTEM || /^(msys|cygwin)/.test(env.OSTYPE || "")) return true;
   const pinned = env.CLAUDE_CODE_GIT_BASH_PATH;
-  if (pinned && /^(bash|sh)(\.exe)?$/i.test(path28.win32.basename(pinned)) && exists2(pinned)) return true;
+  if (pinned && /^(bash|sh)(\.exe)?$/i.test(path29.win32.basename(pinned)) && exists2(pinned)) return true;
   if (PROGRAM_FILES_BASH.some((bashPath) => exists2(bashPath))) return true;
-  const gitPath = pathDirs(env, "win32").map((directory) => path28.win32.join(directory, "git.exe")).find((candidate) => exists2(candidate) && !projectGit(candidate, cwd));
+  const gitPath = pathDirs(env, "win32").map((directory) => path29.win32.join(directory, "git.exe")).find((candidate) => exists2(candidate) && !projectGit(candidate, cwd));
   if (!gitPath) return false;
-  const up = path28.win32.dirname(path28.win32.dirname(gitPath));
-  return [up, path28.win32.dirname(up)].some((root2) => exists2(path28.win32.join(root2, "bin", "bash.exe")));
+  const up = path29.win32.dirname(path29.win32.dirname(gitPath));
+  return [up, path29.win32.dirname(up)].some((root2) => exists2(path29.win32.join(root2, "bin", "bash.exe")));
 }
 function projectGit(gitPath, cwd) {
-  const norm = (windowsPath) => path28.win32.normalize(windowsPath).replace(/\\+$/, "").toLowerCase();
-  const dir = norm(path28.win32.dirname(gitPath));
+  const norm = (windowsPath) => path29.win32.normalize(windowsPath).replace(/\\+$/, "").toLowerCase();
+  const dir = norm(path29.win32.dirname(gitPath));
   const launch = norm(cwd);
   if (dir === launch) return true;
   return dir.startsWith(`${launch}\\`) && dir.split("\\").some((segment) => SKIPPED_GIT_FOLDERS.includes(segment));
 }
 function expected({ platform, configDir: configDir2, runtime, env, exists: exists2, bash }) {
-  const hudDir = path28.join(configDir2, "plugins", HUD_NAME);
+  const hudDir = path29.join(configDir2, "plugins", HUD_NAME);
   if (platform !== "win32" || bash) {
     const node = platform === "win32" ? runtime.replace(/\\/g, "/") : runtime;
     return { shell: "bash", command: fill(SORT_V, { RUNTIME_PATH: node, SOURCE: NODE_SOURCE }), launcher: null, hudDir };
   }
-  const wrapper = path28.win32.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE);
+  const wrapper = path29.win32.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE);
   return {
     shell: "cmd",
     command: fill(CMD_SHAPE, { CMD_PATH: cmdPath(env, exists2), RUNTIME_PATH: runtime, WRAPPER_PATH: wrapper }),
-    launcher: { file: path28.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE), wrapper },
+    launcher: { file: path29.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE), wrapper },
     hudDir
   };
 }
@@ -5689,9 +5938,9 @@ function classify(statusLine, { platform, want, exists: exists2 }) {
   const hudDir = want.hudDir || "";
   if (hudDir && !win) {
     const [, runtimeWord = "", , launcherWord = ""] = LAUNCHER_POSIX_RE.exec(command) ?? [];
-    if (runtimeWord && exists2(unquote(runtimeWord)) && unquote(launcherWord) === path28.join(hudDir, LAUNCHER_FILE) && exists2(unquote(launcherWord))) return { state: "current" };
+    if (runtimeWord && exists2(unquote(runtimeWord)) && unquote(launcherWord) === path29.join(hudDir, LAUNCHER_FILE) && exists2(unquote(launcherWord))) return { state: "current" };
   }
-  if (hudDir && win && want.shell === "bash" && command === LAUNCHER_GITBASH && exists2(path28.join(hudDir, GIT_BASH_SHIM)) && exists2(path28.join(hudDir, LAUNCHER_FILE))) return { state: "current" };
+  if (hudDir && win && want.shell === "bash" && command === LAUNCHER_GITBASH && exists2(path29.join(hudDir, GIT_BASH_SHIM)) && exists2(path29.join(hudDir, LAUNCHER_FILE))) return { state: "current" };
   for (const [shape2, source] of shapes) {
     const match = shapeRe(shape2, source).exec(command);
     if (!match) continue;
@@ -5707,10 +5956,10 @@ function classify(statusLine, { platform, want, exists: exists2 }) {
   return { state: "stale" };
 }
 function resolveConfigDir({ flag, env = process.env }) {
-  return flag ? path28.resolve(flag) : configDir(env);
+  return flag ? path29.resolve(flag) : configDir(env);
 }
 function removeHudStatusLine(configDir2, { platform = process.platform, env = process.env, exists: exists2 = fs28.existsSync, cwd = process.cwd() } = {}) {
-  const file = path28.join(configDir2, "settings.json");
+  const file = path29.join(configDir2, "settings.json");
   let text;
   try {
     text = fs28.readFileSync(file, "utf8");
@@ -5753,7 +6002,7 @@ function retiredPluginDetect(context) {
     if (plugin.id === OLD_PLUGIN_ID) {
       const old = { id: "retired-plugin", name: plugin.id, scope: plugin.scope, alfred: false, found: `${plugin.id} is this plugin under its former name, installed at ${plugin.scope} scope - alfred-tools replaces it`, proposal };
       if (declined.some((declinedPlugin) => same(declinedPlugin, plugin))) return { ...old, declined: true, blocked: `${plugin.id} is kept at ${plugin.scope}; remove it with ${proposal.command}` };
-      return carry && !carry.note ? { ...old, blocked: `the roots map in ${path29.dirname(carry.from)} comes over first; then run /alfred-tools:fix` } : old;
+      return carry && !carry.note ? { ...old, blocked: `the roots map in ${path30.dirname(carry.from)} comes over first; then run /alfred-tools:fix` } : old;
     }
     const base = {
       id: "retired-plugin",
@@ -5780,7 +6029,7 @@ function retiredPluginFix(finding2, context) {
   }
   return { ok: true, detail };
 }
-var isAbsolutePath = (command) => path29.posix.isAbsolute(command) || path29.win32.isAbsolute(command);
+var isAbsolutePath = (command) => path30.posix.isAbsolute(command) || path30.win32.isAbsolute(command);
 function tsserverPresent(context, binary, pathApi) {
   const real = context.machine.realpath(binary) ?? binary;
   let modules = NODE_MODULES_OF_SERVER.exec(real)?.[1] ?? null;
@@ -5855,7 +6104,7 @@ function dataFolderIgnoreDetect(context) {
     if (!row) continue;
     const root2 = row.locations ? rootOfEntry(row, registration.entry) : null;
     if (!root2 || root2.includes("${") || root2.startsWith("~")) continue;
-    if (path29.posix.isAbsolute(root2) || path29.win32.isAbsolute(root2)) {
+    if (path30.posix.isAbsolute(root2) || path30.win32.isAbsolute(root2)) {
       const copy = leftoverCopy(context, registration, root2, pathApi);
       if (copy && !seen.has(copy.folder)) {
         seen.add(copy.folder);
@@ -5918,7 +6167,7 @@ function leftoverCopy(context, registration, root2, pathApi) {
   };
 }
 function dataFolderIgnoreFix(finding2, _context) {
-  const file = path29.join(proposalOf(finding2, "path"), ".gitignore");
+  const file = path30.join(proposalOf(finding2, "path"), ".gitignore");
   try {
     if (fs29.existsSync(file)) return { ok: true, restart: false, detail: `${file} exists - left as it is` };
     fs29.mkdirSync(proposalOf(finding2, "path"), { recursive: true });
@@ -5987,7 +6236,7 @@ function npxCacheEntryFix(finding2, context) {
 
 // scripts/fix/keys.ts
 import fs30 from "node:fs";
-import path30 from "node:path";
+import path31 from "node:path";
 var import_mcp_headers4 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge4 = __toESM(require_mcp_bridge(), 1);
 var rootCtx = (context) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
@@ -6067,16 +6316,16 @@ var kindOf = (finding2) => finding2.shipped === "bridge" || finding2.shipped ===
 var withCommonjs = (root2, result, kind) => {
   if (kind === "serenaContext") return result;
   const packageJson = ensureCommonjs(root2);
-  return { ...result, detail: [result.detail, packageJson.wrote ? `wrote ${path30.join(root2, "package.json")} (type commonjs)` : null, packageJson.note].filter(Boolean).join("; ") };
+  return { ...result, detail: [result.detail, packageJson.wrote ? `wrote ${path31.join(root2, "package.json")} (type commonjs)` : null, packageJson.note].filter(Boolean).join("; ") };
 };
 function helperMissingDetect(context) {
   return shippedFiles(context, FIX_ID.helperMissing).filter((shippedFile) => !fs30.existsSync(shippedFile.file)).map((shippedFile) => helperFinding(FIX_ID.helperMissing, shippedFile, `${nameOf(shippedFile)} is missing - ${shippedFile.registration.name} (${shippedFile.registration.scope}) ${bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" ? "does not start" : "connects without its key"}`));
 }
 function helperMissingFix(finding2) {
   const kind = kindOf(finding2);
-  fs30.mkdirSync(path30.dirname(fieldOf(finding2, "path")), { recursive: true });
+  fs30.mkdirSync(path31.dirname(fieldOf(finding2, "path")), { recursive: true });
   fs30.writeFileSync(fieldOf(finding2, "path"), shippedSource(kind));
-  return withCommonjs(path30.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `wrote ${fieldOf(finding2, "path")} (${SHIPPED2[kind].word} ${SHIPPED2[kind].version})`, restart: Boolean(finding2.bridged) }, kind);
+  return withCommonjs(path31.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `wrote ${fieldOf(finding2, "path")} (${SHIPPED2[kind].word} ${SHIPPED2[kind].version})`, restart: Boolean(finding2.bridged) }, kind);
 }
 function helperStaleDetect(context) {
   const out = [];
@@ -6096,7 +6345,7 @@ function helperStaleFix(finding2) {
   const { word, version } = SHIPPED2[kind];
   if (shippedState(kind, fieldOf(finding2, "path")).state === "higher") return { ok: false, detail: `${fieldOf(finding2, "path")} is newer than this plugin - left; update alfred-tools`, restart: false };
   fs30.writeFileSync(fieldOf(finding2, "path"), shippedSource(kind));
-  return withCommonjs(path30.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `rewrote ${fieldOf(finding2, "path")} (${word} ${finding2.from === void 0 ? "edited" : finding2.from} -> ${version})`, restart: Boolean(finding2.bridged) }, kind);
+  return withCommonjs(path31.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `rewrote ${fieldOf(finding2, "path")} (${word} ${finding2.from === void 0 ? "edited" : finding2.from} -> ${version})`, restart: Boolean(finding2.bridged) }, kind);
 }
 function rootIgnoreDetect(context) {
   const out = [];
@@ -6106,16 +6355,16 @@ function rootIgnoreDetect(context) {
     if (!root2 || out.some((finding2) => finding2.name === root2) || !fs30.existsSync(root2)) continue;
     const gap = ignoreGap(root2, family);
     if (!gap) continue;
-    const secrets = path30.join(root2, FILES.secrets);
-    const helper2 = path30.join(root2, FILES.helper);
+    const secrets = path31.join(root2, FILES.secrets);
+    const helper2 = path31.join(root2, FILES.helper);
     const secretsGap = gitIgnores(secrets) === false;
-    const helperGap = family === "project" && path30.basename(root2) !== ALFRED_DATA && gitIgnores(helper2) === true;
-    const signIns = path30.join(root2, FILES.signIns);
-    const signInsGap = gitIgnores(path30.join(signIns, SIGN_IN_PROBE)) === false;
+    const helperGap = family === "project" && path31.basename(root2) !== ALFRED_DATA && gitIgnores(helper2) === true;
+    const signIns = path31.join(root2, FILES.signIns);
+    const signInsGap = gitIgnores(path31.join(signIns, SIGN_IN_PROBE)) === false;
     const unignore = gap.unignore || [];
-    const found = [secretsGap && `git would commit ${secrets}`, signInsGap && `git would commit ${signIns}/`, helperGap && `git ignores ${helper2}, which a project-scope server needs committed`, unignore.length && `git ignores ${unignore.map((file) => path30.join(root2, file)).join(" and ")}, which a committed entry names`].filter(Boolean).join("; ");
+    const found = [secretsGap && `git would commit ${secrets}`, signInsGap && `git would commit ${signIns}/`, helperGap && `git ignores ${helper2}, which a project-scope server needs committed`, unignore.length && `git ignores ${unignore.map((file) => path31.join(root2, file)).join(" and ")}, which a committed entry names`].filter(Boolean).join("; ");
     const base = { id: "root-ignore", row: null, name: root2, scope: family, found, path: root2, family };
-    if (path30.basename(root2) === ALFRED_DATA) {
+    if (path31.basename(root2) === ALFRED_DATA) {
       out.push({ ...base, blocked: `${root2} is alfred-code's - add ${[secretsGap && FILES.secrets, signInsGap && `${FILES.signIns}/`].filter(Boolean).join(" and ")} to its .gitignore yourself` });
       continue;
     }
@@ -6129,7 +6378,7 @@ function rootIgnoreDetect(context) {
       secretsGap && !fixes.secrets && `every line alfred-tools writes is in ${lines.file}, yet git would still commit ${secrets}: a later line re-includes ${FILES.secrets}, or git tracks it already (git rm --cached -- ${secrets})`,
       signInsGap && !fixes.signIns && `every line alfred-tools writes is in ${lines.file}, yet git would still commit ${signIns}/: a later line re-includes it, or git tracks it already (git rm -r --cached -- ${signIns})`,
       helperGap && !fixes.helper && `git ignores ${helper2} through lines of your own - add !${FILES.helper} at the end of ${lines.file}`,
-      ...unignore.filter((file) => !fixes.unignore.includes(file)).map((file) => `git ignores ${path30.join(root2, file)} through lines of your own - add !${file} at the end of ${lines.file}`)
+      ...unignore.filter((file) => !fixes.unignore.includes(file)).map((file) => `git ignores ${path31.join(root2, file)} through lines of your own - add !${file} at the end of ${lines.file}`)
     ].filter(Boolean).join("; ");
     if (!fixes.secrets && !fixes.helper && !fixes.signIns && !fixes.unignore.length) out.push({ ...base, blocked: left });
     else out.push({ ...base, fixes, ...left ? { note: left } : {} });
@@ -6139,16 +6388,16 @@ function rootIgnoreDetect(context) {
 function rootIgnoreFix(finding2) {
   const result = rootIgnore(fieldOf(finding2, "path"));
   const still = [
-    fieldOf(finding2, "fixes").secrets && gitIgnores(path30.join(fieldOf(finding2, "path"), FILES.secrets)) === false && `git would still commit ${path30.join(fieldOf(finding2, "path"), FILES.secrets)}`,
-    fieldOf(finding2, "fixes").helper && gitIgnores(path30.join(fieldOf(finding2, "path"), FILES.helper)) === true && `git still ignores ${path30.join(fieldOf(finding2, "path"), FILES.helper)}`,
-    fieldOf(finding2, "fixes").signIns && gitIgnores(path30.join(fieldOf(finding2, "path"), FILES.signIns, SIGN_IN_PROBE)) === false && `git would still commit ${path30.join(fieldOf(finding2, "path"), FILES.signIns)}/`,
-    ...(fieldOf(finding2, "fixes").unignore || []).filter((file) => gitIgnores(path30.join(fieldOf(finding2, "path"), file)) === true).map((file) => `git still ignores ${path30.join(fieldOf(finding2, "path"), file)}`)
+    fieldOf(finding2, "fixes").secrets && gitIgnores(path31.join(fieldOf(finding2, "path"), FILES.secrets)) === false && `git would still commit ${path31.join(fieldOf(finding2, "path"), FILES.secrets)}`,
+    fieldOf(finding2, "fixes").helper && gitIgnores(path31.join(fieldOf(finding2, "path"), FILES.helper)) === true && `git still ignores ${path31.join(fieldOf(finding2, "path"), FILES.helper)}`,
+    fieldOf(finding2, "fixes").signIns && gitIgnores(path31.join(fieldOf(finding2, "path"), FILES.signIns, SIGN_IN_PROBE)) === false && `git would still commit ${path31.join(fieldOf(finding2, "path"), FILES.signIns)}/`,
+    ...(fieldOf(finding2, "fixes").unignore || []).filter((file) => gitIgnores(path31.join(fieldOf(finding2, "path"), file)) === true).map((file) => `git still ignores ${path31.join(fieldOf(finding2, "path"), file)}`)
   ].filter(Boolean);
   return { ok: !still.length, detail: still.length ? `${result.detail}; ${still.join("; ")}` : result.detail, restart: false };
 }
 
 // scripts/fix/helper-foreign.ts
-import path31 from "node:path";
+import path32 from "node:path";
 
 // scripts/plan/retire-context.ts
 var rootContext = (context) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
@@ -6210,21 +6459,6 @@ function retireHelperSteps(context, rewrites) {
 
 // scripts/fix/lists.ts
 import fs31 from "node:fs";
-
-// scripts/entries/launcher-form.ts
-var launcherRoute = (route, routeId, scope) => routeId !== "remote" && route.runtime !== "bridge" && !route.helper && Boolean(route.tokenVar) && scope !== "project";
-function launcherForm(route, keyName, place, inner) {
-  const moved = moveArgKeyToEnv(inner, route);
-  const fields = tokenFields(moved, route);
-  const first = fields.find((field) => field.at[0] === "env");
-  if (!first || fields.some((field) => field.at[0] === "args")) return null;
-  const pair = `${first.at[1]}=${keyName}${route.authMode === "optional-token" ? RUN.optional : ""}`;
-  return {
-    command: "node",
-    args: [place.bridgePath, RUN.flag, pair, ...place.globalRoot ? [place.globalRoot] : [], RUN.end, moved.command ?? "", ...moved.args ?? []],
-    env: withoutTokenFields(moved, route).env ?? {}
-  };
-}
 
 // scripts/plan/root-files.ts
 function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data }) {
@@ -6819,10 +7053,10 @@ function helperForeignDetect(context) {
     const chain = hostedChain({ scope: registration.scope, projectRoot: resolvedRoots.project, globalRoot: resolvedRoots.global, globalNamed: resolvedRoots.globalNamed, home: context.home, platform: context.platform });
     const keyName = keyNameOf(script.first, chain, route.helper.var);
     const apps = appsOf(context, registration);
-    const what = `headersHelper runs ${path31.basename(script.file)}, not mcp-headers.js - it moves to the plugin's helper, which reads ${keyName} from the key files`;
+    const what = `headersHelper runs ${path32.basename(script.file)}, not mcp-headers.js - it moves to the plugin's helper, which reads ${keyName} from the key files`;
     const left = retirableHelper(command, context)?.left;
     const fate = left === null ? "it is removed when no registration or Cursor file names it and git does not track it" : `the old file is left where it is - ${left ?? "it is not a script file"}`;
-    const afterNote = [`${path31.basename(script.file)} is no longer used - ${registration.name} runs mcp-headers.js now; ${fate}`, ...apps.mixed ? [mixedNote([registration.name])] : []].join("\n");
+    const afterNote = [`${path32.basename(script.file)} is no longer used - ${registration.name} runs mcp-headers.js now; ${fate}`, ...apps.mixed ? [mixedNote([registration.name])] : []].join("\n");
     const extra = { route: registration.route, roots: resolvedRoots, keyName, cursor: apps.cursor, afterNote, ...apps.clients ? { clients: apps.clients } : {} };
     out.push(valueIn(chain, keyName) ? finding(FIX_ID.helperForeign, registration, what, extra) : finding(FIX_ID.helperForeign, registration, what, { ...extra, blocked: `fill ${keyName} in ${chain[0]}, then run /alfred-tools:fix` }));
   }
@@ -6865,12 +7099,12 @@ var helperForeignFileSteps = (finding2) => {
 
 // scripts/fix/paths.ts
 import fs33 from "node:fs";
-import path32 from "node:path";
+import path33 from "node:path";
 var pathOf2 = (context) => pathFor(context.platform);
 var styleOf = (context) => context.platform === "win32" ? "win32" : "posix";
 var runThere = (context, dir) => `run /alfred-tools:fix in ${fromHere(context.inventory, dir)}`;
 var HOME_FORM = /^\$\{(HOME|USERPROFILE)\}(?=[\\/]|$)/;
-var isAbsolute = (filePath) => path32.posix.isAbsolute(filePath) || pathApiOf(filePath) === path32.win32;
+var isAbsolute = (filePath) => path33.posix.isAbsolute(filePath) || pathApiOf(filePath) === path33.win32;
 function absoluteOf(value, context) {
   if (typeof value !== "string" || !value) return null;
   const pathApi = pathOf2(context);
@@ -6883,7 +7117,7 @@ function absoluteOf(value, context) {
 }
 function serenaHome(to, context) {
   const root2 = rootsOf(context).project;
-  const home = root2 ? path32.win32.join(root2, "serena") : null;
+  const home = root2 ? path33.win32.join(root2, "serena") : null;
   return home && validWindowsSerenaHome(home) ? home : to;
 }
 function changesOf(entry, rowId, context) {
@@ -7038,25 +7272,25 @@ function context7KeyEnvDetect(context) {
 function context7KeyEnvFix(entry, finding2, context) {
   return moveArgKeyToEnv(entry, findingRoute(context, finding2));
 }
-var pinOf = (entry, packageName) => packageName ? pinnedVersion(entry, packageName) : null;
+var pinOf2 = (entry, packageName) => packageName ? pinnedVersion(entry, packageName) : null;
 function sentryAuthEnvDetect(context) {
   return registrationsOf(context, FIX_ID.sentryAuthEnv).flatMap((registration) => {
     const route = routeOf(context, registration);
     if (!route || registration.route === "remote") return [];
-    const pin = pinOf(registration.entry, route.package?.name);
+    const pin = pinOf2(registration.entry, route.package?.name);
     if (renameSinceEnv(registration.entry, route, pin) === registration.entry) return [];
     return [finding(FIX_ID.sentryAuthEnv, registration, `${route.package?.name} ${pin} reads its key as ${Object.keys(route.envSince || {}).join(", ")} - the registration still passes the name older releases read`, { route: registration.route })];
   });
 }
 function sentryAuthEnvFix(entry, finding2, context) {
   const route = findingRoute(context, finding2);
-  return renameSinceEnv(entry, route, pinOf(entry, route.package?.name));
+  return renameSinceEnv(entry, route, pinOf2(entry, route.package?.name));
 }
 
 // scripts/fix/retired-server.ts
 import crypto2 from "node:crypto";
-import path33 from "node:path";
-var projectKey2 = (project, platform) => platform === "win32" ? path33.win32.resolve(project).toLowerCase() : path33.posix.normalize(project);
+import path34 from "node:path";
+var projectKey2 = (project, platform) => platform === "win32" ? path34.win32.resolve(project).toLowerCase() : path34.posix.normalize(project);
 function declineIdOf(name, scope, project, platform) {
   if (scope === DECLINE.userScope) return `${DECLINE.prefix}${name}`;
   return `${DECLINE.prefix}${name}:${crypto2.createHash(DECLINE.hash).update(projectKey2(project, platform)).digest("hex").slice(0, DECLINE.hexLength)}`;
@@ -7217,237 +7451,6 @@ function writeMissingContext(finding2) {
   return `${written.ok ? "ok    " : "FAILED"} serena-context: ${written.detail}`;
 }
 
-// scripts/plan/hosted-settings-constants.ts
-var TOOLSETS_HEADER = "SONARQUBE_TOOLSETS";
-
-// scripts/plan/record-constants.ts
-var WALK_QUESTION = { settings: "settings", clients: "clients" };
-var TOOLSET_SEPARATOR = ",";
-var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings]: "Settings" };
-
-// scripts/plan/hosted-settings.ts
-function defaultHostedSettings(route) {
-  return Object.fromEntries((route.settings || []).flatMap((setting) => setting.default === void 0 ? [] : [[setting.header, setting.default]]));
-}
-function currentHostedSettings(route, entry) {
-  const known = new Set((route.settings || []).map((setting) => setting.header));
-  const pairs = entry && helperParts(entry.headersHelper)?.pairs || [];
-  const fixed = pairs.map(splitPair).flatMap((pair) => pair !== null && pair.kind === "fixed" && known.has(pair.header) ? [[pair.header, pair.rest]] : []);
-  return Object.fromEntries(fixed);
-}
-function checkHostedSettings(route, given) {
-  const known = route.settings || [];
-  const settings = {};
-  for (const [header, value] of Object.entries(given)) {
-    const setting = known.find((candidate) => candidate.header === header);
-    if (!setting) return { error: `'${header}' is not a setting of its hosted route - ${known.map((candidate) => candidate.header).join(", ")}` };
-    const allowed = setting.values || [];
-    if (header === TOOLSETS_HEADER) {
-      const keys = [...new Set(String(value).split(TOOLSET_SEPARATOR).map((key) => key.trim()).filter(Boolean))];
-      if (!keys.length) return { error: `${header} needs at least one toolset - ${allowed.join(", ")}` };
-      const unknown = keys.find((key) => !allowed.includes(key));
-      if (unknown !== void 0) return { error: `'${unknown}' is not a toolset - one of ${allowed.join(", ")}` };
-      settings[header] = keys.join(TOOLSET_SEPARATOR);
-    } else {
-      if (allowed.length && !allowed.includes(value)) return { error: `${header} takes ${allowed.join(", ")} - leave it out for the server's default` };
-      settings[header] = value;
-    }
-  }
-  return { settings };
-}
-function pairNames(entry) {
-  const pairs = entry && helperParts(entry.headersHelper)?.pairs || [];
-  return pairs.map(splitPair).flatMap((pair) => pair !== null && pair.kind === "name" ? [pair.rest] : []);
-}
-function optionalNameNotes(rowId, route, names2, file) {
-  return names2.map((name) => {
-    const label = (route.helper && route.helper.headers || []).find((header) => header.var === name)?.label;
-    return `${rowId}: ${name}${label ? ` (${label})` : ""} is optional - fill it in ${file} to send that header; with no value the header is left out`;
-  });
-}
-
-// scripts/plan/asks-keys.ts
-var markFirst = (options2) => options2.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ""}` }));
-var PARENT_HELPER_IN_CHILD = false;
-var rowWord = (row) => row.id.toUpperCase().replace(/-/g, "_");
-function keyStateOf(row, routeId, context, _alfredEnabled, scope = "user") {
-  const route = row.routes && row.routes[routeId];
-  if (!route || !context) return null;
-  const variable = route.helper ? route.helper.var : route.tokenVar;
-  if (!variable) return null;
-  const kind = route.helper ? "helper" : "stdio";
-  const projectRoot = rootOf("project", context);
-  const globalRoot = rootOf("global", context);
-  const files = kind === "helper" ? hostedChain({ scope, projectRoot, globalRoot, globalNamed: Boolean(context.roots && context.roots.globalNamed), home: context.home, platform: context.platform }) : stdioChain({ scope, projectRoot, globalRoot, platform: context.platform });
-  const readHome = Object.hasOwn(context, "keyHome") ? Boolean(context.keyHome) : true;
-  const pathApi = pathFor(context.platform);
-  const inProject = (filePath) => isInside(pathApi, context.project, filePath, { orSame: false });
-  const word = rowWord(row);
-  const offered = (list) => {
-    const out = [];
-    for (const { file, names: names3 } of filledNames(readHome ? list : list.filter(inProject)))
-      for (const name of names3) if (offeredName(name, variable, word) && !out.some((nameAt) => nameAt.name === name)) out.push({ name, file });
-    return out;
-  };
-  const names2 = offered(files);
-  const found = names2.find((nameAt) => nameAt.name === variable) || names2[0] || null;
-  const old = offered(oldFiles(context.project, context.home)).filter((nameAt) => !names2.some((filled) => filled.name === nameAt.name));
-  return { variable, kind, scope, files, names: names2, found, old };
-}
-var liveReader = (project, env) => env && (env.CLAUDE_CONFIG_DIR || env.HOME || env.USERPROFILE) ? (name, scope) => readRegistration(name, scope, project, env) : () => void 0;
-function heldKey(entry, route) {
-  const field = tokenFields(entry, route)[0];
-  const value = field ? valueAt(entry, field.at) : void 0;
-  return typeof value === "string" && value !== "" && !PLACEHOLDER.test(value) ? value : null;
-}
-function scopesFor(row, routeId, _context = null) {
-  const route = row.routes && row.routes[routeId];
-  const stdioKey = routeId !== "remote" && route && route.runtime !== "bridge" && route.authMode === "token";
-  return ALL_SCOPES.filter((scope) => scope !== "project" || !stdioKey);
-}
-function recommendedScope(row, routeId) {
-  return scopesFor(row, routeId).includes("project") ? "project" : "local";
-}
-
-// scripts/plan/constants.ts
-var MAX_OPTIONS = 4;
-var MAX_QUESTIONS = 4;
-var MAX_NAME_LENGTH = 64;
-var NAME_UNSAFE_RUN = /[^A-Za-z0-9_-]+/g;
-var EDGE_DASHES = /^-+|-+$/g;
-var PROJECT_NAME_FALLBACK = "project";
-var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
-
-// scripts/plan/asks-picks.ts
-function chunk(list, size) {
-  const out = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
-  return out;
-}
-function alsoProvided(inventory, rowId, connectors) {
-  const out = [];
-  if ((connectors || []).some((connector) => matchConnector(connector) === rowId)) out.push({ owner: "claude.ai", tag: "also connected through claude.ai" });
-  const enabled = new Set((inventory.plugins || []).filter((plugin) => plugin.enabledHere ?? plugin.enabled).map((plugin) => plugin.id));
-  const owners = (inventory.pluginServers || []).filter((server) => server.rowId === rowId && enabled.has(server.plugin)).map((server) => server.plugin.split("@", 1).join(""));
-  for (const owner of new Set(owners)) out.push({ owner, tag: `also provided by the ${owner} plugin` });
-  return out;
-}
-
-// scripts/plan/asks-tool.ts
-import path34 from "node:path";
-var CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? "" : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
-var perProjectName = (rowName, project) => `${(project ? path34.basename(project).replace(NAME_UNSAFE_RUN, "-").replace(EDGE_DASHES, "") : "") || PROJECT_NAME_FALLBACK}-${rowName}`.slice(0, MAX_NAME_LENGTH);
-
-// scripts/plan/files/shapes.ts
-var isRegistration = (item) => "entry" in item;
-
-// scripts/plan/asks-other.ts
-function cursorNameQuestion({ file, name, sameRow }) {
-  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the same entry as Claude Code; the old one is dropped, not saved", value: "replace" };
-  const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: "keep" };
-  const options2 = markFirst(sameRow ? [replace, keep] : [keep, replace]);
-  return {
-    question: { id: `cursor-name-${name}@${file}`, header: "Cursor", multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options2.map(({ label, description }) => ({ label, description })) },
-    answers: Object.fromEntries(options2.map((option) => [option.label, option.value]))
-  };
-}
-function driftQuestion(driftAsk) {
-  const app = driftAsk.appLabel || (driftAsk.app === "cursor" ? "Cursor" : "Claude Code");
-  const restore2 = { label: "Restore from the list", description: `${app} gets the list's entry back`, value: "restore" };
-  let text = `${driftAsk.name} in ${app} differs from the plugin's list. Which should stay?`;
-  let options2;
-  if (driftAsk.inherited) {
-    text = driftAsk.change === "missing" ? `${driftAsk.name} from ${driftAsk.inherited} is no longer in Cursor's file here. What should happen?` : `${driftAsk.name} in Cursor differs from ${driftAsk.inherited}'s list. Which should stay?`;
-    options2 = [{ label: `Restore from ${driftAsk.inherited}`, description: `Cursor gets ${driftAsk.inherited}'s entry back`, value: "restore" }, { label: "Leave it as it is", description: `nothing changes; configure in ${driftAsk.inherited} changes it there`, value: "leave" }];
-  } else if (driftAsk.change === "missing") {
-    text = `${driftAsk.name} is on the plugin's list for ${app} but ${app} no longer has it. What should happen?`;
-    options2 = [{ label: `Take ${app} off its list entry`, description: "the server stays in the other app; with no app left, the entry leaves the list", value: "drop" }, restore2];
-  } else if (driftAsk.keyGuard) options2 = [restore2, { label: `Leave ${app}'s copy as it is`, description: "the copy holds what looks like a key outside its key field, so it is copied nowhere; fix asks again next run", value: "leave" }];
-  else if (driftAsk.keyEmpty) options2 = [restore2, { label: `Leave ${app}'s copy as it is`, description: "its key field is empty - keeping it would blank the key in the other app; fix asks again next run", value: "leave" }];
-  else options2 = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? "the list lets go of it - it is no longer the plugin's server" : "the list and the other app take the edited entry", value: "keep" }, restore2];
-  const marked = markFirst(options2);
-  return {
-    question: { id: `drift-${driftAsk.app}-${driftAsk.name}~${driftAsk.scope}`, header: "Drift", multiSelect: false, question: text, options: marked.map(({ label, description }) => ({ label, description })) },
-    answers: Object.fromEntries(marked.map((option) => [option.label, option.value]))
-  };
-}
-function cursorOfferQuestion(root2, serverCount, signIns = []) {
-  const options2 = [
-    { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do${signIns.length ? `; ${signIns.join(", ")} move to one browser sign-in shared with Cursor - sign in once before your next session` : ""}`, value: "set" },
-    { label: "Not now", description: "nothing changes, and update does not ask again for this root", value: "declined" }
-  ];
-  return {
-    question: { id: `cursor-offer:${root2}`, header: "Cursor", multiSelect: false, question: `Cursor is on this machine, and the ${serverCount} servers in ${root2} are set up for Claude Code only. Set them up for Cursor too?`, options: options2.map(({ label, description }) => ({ label, description })) },
-    answers: Object.fromEntries(options2.map((option) => [option.label, option.value]))
-  };
-}
-var CLIENTS = [
-  { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
-  { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] }
-];
-function clientsOptions(firstIsCursor) {
-  const options2 = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
-  return { options: options2.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options2.map((option) => [option.label, option.value])) };
-}
-function clientsQuestion(found) {
-  const { options: options2, answers } = clientsOptions(found);
-  return { question: { id: WALK_QUESTION.clients, header: "Apps", multiSelect: false, question: "Which apps should these servers be set up for?", options: options2 }, answers };
-}
-var STATIC = {
-  menu: { id: "menu", header: "Action", multiSelect: false, question: "What do you want to change?", options: [
-    { label: `Change tools${RECOMMENDED_SUFFIX}`, description: "pick installed tools, servers on their own or a root folder, then what to change" },
-    { label: "Remove tools", description: "choose the servers to remove" },
-    { label: "Done", description: "nothing changes" }
-  ] },
-  settings: { id: WALK_QUESTION.settings, header: "Settings", multiSelect: false, question: "How do you want to set the tools up?", options: [
-    { label: `Use the recommended settings for all${RECOMMENDED_SUFFIX}`, description: "route, scope, name and location as recommended" },
-    { label: "Set each tool", description: "ask route, scope, name and location per tool" }
-  ] },
-  // one pick (spec F1): the same choice, about that tool alone
-  settingsOne: (tool) => ({ id: WALK_QUESTION.settings, header: "Settings", multiSelect: false, question: `How do you want to set ${tool} up?`, options: [
-    { label: `Use the recommended settings for ${tool}${RECOMMENDED_SUFFIX}`, description: "route, scope, name and location as recommended" },
-    { label: `Set ${tool} up`, description: "ask its route, scope, name and location" }
-  ] }),
-  apply: { id: "apply", header: "Apply", multiSelect: false, question: "Apply this plan?", options: [
-    { label: `Apply${RECOMMENDED_SUFFIX}`, description: "runs the calls above in order, stops at the first failure" },
-    { label: "Change something", description: "go back to the answers" },
-    { label: "Cancel", description: "nothing is applied" }
-  ] },
-  removeFirst: { id: "remove-first", header: "Remove", multiSelect: false, question: "Remove what?", options: [
-    { label: `Pick which${RECOMMENDED_SUFFIX}`, description: "choose the servers to remove" },
-    { label: "Cancel", description: "nothing is removed" }
-  ] },
-  signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
-    { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
-  ] },
-  fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
-    { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },
-    { label: "Pick which", description: "choose among them" },
-    { label: "Skip", description: "nothing changes" }
-  ] },
-  updateOffer: { id: "update-offer", header: "Update", multiSelect: false, question: "Update what is behind?", options: [
-    { label: `All of them${RECOMMENDED_SUFFIX}`, description: "update everything offered" },
-    { label: "Pick which", description: "choose among them" },
-    { label: "Skip", description: "nothing changes" }
-  ] },
-  prereqMissing: (tool, need2) => ({ id: `prereq-${tool}`, header: "Missing", multiSelect: false, question: `${tool} needs ${need2}, which is missing. What now?`, options: [
-    { label: `Skip this tool${RECOMMENDED_SUFFIX}`, description: "leave it out of the plan" },
-    { label: "Install it now", description: "run the install line shown, or install it yourself and re-check" },
-    { label: "Register anyway", description: "register it; it will not start until the prerequisite is there" }
-  ] }),
-  prereqInstalled: (tool, need2) => ({ id: `prereq-installed-${tool}`, header: "Installed?", multiSelect: false, question: `Is ${need2} installed for ${tool} now?`, options: [
-    { label: `Check again${RECOMMENDED_SUFFIX}`, description: "run the prerequisite check again" },
-    { label: "Skip this tool", description: "leave it out of the plan" }
-  ] }),
-  clients: clientsQuestion(true).question,
-  // a STATIC function whose labels hold placeholders names them, so tests/ask-blocks.ts fills the block's own
-  "cursor-name-taken": Object.assign((file, name) => cursorNameQuestion({ file, name, sameRow: true }).question, { placeholders: ["<file>", "<name>"] }),
-  "cursor-offer": Object.assign((serverCount, root2) => cursorOfferQuestion(root2, serverCount).question, { placeholders: ["<n>", "<root>"] }),
-  drift: Object.assign((name, app) => driftQuestion({ name, scope: "local", app: "claude", appLabel: app, change: "differs" }).question, { placeholders: ["<name>", "<app>"] }),
-  "drift-missing": Object.assign((name, app) => driftQuestion({ name, scope: "local", app: "claude", appLabel: app, change: "missing" }).question, { placeholders: ["<name>", "<app>"] })
-};
-
 // scripts/fix/fix.ts
 function makeCtx({ inventory: projectInventory, catalog = load(), env = process.env, machine, platform, arch, data = null }) {
   const resolvedPlatform = platform || projectInventory.os;
@@ -7513,7 +7516,7 @@ function driftSkip(finding2, picked, input) {
   if (claude && claude.driftKey !== void 0 && input[claude.driftKey] === "keep") return "Cursor's answer is not used - Claude Code's copy was kept, and Cursor takes it";
   return null;
 }
-function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = console.log, runCli = runClaude, fetchFile, quietRecheck = false } = {}) {
+function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = console.log, runCli = runClaude, fetchFile, quietRecheck = false, restart = true } = {}) {
   const result = { applied: [], skipped: [], failed: null, remaining: [], steps: 0, fetchFile: null, fetch: null, gone: false, tmp: tmp || null };
   const known = new Set(context.catalog.fixes.map((fixRow) => fixRow.id));
   const unknown = ids.filter((id) => id !== "all" && id !== "none" && !known.has(id));
@@ -7675,7 +7678,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     for (const note of [...fileNotes, ...tailNotes]) log(`note: ${note}`);
     const plan2 = { version: 1, project: context.inventory.project, os: context.platform, alfredCodeEnabled: Boolean(context.inventory.alfredCodeEnabled), steps: withOrderStep([...files.before, ...withFetch, ...removals, ...tail, ...retireContextSteps(context, rewritesOf(steps)), ...retireHelperSteps(context, rewritesOf(steps))], context.inventory.project, ownProjectNames(context.inventory)), notes: [], errors: [], expect: steps.map((step) => ({ kind: "mcp", name: step.name, scope: step.scope, route: step.route })) };
     result.tmp = tmp || makeTempDir();
-    const report = apply(plan2, { env: context.env, tmp: result.tmp, runCli, log, fetchFile });
+    const report = apply(plan2, { env: context.env, tmp: result.tmp, runCli, log, fetchFile, restart: false });
     result.fetchFile = report.fetchFile;
     result.fetch = report.fetch;
     if (report.failed) {
@@ -7720,7 +7723,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     if (planned.length) {
       const plan2 = { version: 1, project: context.inventory.project, os: context.platform, alfredCodeEnabled: Boolean(context.inventory.alfredCodeEnabled), steps: planned, notes: [], errors: [], expect: [] };
       result.tmp = result.tmp || tmp || makeTempDir();
-      const report = apply(plan2, { env: context.env, tmp: result.tmp, runCli, log, fetchFile: false, data: context.data });
+      const report = apply(plan2, { env: context.env, tmp: result.tmp, runCli, log, fetchFile: false, restart: false, data: context.data });
       if (report.failed) {
         result.failed = report.failed.detail;
         return result;
@@ -7768,7 +7771,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     }
   }
   if (!quietRecheck && (moves.length || result.applied.some((finding2) => finding2.id === "root-repoint"))) log("", "RECHECK - the folders moved; checking again");
-  if (result.applied.some((finding2) => !noRestart.has(finding2))) log("", `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`);
+  if (restart && result.applied.some((finding2) => !noRestart.has(finding2))) log("", `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`);
   return result;
 }
 
@@ -7941,7 +7944,7 @@ function renderUpdates(out) {
   for (const [title, list] of sections)
     if (list.length) lines.push(`${title}:`, ...list.map((line) => `  ${line}`));
   const offered = out.cursorOffers || [];
-  if (offered.length) lines.push("Cursor (asked with the updates):", ...offered.map((cursorOffer) => `  ${cursorOffer.servers.length} servers in ${cursorOffer.root} are set up for Claude Code only`));
+  if (offered.length) lines.push("Cursor (asked with the updates):", ...offered.map((cursorOffer) => `  ${serversIn3(cursorOffer.servers.length, cursorOffer.root)} set up for Claude Code only`));
   if (!behind(out) && out.waiting) lines.push("", `alfred-tools: nothing to update - ${out.waiting} wait${out.waiting === 1 ? "s" : ""} on you first (the notes above)`);
   else if (!behind(out) && offered.length) lines.push("", "alfred-tools: nothing to update - Cursor can be set up (asked next)");
   else if (!behind(out) && !out.errors.length) lines.push("", "alfred-tools: everything current");
@@ -7952,6 +7955,7 @@ function renderUpdates(out) {
 // scripts/update/constants.ts
 var EXIT_CODE = { ok: 0, failed: 1, usage: 2, noCli: 3 };
 var MAX_HEADER_LENGTH = 12;
+var MAX_NAMED_OFFERS = 4;
 
 // scripts/update/asks.ts
 function questions(out) {
@@ -7969,22 +7973,38 @@ function questions(out) {
       multiSelect: true,
       question: `${title}${parts.length > 1 ? ` (${partIndex + 1} of ${parts.length})` : ""}: which do you want to update?`,
       // AskUserQuestion takes 2 to 4 options: a group of one gets 'None of these' beside it
-      options: [...part.map((item) => ({ label: item.kind === "upgrade" ? `${item.label}: ${item.fix}` : `${item.label}: ${item.from || "?"} -> ${item.to || "latest"}`, description: item.id })), ...part.length === 1 ? [{ label: "None of these", description: "none" }] : []]
+      options: [...part.map((item) => ({ label: offerText(item), description: item.id })), ...part.length === 1 ? [{ label: "None of these", description: "none" }] : []]
     }));
   }
   const offer = { ...STATIC.updateOffer };
-  if (out.offers.length && out.unchecked.length) {
-    const note = leftOutNote(out.unchecked.map((item) => item.label));
-    offer.options = offer.options.map((option, i) => i === 0 ? { ...option, description: `${option.description}; ${note}` } : option);
+  if (out.offers.length) {
+    const runs = out.offers.filter((item) => !item.alfred);
+    const kept = out.offers.filter((item) => item.alfred).map((item) => item.name || item.label);
+    const notes = [...runs.length ? [namedOffers(runs)] : [], ...kept.length ? [keptNote(kept)] : [], ...out.unchecked.length ? [leftOutNote(out.unchecked.map((item) => item.label))] : []];
+    offer.options = offer.options.map((option, i) => i === 0 ? { ...option, description: `${option.description} - ${notes.join("; ")}` } : option);
   }
   if (!out.offers.length) offer.options = offer.options.filter((option) => option.label !== `All of them${RECOMMENDED_SUFFIX}`).map((option, i) => i === 0 ? { ...option, label: `${option.label}${RECOMMENDED_SUFFIX}` } : option);
   return { offer, pick: chunk(pickQuestions, MAX_QUESTIONS), ...cursor };
 }
+function offerText(item) {
+  return item.kind === "upgrade" ? `${item.label}: ${item.fix}` : `${item.label}: ${item.from || "?"} -> ${item.to || "latest"}`;
+}
+function namedOffers(offers) {
+  const named = offers.slice(0, MAX_NAMED_OFFERS).map(offerText);
+  const more = offers.length - named.length;
+  return `${named.join(", ")}${more ? `, and ${more} more - Pick which lists each` : ""}`;
+}
 function leftOutNote(names2) {
   const one = names2.length === 1;
+  return `${joinedNames(names2)} ${one ? "lists" : "list"} no version - pick ${one ? "it" : "them"} under Pick which`;
+}
+function keptNote(names2) {
+  const one = names2.length === 1;
+  return `${joinedNames(names2)} ${one ? "is" : "are"} kept - alfred-code installs ${one ? "it" : "them"}; pick ${one ? "it" : "them"} under Pick which`;
+}
+function joinedNames(names2) {
   const last = names2.at(-1) ?? "";
-  const joined = one ? last : `${names2.slice(0, -1).join(", ")} and ${last}`;
-  return `${joined} ${one ? "lists" : "list"} no version - pick ${one ? "it" : "them"} under Pick which`;
+  return names2.length === 1 ? last : `${names2.slice(0, -1).join(", ")} and ${last}`;
 }
 function cursorOfferAsk(cursorOffer) {
   const offerQuestion = cursorOfferQuestion(cursorOffer.root, cursorOffer.servers.length, cursorOffer.signIns);
@@ -8683,7 +8703,7 @@ function updateMcp(context, offer, tmp, log) {
   const tail = repairTail(now, { platform: now.os, project: context.project, home: homeDir(context.env), env: context.env, catalog: context.catalog, notes }, [replace]);
   for (const note of notes) log(`note   ${note}`);
   const plan2 = { project: context.project, alfredCodeEnabled: Boolean(context.inventory && context.inventory.alfredCodeEnabled), steps: withOrderStep([replace, ...fetch2 ? [fetch2] : [], ...tail], context.project, ownProjectNames(context.inventory || {})), expect: [{ kind: "mcp", name: offer.name, scope: offer.scope, route: offer.route }] };
-  const report = apply(plan2, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, log: (...parts) => log(parts.join(" ")) });
+  const report = apply(plan2, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
   if (report.fetch && report.fetch.fetch.length) context.fetches.push(report.fetch);
   if (report.failed) return false;
   const again = tail.flatMap((step) => "reapprove" in step && step.reapprove || []);
@@ -8701,7 +8721,7 @@ function updateCursorPin(context, offer, tmp, log) {
     { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, cursorEntry: offer.entry }, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
     { op: "cursor-write", file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` }
   ];
-  const report = apply({ project: context.project, steps }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, log: (...parts) => log(parts.join(" ")) });
+  const report = apply({ project: context.project, steps }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
   if (report.failed) return false;
   const got = readCursor(offer.file);
   const pin = got.state === "ok" ? pinnedVersion(got.servers[offer.name] || {}, offer.package) : null;
@@ -8730,7 +8750,7 @@ function updateHelper(offer, log) {
 function updateUpgrade(context, offer, dir, log) {
   const projectInventory = buildInventory({ project: context.project, env: context.env, run: context.runCli, data: context.data, catalog: context.catalog });
   const fixContext = makeCtx({ inventory: projectInventory, catalog: upgradeCatalog(context.catalog), env: context.env, machine: context.machine, data: context.data });
-  const result = applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || void 0, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true });
+  const result = applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || void 0, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true, restart: false });
   if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
   for (const finding2 of result.applied.filter((candidate) => candidate.kind === "registration")) {
     context.restart = true;
@@ -8745,7 +8765,7 @@ function applyCursorOffer(context, cursorOffer, answer, input, dir, log) {
   const say = (...parts) => log(parts.join(" "));
   if (answer === "declined") {
     const step = { op: "list-write", file: cursorOffer.list, family: cursorOffer.family, upserts: [], drops: [], own: null, cursorOffer: "declined", why: `${cursorOffer.list}: Cursor is not offered again for ${cursorOffer.root}` };
-    const declinedResult = apply({ project: context.project, steps: [step] }, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, log: say });
+    const declinedResult = apply({ project: context.project, steps: [step] }, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
     log(`${declinedResult.failed ? "FAILED" : "ok    "} ${cursorOffer.id}: not now - kept in ${cursorOffer.list}`);
     return !declinedResult.failed;
   }
@@ -8763,7 +8783,7 @@ function applyCursorOffer(context, cursorOffer, answer, input, dir, log) {
     return false;
   }
   for (const step of builtPlan.steps) if (step.op === "settings-env" || step.op === "deny-read") log(renderLine(step).trim());
-  const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, log: say });
+  const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
   for (const note of builtPlan.notes) log(`note   ${note}`);
   if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
   log(`${result.failed ? "FAILED" : "ok    "} ${cursorOffer.id}: set up for Cursor too`);
@@ -8841,7 +8861,7 @@ function applyUpdates(context, ids, out, { tmp, log = console.log, input = {} } 
     result.fetchFile = writeJob(path37.join(dir, "fetch.json"), job);
     log("", ...nextLines(result.fetchFile, job));
   }
-  if (result.applied.some((id) => !id.startsWith("helper:") && !id.startsWith("upgrade:")) || applying.restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? " - after the fetch reports" : ""}.`);
+  if (result.applied.some((id) => !id.startsWith("helper:") && !id.startsWith("upgrade:") && input[id] !== "declined") || applying.restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? " - after the fetch reports" : ""}.`);
   if (result.applied.some((id) => PLUGIN_KEY_PREFIXES.some((prefix) => id.startsWith(`plugin:${prefix}`)))) log("", "The new alfred-tools version may bring its own New ways to pass data, and they run only from the new code - run /alfred-tools:update again after the restart.");
   return result;
 }

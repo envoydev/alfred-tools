@@ -63,6 +63,16 @@ test('record writes both files and prints the next step', (t) => {
     assert.deepStrictEqual(listing(w.dir), ['answers.json', 'inventory.json', 'picks.json', 'step.json']);
 });
 
+test('the walk prints no static ask texts: each command carries them in its own ask blocks', (t) => {
+    const w = work(t, I, EACH);
+    const asked = JSON.parse(w.run('--questions', w.inventory, w.picks).stdout);
+    assert.ok(!Object.hasOwn(asked, 'static') && asked.next, 'the questions print the walk without static');
+    fs.writeFileSync(w.step, JSON.stringify({ id: asked.next.id, answers: firstLabels(asked.next) }));
+    const done = record(w);
+    assert.strictEqual(done.status, 0, done.stderr);
+    assert.ok(!Object.hasOwn(JSON.parse(done.stdout), 'static'), 'the record prints the walk without static');
+});
+
 test('files outside a tmpdir folder are refused and untouched', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'not-ours-'));
     const w = work(t, I, EACH, { picks: {} }, dir);

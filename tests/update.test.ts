@@ -475,10 +475,33 @@ test('All of them names the plugins it leaves out', () =>
     const plugin = (id: string, to: string | null) => ({ kind: 'plugin', id: `plugin:${id}~user`, group: 'other', label: id, from: '1.0.0', to });
     const base = { skipped: [], held: [], errors: [], lsp: [], notes: [] };
     const allOf = (out: object) => questions({ ...base, ...out } as unknown as UpdateCheck).offer!.options[0]!.description;
-    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [plugin('alfred-code', null), plugin('alfred-mods', null)] }), 'update everything offered; alfred-code and alfred-mods list no version - pick them under Pick which');
-    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [plugin('alfred-code', null)] }), 'update everything offered; alfred-code lists no version - pick it under Pick which');
-    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: ['x', 'y', 'z'].map((n) => plugin(n, null)) }), 'update everything offered; x, y and z list no version - pick them under Pick which');
-    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [] }), 'update everything offered');
+    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [plugin('alfred-code', null), plugin('alfred-mods', null)] }), 'update everything offered - a: 1.0.0 -> 1.1.0; alfred-code and alfred-mods list no version - pick them under Pick which');
+    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [plugin('alfred-code', null)] }), 'update everything offered - a: 1.0.0 -> 1.1.0; alfred-code lists no version - pick it under Pick which');
+    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: ['x', 'y', 'z'].map((n) => plugin(n, null)) }), 'update everything offered - a: 1.0.0 -> 1.1.0; x, y and z list no version - pick them under Pick which');
+    assert.strictEqual(allOf({ offers: [plugin('a', '1.1.0')], unchecked: [] }), 'update everything offered - a: 1.0.0 -> 1.1.0');
+});
+
+test('All of them names each offer it runs, so the one confirmation shows what it applies', () =>
+{
+    const pin = (name: string) => ({ kind: 'mcp', id: `mcp:${name}~project`, group: 'mcp', label: `${name} (project)`, from: '0.0.85', to: '0.0.86' });
+    const upgrade = { kind: 'upgrade', id: 'upgrade:key-to-helper:context7~project', group: 'upgrade', label: 'context7 (project)', fix: 'key-to-helper' };
+    const base = { unchecked: [], skipped: [], held: [], errors: [], lsp: [], notes: [] };
+    const allOf = (offers: object[]) =>
+    {
+        const offer = questions({ ...base, offers } as unknown as UpdateCheck).offer;
+        assert.ok(offer, 'there are offers, so there is an offer ask');
+        const all = offer.options[0];
+        assert.ok(all, "the offer ask has 'All of them' first");
+        return all.description;
+    };
+    assert.strictEqual(allOf([pin('playwright-chrome'), upgrade]), 'update everything offered - playwright-chrome (project): 0.0.85 -> 0.0.86, context7 (project): key-to-helper');
+    // past four, the rest are counted: 'Pick which' lists each
+    assert.strictEqual(allOf(['a', 'b', 'c', 'd', 'e', 'f'].map(pin)), 'update everything offered - a (project): 0.0.85 -> 0.0.86, b (project): 0.0.85 -> 0.0.86, c (project): 0.0.85 -> 0.0.86, d (project): 0.0.85 -> 0.0.86, and 2 more - Pick which lists each');
+    // where alfred-code is set up, an old plugin's uninstall is kept out of 'All of them' (apply.ts): never named as run
+    const hud = { kind: 'upgrade', id: 'upgrade:retired-plugin:claude-hud~user', group: 'upgrade', label: 'claude-hud - alfred-code also installs it, and this removes it for both', fix: 'retired-plugin', name: 'claude-hud', scope: 'user', alfred: true };
+    assert.strictEqual(allOf([pin('playwright-chrome'), hud]), 'update everything offered - playwright-chrome (project): 0.0.85 -> 0.0.86; claude-hud is kept - alfred-code installs it; pick it under Pick which');
+    // the four named and the count are of what it runs
+    assert.strictEqual(allOf([...['a', 'b', 'c', 'd'].map(pin), hud]), 'update everything offered - a (project): 0.0.85 -> 0.0.86, b (project): 0.0.85 -> 0.0.86, c (project): 0.0.85 -> 0.0.86, d (project): 0.0.85 -> 0.0.86; claude-hud is kept - alfred-code installs it; pick it under Pick which');
 });
 
 test('arguments: exactly one mode, and a stray flag is refused', async () =>
@@ -519,6 +542,9 @@ test('update --apply keeps <tmp> while a fetch file is handed on, and apply() ca
         assert.deepStrictEqual(JSON.parse(job).fetch.map((s: { name: string }) => s.name).sort(), [before.name, 'serena'].sort());
         assert.ok(!job.includes(token), 'the fetch file holds no live value');
         assert.ok(!a.text.includes(token));
+        // two pins moved in one run: one restart line, after the fetch - never one per server that says to restart now
+        assert.strictEqual(a.text.split('\n').filter((line) => line.includes('Restart Claude Code')).length, 1, a.text);
+        assert.match(a.text, /Restart Claude Code[^\n]*after the fetch reports/);
 
         const none = t.made();
         const b = await run(w, ['--apply', 'mcp:nothing~local', '--tmp', none], { registry: reg });
@@ -760,6 +786,9 @@ test('update offers the new ways to pass data that fix knows - a 0.1.x key heade
         assert.strictEqual(mem.env.MCP_MEMORY_SQLITE_PATH, path.join(pt, 'memory', 'memory.db'));
         // one fetch file, one step per server, the last launch written
         assert.strictEqual((a.text.match(/Fetch next/g) || []).length, 1, a.text);
+        // and one restart line, update's own after the fetch: neither the pin's apply nor the two fixes print one
+        assert.strictEqual(a.text.split('\n').filter((line) => line.includes('Restart Claude Code')).length, 1, a.text);
+        assert.match(a.text, /Restart Claude Code[^\n]*after the fetch reports/);
         const job = readJson(path.join(tmp, 'fetch.json'));
         assert.deepStrictEqual(job.fetch.map((s: { name: string }) => s.name), ['memory']);
         assert.strictEqual(job.fetch[0].env.MCP_MEMORY_SQLITE_PATH, mem.env.MCP_MEMORY_SQLITE_PATH);
@@ -1179,7 +1208,7 @@ test('cursor-offer: two options, Set them up recommended and first; Not now is k
         const ask = q.cursorOffers[0];
         assert.strictEqual(ask.id, `cursor-offer:${root}`);
         assert.strictEqual(ask.needs, null, 'no list-import to wait on: askable with the update offer');
-        assert.strictEqual(ask.question, `Cursor is on this machine, and the 1 servers in ${root} are set up for Claude Code only. Set them up for Cursor too?`);
+        assert.strictEqual(ask.question, `Cursor is on this machine, and the 1 server in ${root} is set up for Claude Code only. Set them up for Cursor too?`);
         assert.deepStrictEqual(ask.options.map((o: { label: string }) => o.label), ['Set them up for Cursor too (Recommended)', 'Not now']);
         // Skip: nothing passed, nothing written
         const listText = fs.readFileSync(projectList(w), 'utf8');
@@ -1189,6 +1218,7 @@ test('cursor-offer: two options, Set them up recommended and first; Not now is k
         // Not now: kept in this root's list, and not asked again
         const n = await run(w, ['--apply', 'none', '--input', `cursor-offer:${root}=declined`]);
         assert.strictEqual(n.code, 0, n.text);
+        assert.ok(!n.text.includes('Read back:') && !n.text.includes('Restart Claude Code'), `'Not now' changes no server: nothing to read back or restart\n${n.text}`);
         assert.strictEqual(readJson(projectList(w)).cursorOffer, 'declined');
         assert.deepStrictEqual(JSON.parse((await run(w, ['--questions', '--no-refresh'])).text).cursorOffers, []);
         assert.ok(!fs.existsSync(projectCursor(w)));

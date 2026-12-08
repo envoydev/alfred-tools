@@ -30,3 +30,11 @@ export function walkOutput(inventory: Inventory, picks: Picks | null, flags: Wal
     const built = allQuestions(inventory, picks, catalog, options);
     return { ...built, next: nextQuestion(inventory, picks, catalog, options, built) };
 }
+
+// What --questions and --record print: the walk without `static`, the ask texts each command carries in its own ask
+// blocks (tests/ask-blocks.ts holds the two together). No command reads them here, and every walk call printed them.
+export function printedWalk(output: WalkOutput): Omit<WalkOutput, 'static'>
+{
+    const { static: askTexts, ...printed } = output;
+    return printed;
+}

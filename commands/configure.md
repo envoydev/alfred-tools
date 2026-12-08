@@ -260,10 +260,10 @@ A plan that says 'Nothing to do': show it and stop, no ask.
 node "${CLAUDE_PLUGIN_ROOT}/dist/apply.mjs" <tmp>/plan.json --tmp <tmp> --data "${CLAUDE_PLUGIN_DATA}"
 ```
 
-Run it with the Bash tool's `timeout: 600000`. Claude Code asks permission for this call itself. It stops at the first
-failure, naming what was applied. Paste the output verbatim. A failure prints the line that puts
-a registration back (`RESTORE BY HAND`): give it to the user as written. A key in it shows as `${ALFRED_TOOLS_KEPT}`,
-never its value: the user puts their key back there.
+Run it with the Bash tool's `timeout: 600000`. Claude Code asks permission for this call itself - in auto mode it runs
+unasked, and the apply ask is the only one. It stops at the first failure, naming what was applied. Paste the output
+verbatim. A failure prints the line that puts a registration back (`RESTORE BY HAND`): give it to the user as written.
+A key in it shows as `${ALFRED_TOOLS_KEPT}`, never its value: the user puts their key back there.
 
 Then report each changed tool as the read-back printed it (name, scope, route). A moved data folder or root moves no
 data: name the old folder again.

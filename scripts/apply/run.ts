@@ -98,8 +98,8 @@ function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
 // apply.ts does the fast half - the CLI writes and their read-back, seconds - so the command that runs it is never cut off
 // halfway. The slow half - the fetch steps and the `claude mcp get` status, minutes on a first install - goes to
 // <tmp>/fetch.json (or `fetchFile`; false writes none, for a caller that collects several applies) for fetch.ts, which
-// the command runs in the background.
-export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.runClaude, log = console.log, fetchFile, data = null }: ApplyOptions = {}): ApplyReport
+// the command runs in the background. `restart: false` leaves the restart line to a caller that prints its own.
+export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.runClaude, log = console.log, fetchFile, restart = true, data = null }: ApplyOptions = {}): ApplyReport
 {
     const project = plan.project;
     const report: ApplyReport = { applied: [], failed: null, notRun: [], readback: [], keys: [], noop: false, toFetch: [], fetch: null, fetchFile: null, tmp: tmp || null, appliedKeys: new Set(), cursorFiles: new Set(), lists: [] };
@@ -152,7 +152,8 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
         const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
         report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
     }
-    log('', 'Read back:');
+    // a plan that adds or moves no server (update's 'Not now' on Cursor writes the list alone) has nothing to read back
+    if (report.readback.length) log('', 'Read back:');
     for (const readbackEntry of report.readback)
         log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.row ? ` (${readbackEntry.row})` : ''}`);
     // what was written and read back: with a package to fetch, fetch.ts fetches it and then asks the CLI for the status;
@@ -185,7 +186,9 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
         }
     }
     if (reconnect.length) log('', ...reconnectLines(reconnect, statuses, project));
-    if (!report.failed) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`);
+    // update and fix pass `restart: false` and print one restart line of their own after every apply they ran, so a
+    // nested apply's line never says 'restart now' before the fetch it waits on, and the output holds one restart line
+    if (!report.failed && restart) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`);
     return report;
 }
 

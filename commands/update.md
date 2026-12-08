@@ -14,7 +14,8 @@ ask. It takes no argument: one typed after the command changes nothing - say so.
 - **Nothing changes before one confirmation** (step 3). `--questions --no-refresh` reads. `--check` reads too, after it
   refreshes the installed plugins' marketplaces (`claude plugin marketplace update`) - the catalogs a plugin update is
   compared against; it changes no install. Only `--apply` changes one, and Claude Code asks permission for that call
-  itself - `--apply` is deliberately not in `allowed-tools`.
+  itself - `--apply` is deliberately not in `allowed-tools` - except in auto mode, where its classifier runs the call
+  with no prompt. Step 2's ask is then the only confirmation: 'All of them' names what it runs, and step 3 states it.
 - **The `claude` CLI is the only writer** of `.mcp.json` and the account file; the script calls it. Never edit those files.
 - **Keys live in `.mcps-secrets` in the root folder**, filled by the user. Never ask for a key, and never read, print or
   edit a value or a sign-in token in `mcp-remote-v1/`: name the file and the name.
@@ -45,8 +46,9 @@ If a script fails to start with a `SyntaxError`, a `TypeError` that names a miss
 node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --check --data "${CLAUDE_PLUGIN_DATA}"
 ```
 
-Claude Code asks the user before it runs this call, because the call refreshes the marketplaces. If the user denies
-it, the command ends: say so and stop. Do not retry the call, and do not refresh a marketplace in another way.
+Claude Code asks the user before it runs this call, because the call refreshes the marketplaces - in auto mode its
+classifier decides instead. If the call is denied, the command ends: say so and stop. Do not retry the call, and do
+not refresh a marketplace in another way.
 
 Paste the output verbatim in a fenced block. It refreshes the installed plugins' marketplaces, then lists, in
 tables: plugins, MCP servers as

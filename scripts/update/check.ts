@@ -22,6 +22,7 @@ import * as cli from '../core/claude-cli.ts';
 import * as registryLib from '../catalog/registry.ts';
 import { realMachine } from '../core/machine.ts';
 import { takenNames } from '../plan/cursor-steps.ts';
+import { serversIn } from '../plan/asks-other.ts';
 import { changedOutside } from '../plan/repair-tail.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import * as account from '../core/account.ts';
@@ -150,7 +151,7 @@ export function renderUpdates(out: UpdateCheck): string
     for (const [title, list] of sections)
         if (list.length) lines.push(`${title}:`, ...list.map((line) => `  ${line}`));
     const offered = out.cursorOffers || [];
-    if (offered.length) lines.push('Cursor (asked with the updates):', ...offered.map((cursorOffer) => `  ${cursorOffer.servers.length} servers in ${cursorOffer.root} are set up for Claude Code only`));
+    if (offered.length) lines.push('Cursor (asked with the updates):', ...offered.map((cursorOffer) => `  ${serversIn(cursorOffer.servers.length, cursorOffer.root)} set up for Claude Code only`));
     // a note that waits on the user is never 'everything current' (a key to fill, a key file git would commit)
     if (!behind(out) && out.waiting) lines.push('', `alfred-tools: nothing to update - ${out.waiting} wait${out.waiting === 1 ? 's' : ''} on you first (the notes above)`);
     else if (!behind(out) && offered.length) lines.push('', 'alfred-tools: nothing to update - Cursor can be set up (asked next)');

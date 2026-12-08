@@ -13,7 +13,7 @@ import { EXIT_CODE, REFUSAL, WALK_PICK_LABEL } from './record-constants.ts';
 import { isRecord } from '../core/shapes.ts';
 import { isInventoryFile } from '../inventory/table.ts';
 import { isAnswersFile, isPicksFile, isStepFile } from './files/shapes.ts';
-import { walkOutput } from './walk-output.ts';
+import { printedWalk, walkOutput } from './walk-output.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { Answers, FileRead, Picks, PlanArgs, RecordResult, WalkOutput } from './types.ts';
 
@@ -68,7 +68,7 @@ function printWalk(inventory: Inventory, picks: Picks, args: PlanArgs): number
 {
     const output = walkOutput(inventory, picks, args);
     if ('waits' in output) { console.error(output.waits); return EXIT_CODE.stopped; }
-    console.log(JSON.stringify(output, null, 2));
+    console.log(JSON.stringify(printedWalk(output), null, 2));
     return EXIT_CODE.ok;
 }
 

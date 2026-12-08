@@ -3355,9 +3355,12 @@ function cursorOfferQuestion(root2, serverCount, signIns = []) {
     { label: "Not now", description: "nothing changes, and update does not ask again for this root", value: "declined" }
   ];
   return {
-    question: { id: `cursor-offer:${root2}`, header: "Cursor", multiSelect: false, question: `Cursor is on this machine, and the ${serverCount} servers in ${root2} are set up for Claude Code only. Set them up for Cursor too?`, options: options2.map(({ label, description }) => ({ label, description })) },
+    question: { id: `cursor-offer:${root2}`, header: "Cursor", multiSelect: false, question: `Cursor is on this machine, and the ${serversIn2(serverCount, root2)} set up for Claude Code only. Set them up for Cursor too?`, options: options2.map(({ label, description }) => ({ label, description })) },
     answers: Object.fromEntries(options2.map((option) => [option.label, option.value]))
   };
+}
+function serversIn2(serverCount, root2) {
+  return serverCount === 1 ? `1 server in ${root2} is` : `${serverCount} servers in ${root2} are`;
 }
 var CLIENTS = [
   { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
@@ -5386,6 +5389,10 @@ function walkOutput(inventory, picks, flags) {
   const built = allQuestions(inventory, picks, catalog, options2);
   return { ...built, next: nextQuestion(inventory, picks, catalog, options2, built) };
 }
+function printedWalk(output) {
+  const { static: askTexts, ...printed } = output;
+  return printed;
+}
 
 // scripts/plan/record-modes.ts
 var refuse2 = (line) => {
@@ -5439,7 +5446,7 @@ function printWalk(inventory, picks, args) {
     console.error(output.waits);
     return EXIT_CODE.stopped;
   }
-  console.log(JSON.stringify(output, null, 2));
+  console.log(JSON.stringify(printedWalk(output), null, 2));
   return EXIT_CODE.ok;
 }
 function skipTarget(inventory, picks, answers, args, named, files) {
@@ -5563,7 +5570,7 @@ ${USAGE}`);
       console.error(output.waits);
       return EXIT_CODE.stopped;
     }
-    console.log(JSON.stringify(output, null, 2));
+    console.log(JSON.stringify(printedWalk(output), null, 2));
     return EXIT_CODE.ok;
   }
   const answers = secondRead.value;

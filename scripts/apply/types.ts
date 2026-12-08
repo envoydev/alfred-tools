@@ -111,6 +111,8 @@ export interface ApplyOptions
     runCli?: RunCli;
     log?: Log;
     fetchFile?: string | false | undefined;
+    // false: print no restart line - the caller prints its own once, after every apply it ran
+    restart?: boolean;
     data?: string | null;
 }
 

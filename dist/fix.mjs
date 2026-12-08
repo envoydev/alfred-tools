@@ -4221,7 +4221,7 @@ function runStep(step, context, call) {
       return { ok: false, detail: `unknown operation ${step.op}` };
   }
 }
-function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console.log, fetchFile, data = null } = {}) {
+function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console.log, fetchFile, restart = true, data = null } = {}) {
   const project = plan.project;
   const report = { applied: [], failed: null, notRun: [], readback: [], keys: [], noop: false, toFetch: [], fetch: null, fetchFile: null, tmp: tmp || null, appliedKeys: /* @__PURE__ */ new Set(), cursorFiles: /* @__PURE__ */ new Set(), lists: [] };
   if (!plan.steps.length) {
@@ -4274,7 +4274,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     const got = builtInventory.registrations.find((registration) => registration.name === expected2.name && registration.scope === expected2.scope);
     report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
-  log("", "Read back:");
+  if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
     log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
@@ -4300,7 +4300,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;
@@ -6593,9 +6593,12 @@ function cursorOfferQuestion(root2, serverCount, signIns = []) {
     { label: "Not now", description: "nothing changes, and update does not ask again for this root", value: "declined" }
   ];
   return {
-    question: { id: `cursor-offer:${root2}`, header: "Cursor", multiSelect: false, question: `Cursor is on this machine, and the ${serverCount} servers in ${root2} are set up for Claude Code only. Set them up for Cursor too?`, options: options2.map(({ label, description }) => ({ label, description })) },
+    question: { id: `cursor-offer:${root2}`, header: "Cursor", multiSelect: false, question: `Cursor is on this machine, and the ${serversIn3(serverCount, root2)} set up for Claude Code only. Set them up for Cursor too?`, options: options2.map(({ label, description }) => ({ label, description })) },
     answers: Object.fromEntries(options2.map((option) => [option.label, option.value]))
   };
+}
+function serversIn3(serverCount, root2) {
+  return serverCount === 1 ? `1 server in ${root2} is` : `${serverCount} servers in ${root2} are`;
 }
 var CLIENTS = [
   { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
@@ -6787,7 +6790,7 @@ function driftSkip(finding2, picked, input) {
   if (claude && claude.driftKey !== void 0 && input[claude.driftKey] === "keep") return "Cursor's answer is not used - Claude Code's copy was kept, and Cursor takes it";
   return null;
 }
-function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = console.log, runCli = runClaude, fetchFile, quietRecheck = false } = {}) {
+function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = console.log, runCli = runClaude, fetchFile, quietRecheck = false, restart = true } = {}) {
   const result = { applied: [], skipped: [], failed: null, remaining: [], steps: 0, fetchFile: null, fetch: null, gone: false, tmp: tmp || null };
   const known = new Set(context.catalog.fixes.map((fixRow) => fixRow.id));
   const unknown = ids.filter((id) => id !== "all" && id !== "none" && !known.has(id));
@@ -6949,7 +6952,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     for (const note of [...fileNotes, ...tailNotes]) log(`note: ${note}`);
     const plan = { version: 1, project: context.inventory.project, os: context.platform, alfredCodeEnabled: Boolean(context.inventory.alfredCodeEnabled), steps: withOrderStep([...files.before, ...withFetch, ...removals, ...tail, ...retireContextSteps(context, rewritesOf(steps)), ...retireHelperSteps(context, rewritesOf(steps))], context.inventory.project, ownProjectNames(context.inventory)), notes: [], errors: [], expect: steps.map((step) => ({ kind: "mcp", name: step.name, scope: step.scope, route: step.route })) };
     result.tmp = tmp || makeTempDir();
-    const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile });
+    const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile, restart: false });
     result.fetchFile = report.fetchFile;
     result.fetch = report.fetch;
     if (report.failed) {
@@ -6994,7 +6997,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     if (planned.length) {
       const plan = { version: 1, project: context.inventory.project, os: context.platform, alfredCodeEnabled: Boolean(context.inventory.alfredCodeEnabled), steps: planned, notes: [], errors: [], expect: [] };
       result.tmp = result.tmp || tmp || makeTempDir();
-      const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile: false, data: context.data });
+      const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile: false, restart: false, data: context.data });
       if (report.failed) {
         result.failed = report.failed.detail;
         return result;
@@ -7042,7 +7045,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     }
   }
   if (!quietRecheck && (moves.length || result.applied.some((finding2) => finding2.id === "root-repoint"))) log("", "RECHECK - the folders moved; checking again");
-  if (result.applied.some((finding2) => !noRestart.has(finding2))) log("", `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`);
+  if (restart && result.applied.some((finding2) => !noRestart.has(finding2))) log("", `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`);
   return result;
 }
 

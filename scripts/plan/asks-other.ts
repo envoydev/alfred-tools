@@ -172,9 +172,15 @@ export function cursorOfferQuestion(root: string, serverCount: number | string, 
         { label: 'Not now', description: 'nothing changes, and update does not ask again for this root', value: 'declined' },
     ];
     return {
-        question: { id: `cursor-offer:${root}`, header: 'Cursor', multiSelect: false, question: `Cursor is on this machine, and the ${serverCount} servers in ${root} are set up for Claude Code only. Set them up for Cursor too?`, options: options.map(({ label, description }) => ({ label, description })) },
+        question: { id: `cursor-offer:${root}`, header: 'Cursor', multiSelect: false, question: `Cursor is on this machine, and the ${serversIn(serverCount, root)} set up for Claude Code only. Set them up for Cursor too?`, options: options.map(({ label, description }) => ({ label, description })) },
         answers: Object.fromEntries(options.map((option) => [option.label, option.value])),
     };
+}
+
+// '1 server in <root> is', '2 servers in <root> are' - and the ask block's template, '<n> servers in <root> are'
+export function serversIn(serverCount: number | string, root: string): string
+{
+    return serverCount === 1 ? `1 server in ${root} is` : `${serverCount} servers in ${root} are`;
 }
 
 // The apps a server is set up for (spec D3). Install asks once a run, 'Claude Code and Cursor' recommended when Cursor is

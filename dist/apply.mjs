@@ -3034,7 +3034,7 @@ function runStep(step, context, call) {
       return { ok: false, detail: `unknown operation ${step.op}` };
   }
 }
-function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console.log, fetchFile, data = null } = {}) {
+function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console.log, fetchFile, restart = true, data = null } = {}) {
   const project = plan.project;
   const report = { applied: [], failed: null, notRun: [], readback: [], keys: [], noop: false, toFetch: [], fetch: null, fetchFile: null, tmp: tmp || null, appliedKeys: /* @__PURE__ */ new Set(), cursorFiles: /* @__PURE__ */ new Set(), lists: [] };
   if (!plan.steps.length) {
@@ -3087,7 +3087,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
     report.readback.push({ kind: "mcp", name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
-  log("", "Read back:");
+  if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
     log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
@@ -3113,7 +3113,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;

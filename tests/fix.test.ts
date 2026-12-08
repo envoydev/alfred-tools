@@ -999,6 +999,8 @@ test('apply: two fixes on one registration are ONE replace, from the entry as re
         assert.deepStrictEqual(res.remaining, []);
         assert.match(lines.join('\n'), /fixed +uvx-python on serena \(user\)/);
         assert.match(lines.join('\n'), /Restart Claude Code/);
+        // one restart line: fix prints its own after both passes, and the registration pass's nested apply prints none
+        assert.strictEqual(lines.filter((line) => line.includes('Restart Claude Code')).length, 1, lines.join('\n'));
         // a second run finds nothing and writes nothing
         const again = w.calls().length;
         const lines2: string[] = [];

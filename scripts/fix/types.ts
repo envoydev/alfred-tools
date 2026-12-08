@@ -196,6 +196,8 @@ export interface FixOptions
     runCli?: RunCli;
     fetchFile?: string | false | undefined;
     quietRecheck?: boolean | undefined;
+    // false: print no restart line - update prints its own once, after every step it ran
+    restart?: boolean | undefined;
 }
 // applyFixes' result.
 export interface FixRun

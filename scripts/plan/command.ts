@@ -7,7 +7,7 @@ import * as existing from '../inventory/existing.ts';
 import { readObject, runRecordMode } from './record-modes.ts';
 import { EXIT_CODE, REFUSAL } from './record-constants.ts';
 import { MODE_FLAGS, USAGE, VALUE_FLAGS, WALK_FILES } from './constants.ts';
-import { walkOutput, withRootsMap } from './walk-output.ts';
+import { printedWalk, walkOutput, withRootsMap } from './walk-output.ts';
 import { isInventoryFile } from '../inventory/table.ts';
 import { isAnswersFile, isPicksFile } from './files/shapes.ts';
 import type { PlanArgs } from './types.ts';
@@ -70,7 +70,7 @@ export function runPlanCommand(argv: string[]): number
         if (picks !== null && !isPicksFile(picks)) { console.error(`plan.mjs: ${second}: ${REFUSAL.notPicks}`); return EXIT_CODE.refused; }
         const output = walkOutput(inventory, picks, args);
         if ('waits' in output) { console.error(output.waits); return EXIT_CODE.stopped; }
-        console.log(JSON.stringify(output, null, 2));
+        console.log(JSON.stringify(printedWalk(output), null, 2));
         return EXIT_CODE.ok;
     }
     const answers = secondRead.value;

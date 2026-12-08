@@ -209,9 +209,9 @@ function driftSkip(finding: Finding, picked: Finding[], input: Record<string, st
 
 // `name` and `scope` narrow the findings to one registration, by its exact name (`only` also matches a row id, so two
 // servers of one row would both match) - update applies one at a time; `fetchFile: false` writes no fetch file and
-// returns the launches to fetch as `fetch`, for update to hand on in its own (apply.ts). `gone`: nothing picked is found
-// any more - an earlier step did it.
-export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, input = {}, tmp, log = console.log, runCli = cli.runClaude, fetchFile, quietRecheck = false }: FixOptions = {}): FixRun
+// returns the launches to fetch as `fetch`, for update to hand on in its own (apply.ts), and `restart: false` leaves the
+// restart line to update's own. `gone`: nothing picked is found any more - an earlier step did it.
+export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, input = {}, tmp, log = console.log, runCli = cli.runClaude, fetchFile, quietRecheck = false, restart = true }: FixOptions = {}): FixRun
 {
     const result: FixRun = { applied: [], skipped: [], failed: null, remaining: [], steps: 0, fetchFile: null, fetch: null, gone: false, tmp: tmp || null };
     const known = new Set(context.catalog.fixes.map((fixRow) => fixRow.id));
@@ -382,7 +382,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         for (const note of [...fileNotes, ...tailNotes]) log(`note: ${note}`);
         const plan = { version: 1, project: context.inventory.project, os: context.platform, alfredCodeEnabled: Boolean(context.inventory.alfredCodeEnabled), steps: mcpOrder.withOrderStep([...files.before, ...withFetch, ...removals, ...tail, ...retireContextSteps(context, rewritesOf(steps)), ...retireHelperSteps(context, rewritesOf(steps))], context.inventory.project, mcpOrder.ownProjectNames(context.inventory)), notes: [], errors: [], expect: steps.map((step) => ({ kind: 'mcp', name: step.name, scope: step.scope, route: step.route })) };
         result.tmp = tmp || makeTempDir();
-        const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile });
+        const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile, restart: false });
         result.fetchFile = report.fetchFile;
         result.fetch = report.fetch;
         if (report.failed) { result.failed = report.failed.detail; return result; }
@@ -438,7 +438,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         {
             const plan = { version: 1, project: context.inventory.project, os: context.platform, alfredCodeEnabled: Boolean(context.inventory.alfredCodeEnabled), steps: planned, notes: [], errors: [], expect: [] };
             result.tmp = result.tmp || tmp || makeTempDir();
-            const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile: false, data: context.data });
+            const report = apply(plan, { env: context.env, tmp: result.tmp, runCli, log, fetchFile: false, restart: false, data: context.data });
             if (report.failed) { result.failed = report.failed.detail; return result; }
         }
     }
@@ -482,7 +482,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         if (!left && finding.afterNote) for (const line of finding.afterNote.split('\n')) if (!told.has(line)) { told.add(line); log(`note: ${line}`); }
     }
     if (!quietRecheck && (moves.length || result.applied.some((finding) => finding.id === 'root-repoint'))) log('', 'RECHECK - the folders moved; checking again');
-    if (result.applied.some((finding) => !noRestart.has(finding))) log('', `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}.`);
+    if (restart && result.applied.some((finding) => !noRestart.has(finding))) log('', `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}.`);
     return result;
 }
 
