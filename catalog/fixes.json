@@ -585,11 +585,11 @@
       ],
       "kind": "registration",
       "advice": true,
-      "symptom": "windows-desktop shows connected in /mcp but its desktop tools stay unavailable: windows-mcp 0.8.8 makes one missed overlay confirmation permanent for the server process, and a second windows-mcp on the same desktop is the likely cause",
+      "symptom": "windows-control shows connected in /mcp but a desktop call fails with 'AI control indicator did not acknowledge state change': a second windows-mcp on the same desktop is the likely cause; 0.9.0 recovers at a later call, 0.8.8 kept the failure for the server process",
       "detect": "windowsMcpOneDetect",
       "fix": null,
-      "verifiedOn": "windows-mcp 0.8.8 source read 2026-10-29; not reproduced (no interactive desktop on the test VM)",
-      "source": "docs/sources.md 'windows-mcp 0.8.8 - the sticky overlay failure'"
+      "verifiedOn": "windows-mcp 0.8.8 source read 2026-10-29, 0.9.0 wheel read 2026-12-08; not reproduced (two servers would drive the signed-in desktop of the test VM)",
+      "source": "docs/sources.md 'windows-mcp 0.9.0 - the overlay recovers'"
     },
     {
       "id": "data-folder-ignore",

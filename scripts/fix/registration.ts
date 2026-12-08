@@ -340,8 +340,8 @@ export function tokenSyncFix(entry: ServerEntry, finding: Finding, context: FixC
 }
 
 // ---- windows-mcp-one-per-desktop ------------------------------------------------------------------------------------
-// Advice only (`fix: null`): windows-mcp 0.8.8 makes one missed overlay confirmation permanent for its process, and a
-// second server on the same desktop is the likely cause. The finding is always blocked: each server is dropped by its
+// Advice only (`fix: null`): a second windows-mcp on the same desktop is the likely cause of a missed overlay
+// confirmation, which fails that call (0.9.0; 0.8.8 kept the failure for the process). The finding is always blocked: each server is dropped by its
 // owner's own command, and alfred-tools changes none of them.
 function windowsMcpDrop(server: WindowsMcp, context: FixCtx): string
 {

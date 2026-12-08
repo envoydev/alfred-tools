@@ -307,8 +307,8 @@ export function installedOf(inventory: Inventory, rowId: string): Installed[]
     ];
 }
 
-// The windows-mcp servers Claude Code starts in this project - windows-mcp 0.8.8 keeps one per desktop healthy
-// (docs/sources.md 'windows-mcp 0.8.8 - the sticky overlay failure'). One per name, the nearest: local, project (once
+// The windows-mcp servers Claude Code starts in this project - one per desktop, since two race for its input hooks and
+// overlay (docs/sources.md 'windows-mcp 0.9.0 - the overlay recovers'). One per name, the nearest: local, project (once
 // approved - M8; a hand-built inventory carries no approval), a parent's .mcp.json (approved and not shadowed - M7),
 // then user (M2, M3). Counted: the windows-control row's registrations, alfred-code's under its reserved name (its
 // launcher hides the package), and alfred-code's plugins that load here - on for this project (P1-P6), and an id its

@@ -199,8 +199,8 @@ Unchanged: `serena-agent` 2.1.0, `macos-mcp` 0.4.7 and `appium-mcp` 1.99.3 are t
 - `windows-mcp` 0.8.9 - CONFIRMED from the wheel (sha256 `e90e5b02...`): console script `windows-mcp`,
   `--exclude-tools` and `WINDOWS_MCP_EXCLUDE_TOOLS`, `ANONYMIZED_TELEMETRY`, `App`'s `launch_executable`,
   `Requires-Python` `>=3.14`; the tool names are 0.8.8's. The release adds 'Recover the control overlay after a missed
-  ack timeout' (#606, https://github.com/CursorTouch/Windows-MCP/releases), which may end the sticky failure the
-  `windows-mcp-one-per-desktop` advice rests on - NOT RUN (no Windows here), so the advice row stays.
+  ack timeout' (#606, https://github.com/CursorTouch/Windows-MCP/releases); the 0.9.0 pin's source confirms it -
+  'windows-mcp 0.9.0 - the overlay recovers' below.
 
 ## Pins - refresh on 2026-12-08
 
@@ -1082,6 +1082,26 @@ The released 0.4.0 (`2e6e0ea`), cloned from GitHub into the Parallels VM and run
   `/` on win32, `entries.js` `shellArg`), SYSTEM's `TEMP` of `C:\WINDOWS\TEMP` against the real `C:\Windows\Temp`
   (the runs set `TEMP` to a folder of the right case), CRLF in the ask-block parser and two file checks, and fresh
   serena still expecting 0.2.0's `<home>\.serena`.
+
+## windows-mcp 0.9.0 - the overlay recovers (read 2026-12-08)
+
+The catalog pins 0.9.0. Read from the wheel at https://pypi.org/project/windows-mcp/0.9.0/
+(`windows_mcp-0.9.0-py3-none-any.whl`, sha256 `f9e464e2e3edc48daee67f51568a15a1b283a4efd84caece5bd433dfed6c1682`,
+uploaded 2026-11-22):
+
+- `windows_mcp/desktop/control_overlay.py` `change()` (`:309`) still waits `_ACK_TIMEOUT_SECONDS` (3.0, `:34`). On a miss it
+  puts the prior state back, sets `self.missed_ack = True` and raises 'AI control indicator did not acknowledge state
+  change' (`:357-376`) - it no longer sets `self.error`, and the comment says it leaves 'the thread runnable for a later
+  change()'.
+- The overlay thread clears `missed_ack` once the latest state is applied (`:541-543`: 'Once the latest state is on
+  screen, a later attempt may take a lease again').
+- `is_healthy()` (`:671`) needs `missed_ack` clear and `self.error` None (`:680-685`). `self.error` is set only when the
+  overlay thread itself fails (`:549-552`), and that one still lasts for the process.
+- No mutex or single-instance guard anywhere in the package.
+
+So a missed confirmation fails that one call and the next applied state heals the server; two windows-mcp on one desktop
+still each hook input and draw an overlay, so the `windows-mcp-one-per-desktop` advice stays, with its symptom moved to
+0.9.0's. Not reproduced: two servers would drive the signed-in desktop of the test VM.
 
 ## windows-mcp 0.8.8 - the sticky overlay failure (read 2026-10-29)
 

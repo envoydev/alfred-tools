@@ -986,10 +986,10 @@ test('the windows-control pick names a windows-mcp that already starts here', ()
 test('adding windows-control notes one windows-mcp per desktop', () => {
     const alone = plan(inv(WIN), pickOne('windows-control'), opts('C:\\Users\\me'));
     assert.deepStrictEqual(alone.errors, []);
-    assert.deepStrictEqual(wdNotes(alone), ['windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open can leave its tools unavailable until a new session starts it again']);
+    assert.deepStrictEqual(wdNotes(alone), ['windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open can make its desktop calls fail while both run']);
     const beside = wdNotes(plan(inv(WIN, { plugins: [alfredWin()] }), pickOne('windows-control'), opts('C:\\Users\\me')));
     assert.strictEqual(beside.length, 1);
-    assert.match(beside[0]!, /another Claude Code session with it open, or windows-control@envoydev \(user\), can leave its tools unavailable/);
+    assert.match(beside[0]!, /another Claude Code session with it open, or windows-control@envoydev \(user\), can make its desktop calls fail/);
 });
 
 test('a copy that keeps the name is not another windows-mcp', () => {
@@ -999,7 +999,7 @@ test('a copy that keeps the name is not another windows-mcp', () => {
     assert.doesNotMatch(kept[0]!, /windows-desktop \(user\)/);
     const prefixed = wdNotes(plan(i, pickOne('windows-control', { scope: 'local', name: 'prefixed' }), opts('C:\\Users\\me')));
     assert.strictEqual(prefixed.length, 1);
-    assert.match(prefixed[0]!, /, or windows-desktop \(user\), can leave/);
+    assert.match(prefixed[0]!, /, or windows-desktop \(user\), can make its desktop calls fail/);
 });
 
 // ---- alfred-code's folder (D3) --------------------------------------------------------------------------------------

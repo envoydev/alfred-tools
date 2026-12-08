@@ -68,11 +68,12 @@ export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Invento
     const taken = inventory.registrations.filter((registration) => registration.scope === scope);
     const problem = nameProblem(name, { catalog, taken, self: current ? { name: current.name, scope: current.scope } : null });
     if (problem) return out.errors.push(`${row.id}: ${problem}`);
-    // windows-mcp 0.8.8 makes one missed overlay confirmation permanent; another session cannot be seen, so it is named
+    // two windows-mcp on one desktop race for its input hooks and overlay (docs/sources.md 'windows-mcp 0.9.0 - the
+    // overlay recovers'); another session cannot be seen, so it is named
     if (row.id === 'windows-control' && !target)
     {
         const others = otherWindowsMcp(inventory, name);
-        out.notes.push(`windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open${others.length ? `, or ${others.join(', ')},` : ''} can leave its tools unavailable until a new session starts it again`);
+        out.notes.push(`windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open${others.length ? `, or ${others.join(', ')},` : ''} can make its desktop calls fail while both run`);
     }
     for (const registration of inventory.registrations)
     {

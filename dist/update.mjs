@@ -8136,7 +8136,7 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
   if (problem) return out.errors.push(`${row.id}: ${problem}`);
   if (row.id === "windows-control" && !target) {
     const others = otherWindowsMcp(inventory, name);
-    out.notes.push(`windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open${others.length ? `, or ${others.join(", ")},` : ""} can leave its tools unavailable until a new session starts it again`);
+    out.notes.push(`windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open${others.length ? `, or ${others.join(", ")},` : ""} can make its desktop calls fail while both run`);
   }
   for (const registration of inventory.registrations) {
     if (registration.name !== name || registration.scope === scope) continue;
