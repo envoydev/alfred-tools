@@ -2010,6 +2010,8 @@ var JSON_NAME = "workspace.json";
 var LEGACY_NAME = "workspace";
 var NOT_JSON = "not JSON";
 var PARENT_RE = /^\.\.(\/\.\.)*$/;
+var NOT_A_REPO_RE = /not a git repository/i;
+var isAbsent = (code) => code === "ENOENT" || code === "ENOTDIR";
 var isRole = (value) => value === "root" || value === "standalone";
 var isPath = (value) => typeof value === "string" && value.trim() !== "";
 function parseLine(raw) {
@@ -2053,7 +2055,7 @@ var readText = (file) => {
     return { text: fs10.readFileSync(file, "utf8") };
   } catch (caught) {
     const code = errorCode(caught);
-    return code === "ENOENT" || code === "ENOTDIR" ? { missing: true } : { error: code };
+    return isAbsent(code) ? { missing: true } : { error: code };
   }
 };
 var finish = (record) => record.parent ? { ...record, role: null } : record;
@@ -2177,12 +2179,21 @@ function membersBelow(workspace, folder) {
   });
 }
 function gitTop(dir) {
-  const result = spawnSync3("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
-  if (result.error || result.status !== 0) return null;
+  const none = { top: null, problem: null };
+  const result = spawnSync3("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true, env: { ...process.env, LC_ALL: "C" } });
+  if (result.error) {
+    const code = errorCode(result.error);
+    return isAbsent(code) ? none : { top: null, problem: code ?? errorMessage(result.error) };
+  }
+  if (result.status !== 0) {
+    if (NOT_A_REPO_RE.test(result.stderr)) return none;
+    return { top: null, problem: result.stderr.split("\n").map((line) => line.trim()).find(Boolean) ?? `git exited ${String(result.status)}` };
+  }
   try {
-    return fs10.realpathSync(result.stdout.trim());
-  } catch {
-    return null;
+    return { top: fs10.realpathSync(result.stdout.trim()), problem: null };
+  } catch (caught) {
+    const code = errorCode(caught);
+    return isAbsent(code) ? none : { top: null, problem: code ?? errorMessage(caught) };
   }
 }
 
@@ -3691,19 +3702,33 @@ function takenNames(inventory, context, upserts) {
   }
   return out;
 }
-var isAbsent = (code) => code === "ENOENT" || code === "ENOTDIR";
-var hasGit = (dir, pathApi) => fs13.existsSync(pathApi.join(dir, ".git"));
-function outsideItsRepo(project, pathApi, notes) {
-  if (!hasGit(project, pathApi))
-    for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir)) {
-      if (hasGit(dir, pathApi)) return true;
-      if (pathApi.dirname(dir) === dir) break;
-    }
+function hasGit(dir, pathApi) {
   try {
-    return fs13.readdirSync(project, { withFileTypes: true }).some((dirent) => dirent.isDirectory() && hasGit(pathApi.join(project, dirent.name), pathApi));
+    fs13.statSync(pathApi.join(dir, ".git"));
+    return true;
+  } catch (caught) {
+    if (isAbsent(errorCode(caught))) return false;
+    throw caught;
+  }
+}
+function outsideItsRepo(project, pathApi, notes) {
+  let reading = project;
+  try {
+    if (!hasGit(project, pathApi))
+      for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir)) {
+        reading = dir;
+        if (hasGit(dir, pathApi)) return true;
+        if (pathApi.dirname(dir) === dir) break;
+      }
+    reading = project;
+    return fs13.readdirSync(project, { withFileTypes: true }).some((dirent) => {
+      if (!dirent.isDirectory()) return false;
+      reading = pathApi.join(project, dirent.name);
+      return hasGit(reading, pathApi);
+    });
   } catch (caught) {
     const code = errorCode(caught);
-    if (!isAbsent(code)) notes.push(`could not read ${project} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
+    if (!isAbsent(code)) notes.push(`could not read ${reading} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
     return false;
   }
 }
@@ -3813,7 +3838,9 @@ function cursorSteps(inventory, context, out, answers = {}) {
       out.notes.push(".cursor/mcp.json now holds this machine's local servers; add it to .gitignore to keep them private");
     if (workspaceHere) {
       const own = managedSet([{ file: target, scopes, servers: afterServers }]);
-      const top = context.project !== workspaceHere.root && own.size ? gitTop(context.project) : null;
+      const found = context.project !== workspaceHere.root && own.size ? gitTop(context.project) : { top: null, problem: null };
+      const top = found.top;
+      if (found.problem) out.notes.push(`could not run git in ${context.project} (${found.problem}) - the check whether it is a folder of ${workspaceHere.root}'s git repo was skipped`);
       let rootReal = null;
       if (top)
         try {

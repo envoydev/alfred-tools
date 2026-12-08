@@ -306,6 +306,34 @@ test('a workspace root that cannot be resolved is a note, not a silent no-root a
     assert.ok(out.notes.includes(`could not resolve ${loop} (ELOOP) - the check whether ${w.project} is a folder of its git repo was skipped`), out.notes.join('\n'));
 });
 
+test('a child folder whose .git cannot be looked up is a note, not a silent no-child-repos answer, and the plan does not throw', { skip: NO_POSIX_MODES }, (t) => {
+    const w = cursorWorld();
+    const child = path.join(w.project, 'app');
+    fs.mkdirSync(child);
+    const out = outOf(listWriteOf(w, [srv('serena')]));
+    fs.chmodSync(child, 0o600);
+    t.after(() => fs.chmodSync(child, 0o700));
+    assert.doesNotThrow(() => cursorSteps(w.inv, w.ctx, out, {}));
+    assert.ok(out.notes.includes(`could not read ${child} (EACCES) - the check for git repos in its folders was skipped`), out.notes.join('\n'));
+});
+
+test('a git that fails for another reason than "not a repo" is a note, not a silent no-repo answer, and the plan does not throw', { skip: (process.platform === 'win32' || !GIT) && 'NOT RUN: the stub git is a shell script, and the real git must be on PATH' }, (t) => {
+    const w = cursorWorld();
+    gitInit(w.project);
+    const root = path.join(w.dir, 'root');
+    fs.mkdirSync(root);
+    w.inv.workspace = { root, members: [], ancestors: [], notes: [] };
+    const bin = path.join(w.dir, 'stub-bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\necho "fatal: detected dubious ownership in repository" >&2\nexit 128\n', { mode: 0o755 });
+    const keep = process.env.PATH;
+    t.after(() => { process.env.PATH = keep; });
+    process.env.PATH = bin;
+    const out = outOf(listWriteOf(w, [srv('serena')]));
+    assert.doesNotThrow(() => cursorSteps(w.inv, w.ctx, out, {}));
+    assert.ok(out.notes.includes(`could not run git in ${w.project} (fatal: detected dubious ownership in repository) - the check whether it is a folder of ${root}'s git repo was skipped`), out.notes.join('\n'));
+});
+
 test('a member file holding the name asks for that file, keyed <name>@<file>', () => {
     const w = cursorWorld({ cursor: '{"mcpServers":{"serena":{"command":"uvx","args":["--from","serena-agent@2.0.0","serena","start-mcp-server"]}}}' });
     const member = path.join(w.project, 'app', '.cursor', 'mcp.json');

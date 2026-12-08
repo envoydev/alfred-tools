@@ -6,6 +6,7 @@ import * as roots from '../roots/roots.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import * as workspace from '../roots/workspace.ts';
+import { isAbsent } from '../roots/workspace.ts';
 import * as kept from '../core/kept.ts';
 import { deepEqual } from '../core/json-file.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
@@ -67,25 +68,44 @@ export function takenNames(inventory: Inventory, context: CursorPlaceCtx, upsert
     return out;
 }
 
-// a folder that is not there is no finding; any other error is one the plan names
-const isAbsent = (code: string | undefined): boolean => code === 'ENOENT' || code === 'ENOTDIR';
-const hasGit = (dir: string, pathApi: PathApi): boolean => fs.existsSync(pathApi.join(dir, '.git'));
+// A '.git' that cannot be looked up for another reason than being absent throws, for outsideItsRepo to name.
+function hasGit(dir: string, pathApi: PathApi): boolean
+{
+    try { fs.statSync(pathApi.join(dir, '.git')); return true; }
+    catch (caught)
+    {
+        if (isAbsent(errorCode(caught))) return false;
+        throw caught;
+    }
+}
 
-// D4a's 'No workspace' check: the project is a folder of a parent folder's git repo, or holds child git repos. A folder that
-// cannot be read for another reason than being absent is a note, and the check for child repos is skipped.
+// D4a's 'No workspace' check: the project is a folder of a parent folder's git repo, or holds child git repos. A folder
+// that cannot be read, or whose '.git' cannot be looked up, for another reason than being absent is one note, and the
+// check is skipped.
 function outsideItsRepo(project: string, pathApi: PathApi, notes: string[]): boolean
 {
-    if (!hasGit(project, pathApi))
-        for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir))
+    let reading = project;
+    try
+    {
+        if (!hasGit(project, pathApi))
+            for (let dir = pathApi.dirname(project); ; dir = pathApi.dirname(dir))
+            {
+                reading = dir;
+                if (hasGit(dir, pathApi)) return true;
+                if (pathApi.dirname(dir) === dir) break;
+            }
+        reading = project;
+        return fs.readdirSync(project, { withFileTypes: true }).some((dirent) =>
         {
-            if (hasGit(dir, pathApi)) return true;
-            if (pathApi.dirname(dir) === dir) break;
-        }
-    try { return fs.readdirSync(project, { withFileTypes: true }).some((dirent) => dirent.isDirectory() && hasGit(pathApi.join(project, dirent.name), pathApi)); }
+            if (!dirent.isDirectory()) return false;
+            reading = pathApi.join(project, dirent.name);
+            return hasGit(reading, pathApi);
+        });
+    }
     catch (caught)
     {
         const code = errorCode(caught);
-        if (!isAbsent(code)) notes.push(`could not read ${project} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
+        if (!isAbsent(code)) notes.push(`could not read ${reading} (${code ?? errorMessage(caught)}) - the check for git repos in its folders was skipped`);
         return false;
     }
 }
@@ -229,7 +249,9 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         {
             // a member that is a plain folder of the root's repo: Cursor's CLI reads the root's file there (D4a)
             const own = cursorMcp.managedSet([{ file: target, scopes, servers: afterServers }]);
-            const top = context.project !== workspaceHere.root && own.size ? workspace.gitTop(context.project) : null;
+            const found = context.project !== workspaceHere.root && own.size ? workspace.gitTop(context.project) : { top: null, problem: null };
+            const top = found.top;
+            if (found.problem) out.notes.push(`could not run git in ${context.project} (${found.problem}) - the check whether it is a folder of ${workspaceHere.root}'s git repo was skipped`);
             let rootReal: string | null = null;
             if (top)
                 try { rootReal = fs.realpathSync(workspaceHere.root); }

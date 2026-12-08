@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ALFRED_DATA } from '../core/constants.ts';
-import { errorCode, isRecord } from '../core/guards.ts';
+import { errorCode, errorMessage, isRecord } from '../core/guards.ts';
 import { isInside } from '../entries/platform.ts';
 import type { Env } from '../core/types.ts';
 import type { LineEntry, RawRecord, RecordRead, Role, Workspace, WorkspaceJson, WorkspaceRecord } from './types.ts';
@@ -17,6 +17,10 @@ const LEGACY_NAME = 'workspace';
 // what readRecord says of a workspace.json that is not a JSON object
 const NOT_JSON = 'not JSON';
 const PARENT_RE = /^\.\.(\/\.\.)*$/;
+// git's words for a folder that is in no repo; asked for in the C locale, so a translated git says them too
+const NOT_A_REPO_RE = /not a git repository/i;
+// a path that is not there is no finding; any other error code is one to name
+export const isAbsent = (code: string | undefined): boolean => code === 'ENOENT' || code === 'ENOTDIR';
 const isRole = (value: unknown): value is Role => value === 'root' || value === 'standalone';
 const isPath = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
@@ -71,7 +75,7 @@ function fromObject(workspaceJson: WorkspaceJson): RawRecord
 const readText = (file: string): { text?: string; missing?: boolean; error?: string | undefined } =>
 {
     try { return { text: fs.readFileSync(file, 'utf8') }; }
-    catch (caught) { const code = errorCode(caught); return code === 'ENOENT' || code === 'ENOTDIR' ? { missing: true } : { error: code }; }
+    catch (caught) { const code = errorCode(caught); return isAbsent(code) ? { missing: true } : { error: code }; }
 };
 
 // A record holding both reads parent, as alfred-code's reader does.
@@ -199,11 +203,28 @@ export function membersBelow(workspace: Workspace, folder: string): { folder: st
     });
 }
 
-// The git top-level folder of `dir`, real path, or null (no git, not a repo).
-export function gitTop(dir: string): string | null
+// The git top-level folder of `dir`, real path. `top` is null with no `problem` where there is no git or `dir` is in no
+// repo; any other failure (git refusing the folder, git not startable, the path unresolvable) is a `problem`, the code or
+// the first line git said, and never a silent null.
+export function gitTop(dir: string): { top: string | null; problem: string | null }
 {
-    const result = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true });
-    if (result.error || result.status !== 0) return null;
-    try { return fs.realpathSync(result.stdout.trim()); } catch { return null; }
+    const none = { top: null, problem: null };
+    const result = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, LC_ALL: 'C' } });
+    if (result.error)
+    {
+        const code = errorCode(result.error);
+        return isAbsent(code) ? none : { top: null, problem: code ?? errorMessage(result.error) };
+    }
+    if (result.status !== 0)
+    {
+        if (NOT_A_REPO_RE.test(result.stderr)) return none;
+        return { top: null, problem: result.stderr.split('\n').map((line) => line.trim()).find(Boolean) ?? `git exited ${String(result.status)}` };
+    }
+    try { return { top: fs.realpathSync(result.stdout.trim()), problem: null }; }
+    catch (caught)
+    {
+        const code = errorCode(caught);
+        return isAbsent(code) ? none : { top: null, problem: code ?? errorMessage(caught) };
+    }
 }
 

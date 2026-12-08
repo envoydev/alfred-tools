@@ -1,5 +1,5 @@
 // workspace.ts - alfred-code's workspace record, read-only (spec D4a). The line-file fixtures follow the grammar in
-// alfred-code's stack/hooks/workspace-file.js (parseLegacy's header): `parent ..`, `parent none`, `role root`,
+// alfred-code's stack/hooks/workspace-file.mts (parseLegacy's header): `parent ..`, `parent none`, `role root`,
 // `child <path>`.
 import test from 'node:test';
 import assert from 'node:assert';

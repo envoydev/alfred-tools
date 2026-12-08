@@ -1225,6 +1225,7 @@ var JSON_NAME = "workspace.json";
 var LEGACY_NAME = "workspace";
 var NOT_JSON = "not JSON";
 var PARENT_RE = /^\.\.(\/\.\.)*$/;
+var isAbsent = (code) => code === "ENOENT" || code === "ENOTDIR";
 var isRole = (value) => value === "root" || value === "standalone";
 var isPath = (value) => typeof value === "string" && value.trim() !== "";
 function parseLine(raw) {
@@ -1268,7 +1269,7 @@ var readText = (file) => {
     return { text: fs10.readFileSync(file, "utf8") };
   } catch (caught) {
     const code = errorCode(caught);
-    return code === "ENOENT" || code === "ENOTDIR" ? { missing: true } : { error: code };
+    return isAbsent(code) ? { missing: true } : { error: code };
   }
 };
 var finish = (record) => record.parent ? { ...record, role: null } : record;
