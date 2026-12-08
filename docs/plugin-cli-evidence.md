@@ -3,7 +3,7 @@
 Records dated before 2026-11-14 were made under the plugin's former name and are written here as alfred-tools.
 
 Copied on 2026-10-27 from alfred-code's `docs/plugin-cli-evidence.md`, the spikes this repo's installer relies on.
-Measured against Claude Code 2.1.281 (S11-S25), 2.1.282 (S28) and 2.1.300 (S29), macOS, with an isolated `HOME` /
+Measured against Claude Code 2.1.281 (S11-S25), 2.1.282 (S28), 2.1.300 (S29) and 2.1.339 (S30), macOS, with an isolated `HOME` /
 `CLAUDE_CONFIG_DIR` per case, a local git marketplace served over smart HTTP, and sessions against a Messages API
 stub, so no model was billed. `old-core` / `old-hooks` stand for two v1 plugin ids and `new-core` for the v2 id. The
 full spike log is in alfred-code's git history (`docs/rebrand-evidence.md`, deleted 2026-10-07). Re-measure a row
@@ -18,11 +18,14 @@ before relying on it on a much newer Claude Code.
 | S25 | A catalog under the same key that lists only `new-core`, pushed to a project still enabled on an old id; `marketplace update`, then sessions. | **An id the catalog drops stops loading at once, silently**, with no warning beyond an unread `plugin list --json` error field. |
 | S28 | A plugin installed first, then `claude plugin install` over it from a project: (a) user scope, disabled; (b) user scope, enabled; (c) project scope, disabled; (d) project scope, enabled. Then `enable` on an enabled one, `disable` on a disabled one, `update` on a disabled one, `uninstall` on a disabled one and on one not installed. | **`install` is not a no-op over an installed plugin.** (a), (b): a second, enabled project-scope install beside the user row. (c): project `enabledPlugins` flips from `false` to `true`. (d): `already installed`, exit 0, nothing changed. Every case prints `Successfully installed`, so the output cannot tell a new install from an existing one. `enable` over enabled and `disable` over disabled exit 1 (`is already enabled/disabled at project scope`). `update` over a disabled plugin exits 0 with the flag left `false`. `uninstall` of a disabled plugin exits 0 and drops its row and its `enabledPlugins` key; `uninstall` of one not installed exits 1. A project `uninstall` leaves the user-scope row alone. |
 | S29 | A directory marketplace with one plugin, `source: "./pp"`, whose `SessionStart` hook touches a marker; a project's `settings.json` enables it. (a) the marketplace declared only in that file's `extraKnownMarketplaces`; (b) `claude plugin marketplace add` on the account, no install; (c) installed at project scope in project A, enabled in project B; (d) B with the setting removed. | **A relative-path plugin loads from a REGISTERED marketplace with no install record.** (a) no marker; (b) the marker, with `plugin list --json` reading `[]`; (c) the marker in B; (d) no marker. A marketplace declared in project settings alone serves nothing to a non-interactive start. |
+| S30 | Re-measure of S16 on 2.1.339 (2026-12-08, isolated `HOME` / `CLAUDE_CONFIG_DIR`): v1 = one plugin `old-p` with a `SessionStart` hook from a local directory marketplace, installed at user scope; v2 = the same plugin as `new-p` 2.0.0 with a top-level `renames` map `{ "old-p": "new-p" }`; `marketplace update`, then three `claude -p` sessions. | **A 1:1 rename through `renames` now migrates.** After the update `enabledPlugins` reads `new-p@probe-mkt: true`; the hook fires in all three sessions; `installed_plugins.json` then holds `new-p@probe-mkt` 2.0.0, enabled. The first `plugin list` after the update still shows `old-p` 1.0.0 disabled. S11 (a fold of two ids into one) and S16 at project scope were not re-measured. |
 
 ## What this means for alfred-tools
 
 - **Never rename the plugin id `alfred-tools`, and never drop it from the `envoydev` marketplace** (S11, S13, S16,
   S25): every install would go silent.
+- **S30 (2.1.339): a 1:1 rename through `renames` migrates an install at user scope.** The rule above stays - the
+  user's ruling of 2026-11-14 - and a past rename (`preferred-tools`) is moved by a `renames` entry in the catalog.
 - **Never run `install` over a plugin the inventory already shows** (S28). Run `update` at that plugin's own scope.
   Skip an `enable` / `disable` the settings file shows already made, because the no-op exits 1.
 - **Read a plugin's enabled state from the settings file at its scope**, not from `plugin list --json`'s `enabled`

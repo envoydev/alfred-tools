@@ -1,7 +1,7 @@
 // The lint's command rules (tests/lint-rules.ts): each one fires on a bad line and stays quiet on a good one.
 import test from 'node:test';
 import assert from 'node:assert';
-import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES } from './lint-rules.ts';
+import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES, isManualCommand } from './lint-rules.ts';
 
 test('PLUGIN_ROOT_CALL flags a call that skips the plugin root', () =>
 {
@@ -25,8 +25,27 @@ test('WRITES passes the read-only flags', () =>
 {
     assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/fix.mjs" --detect)'), false);
     assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/fix.mjs" --detect *)'), false);
-    assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions *)'), false);
+    assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh)'), false);
+    assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh *)'), false);
+    assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/fix.mjs" --questions *)'), false);
     assert.strictEqual(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" *)'), false);
+});
+
+test('WRITES flags a pre-approved update call that refreshes the marketplaces', () =>
+{
+    assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --check)'));
+    assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --check *)'));
+    assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions)'));
+    assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions *)'));
+});
+
+test('isManualCommand needs disable-model-invocation: true in the frontmatter', () =>
+{
+    assert.ok(isManualCommand('---\ndescription: x\ndisable-model-invocation: true\n---\n# body\n'));
+    assert.strictEqual(isManualCommand('---\ndescription: x\n---\n# body\n'), false);
+    assert.strictEqual(isManualCommand('---\ndisable-model-invocation: false\n---\n'), false);
+    assert.strictEqual(isManualCommand('---\ndescription: x\n---\ndisable-model-invocation: true\n'), false);
+    assert.strictEqual(isManualCommand('disable-model-invocation: true\n'), false);
 });
 
 test('CALL finds the entries that read the roots map and the flag after them', () =>

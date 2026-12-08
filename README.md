@@ -109,6 +109,9 @@ outside the roots is yours and left alone.
   registration, absolute paths, the root's `.gitignore` and the `.mcp.json` order. When Cursor is on this machine and a
   root's servers are set up for Claude Code only, it offers once to add Cursor.
 
+Context cost: none at session start - the four commands are manual, so no description loads until you type one. A
+command costs about 4,000 tokens when it runs (`claude plugin details`, an estimate).
+
 Each one shows a plan and changes nothing before you confirm it. Pass a tool id to go straight to it, for example
 `/alfred-tools:configure sentry`.
 

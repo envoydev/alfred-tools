@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { parseAskBlocks, problemsOf } from './ask-blocks.ts';
 import { sendsToOther, walkTexts } from './ask-texts.ts';
-import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES } from './lint-rules.ts';
+import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES, isManualCommand } from './lint-rules.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const problems: string[] = [];
@@ -58,7 +58,7 @@ for (const file of textFiles)
 for (const file of textFiles)
 {
     const m = /^allowed-tools:\s*(.+)$/m.exec(fs.readFileSync(file, 'utf8'));
-    if (m && WRITES.test(m[1]!)) problems.push(`${path.relative(root, file)}: allowed-tools pre-approves a script that writes (list only --detect, --questions, --check)`);
+    if (m && WRITES.test(m[1]!)) problems.push(`${path.relative(root, file)}: allowed-tools pre-approves a script that writes (list only --detect, --questions; update's --questions with --no-refresh)`);
 }
 
 // Ask blocks: 2 to 4 options, one '(Recommended)' and it first, labels equal to asks.STATIC (tests/ask-blocks.ts).
@@ -93,6 +93,12 @@ for (const file of commandFiles)
     const length = fs.readFileSync(file, 'utf8').length;
     if (length > COMMAND_MAX_CHARS) problems.push(`commands/${path.basename(file)}: ${length} characters - over ${COMMAND_MAX_CHARS}, the share of a 5,000-token re-attach (docs/sources.md)`);
 }
+
+// Every command is manual: disable-model-invocation: true keeps its description out of every session (the notes'
+// 'puts no description in every session'), so the always-on cost stays 0 (isManualCommand, tests/lint-rules.ts).
+for (const file of commandFiles)
+    if (!isManualCommand(fs.readFileSync(file, 'utf8')))
+        problems.push(`commands/${path.basename(file)}: no 'disable-model-invocation: true' in its frontmatter`);
 
 // The bundles in dist/ run on Node 26.13 and newer: the old-Node note (OLD_NODE, tests/lint-rules.ts) comes before the
 // first script call in the body (the frontmatter, allowed-tools included, is skipped, as the CALL check skips it).

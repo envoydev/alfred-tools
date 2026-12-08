@@ -7,7 +7,8 @@ export const PLUGIN_ROOT_CALL = /\bnode\s+(?!"\$\{CLAUDE_PLUGIN_ROOT\}\/)["']?(\
 // allowed-tools is a pre-approval, so it never covers a call that changes an install: the CLI's own prompt is the guard
 // beside the command's written ask. A script that writes is listed only with a read-only flag.
 // fetch downloads and runs a package's own install, and sign-in opens a browser and writes tokens, so both count as a write; cursor-mcp.ts writes Cursor's files
-export const WRITES = /(?:scripts|dist)\/(?:apply|fetch|sign-in)\.(?:ts|mjs)|cursor-mcp\.ts|(?:scripts|dist)\/(?:fix|update)\.(?:ts|mjs)"\s*(?:\*|--apply|\))/;
+// update --check, and --questions without --no-refresh, refresh the marketplaces (claude plugin marketplace update): a write.
+export const WRITES = /(?:scripts|dist)\/(?:apply|fetch|sign-in)\.(?:ts|mjs)|cursor-mcp\.ts|(?:scripts|dist)\/(?:fix|update)\.(?:ts|mjs)"\s*(?:\*|--apply|\))|(?:scripts|dist)\/update\.(?:ts|mjs)"\s*(?:--check|--questions(?! --no-refresh))/;
 
 // A call of an entry that reads the roots map and the records: a line of a code block or a backticked one in prose.
 export const CALL = /(?:node "\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/|`)(inventory|plan|apply|fix|update)\.mjs"?\s+([^`\n]*)/g;
@@ -23,3 +24,7 @@ export const OLD_ENTRY_CALL = /\bnode\s+["']?[^\s"']*scripts\/[a-z-]+\.ts/;
 
 // a home folder of a real user on macOS, Linux or Windows; a placeholder (<you>, ${USER}, a glob) is no path
 export const LOCAL_PATH = /\/Users\/[^\/\\\s'"`<>${}*]+\/|\/home\/[^\/\\\s'"`<>${}*]+\/|C:\\Users\\[^\/\\\s'"`<>${}*]+\\(?!<)/;
+
+// every command is manual: disable-model-invocation: true in its frontmatter keeps its description out of every session
+export const isManualCommand = (text: string): boolean =>
+    /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1]?.split('\n').some((line) => /^disable-model-invocation:\s*true\s*$/.test(line)) ?? false;
