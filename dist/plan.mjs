@@ -3921,7 +3921,6 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
 }
 
 // scripts/plan/repair-tail.ts
-import fs14 from "node:fs";
 import path16 from "node:path";
 
 // scripts/entries/names.ts
@@ -4003,8 +4002,56 @@ var INSTALLED_PLUGINS_FILE = "installed_plugins.json";
 var PLUGINS_DIR = "plugins";
 var ACCOUNT_FILE = ".claude.json";
 
+// scripts/plan/effects.ts
+import fs14 from "node:fs";
+function readTextFile(file) {
+  try {
+    return { text: fs14.readFileSync(file, "utf8"), unreadable: false };
+  } catch (caught) {
+    return { text: null, unreadable: errorCode(caught) !== "ENOENT" };
+  }
+}
+var dirProbe = {
+  // a folder's names, null when it cannot be listed
+  names: (dir) => {
+    try {
+      return fs14.readdirSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  // a folder's real path, null when it is not there or loops
+  realPath: (dir) => {
+    try {
+      return fs14.realpathSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  isFile: (file) => {
+    try {
+      return fs14.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  },
+  // a file's text, null when it cannot be read
+  text: (file) => {
+    try {
+      return fs14.readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+  }
+};
+var hostPlatform = () => process.platform;
+var hostEnv = () => process.env;
+var loadCatalog = () => load();
+var readRootsMap = (data) => readMap(data);
+var existsFor = (context) => existsOf(context);
+
 // scripts/plan/repair-tail.ts
-function changedOutside(inventory, catalog = load()) {
+function changedOutside(inventory, catalog = loadCatalog()) {
   const changed = [];
   const missing = [];
   for (const family of FAMILIES) {
@@ -4025,13 +4072,12 @@ function settingsFileOf(context, dir) {
   return dir ? pathApi.join(dir, SETTINGS_FILE) : env.CLAUDE_CONFIG_DIR ? pathApi.resolve(env.CLAUDE_CONFIG_DIR, SETTINGS_FILE) : pathApi.join(context.home, CONFIG_DIR_NAME, SETTINGS_FILE);
 }
 function readGuardOf(context, want, dir) {
+  return readGuardWith(readTextFile, context, want, dir);
+}
+function readGuardWith(read, context, want, dir) {
   const file = settingsFileOf(context, dir);
-  let text = null;
-  try {
-    text = fs14.readFileSync(file, "utf8");
-  } catch (caught) {
-    if (errorCode(caught) !== "ENOENT") return { file, bad: true };
-  }
+  const { text, unreadable } = read(file);
+  if (unreadable) return { file, bad: true };
   let deny = [];
   if (text !== null) {
     let doc = null;
@@ -4048,21 +4094,13 @@ function readGuardOf(context, want, dir) {
 }
 function configDirsWhere(home, current, platform, wanted) {
   const realKey = (dir) => {
-    let real = path16.resolve(dir);
-    try {
-      real = fs14.realpathSync(dir);
-    } catch {
-    }
+    const real = dirProbe.realPath(dir) ?? path16.resolve(dir);
     return platform === "win32" ? real.toLowerCase() : real;
   };
   const currentKey = realKey(current);
   const listed = /* @__PURE__ */ new Set();
-  let names = [];
-  try {
-    names = fs14.readdirSync(home);
-  } catch {
-    return [];
-  }
+  const names = dirProbe.names(home);
+  if (names === null) return [];
   const found = [];
   for (const name of names.sort()) {
     if (name !== CONFIG_DIR_NAME && !name.startsWith(`${CONFIG_DIR_NAME}-`)) continue;
@@ -4076,14 +4114,8 @@ function configDirsWhere(home, current, platform, wanted) {
   }
   return found;
 }
-function configDirsUnderHome(home, current, platform = process.platform) {
-  const there = (file) => {
-    try {
-      return fs14.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  };
+function configDirsUnderHome(home, current, platform = hostPlatform()) {
+  const there = dirProbe.isFile;
   return configDirsWhere(home, current, platform, (dir) => there(path16.join(dir, ACCOUNT_FILE)) || there(path16.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path16.basename(dir) === CONFIG_DIR_NAME && there(path16.join(home, ACCOUNT_FILE)));
 }
 function denyReadStep(file, rules) {
@@ -4102,14 +4134,13 @@ function denyReadSteps(steps, context, out) {
   return readGuard.rules.length ? [denyReadStep(readGuard.file, readGuard.rules)] : [];
 }
 function startTimeoutOf(context, dir) {
+  return startTimeoutWith(readTextFile, context, dir);
+}
+function startTimeoutWith(read, context, dir) {
   const file = settingsFileOf(context, dir);
   if (!dir && (context.env || {})[START_TIMEOUT.name]) return { file, missing: false };
-  let text = null;
-  try {
-    text = fs14.readFileSync(file, "utf8");
-  } catch (caught) {
-    if (errorCode(caught) !== "ENOENT") return { file, bad: true };
-  }
+  const { text, unreadable } = read(file);
+  if (unreadable) return { file, bad: true };
   if (text === null) return { file, missing: true };
   let doc = null;
   try {
@@ -4675,7 +4706,7 @@ function serenaConfigInitStep(entry, context) {
   const home = entry.env && entry.env.SERENA_HOME;
   if (!home || !editableHome(home, { platform: context.platform }).ok || "error" in folderValue(home)) return null;
   const file = configOf(home);
-  if (existsOf(context)(file)) return null;
+  if (existsFor(context)(file)) return null;
   return { op: "serena-config-init", file, home, why: `serena: ${file} with its project folders under ${home}/projects, before serena first starts` };
 }
 
@@ -5433,15 +5464,15 @@ function nextQuestion(inventory, picks, catalog, options = {}, built = null) {
 
 // scripts/plan/walk-output.ts
 function withRootsMap(inventory, data) {
-  if (data !== null) inventory.roots = { ...inventory.roots || {}, map: readMap(data) };
+  if (data !== null) inventory.roots = { ...inventory.roots || {}, map: readRootsMap(data) };
 }
 function walkOutput(inventory, picks, flags) {
   withRootsMap(inventory, flags.data);
-  const home = homeDir(process.env);
-  const waits = waitsFor({ project: inventory.project, home, platform: inventory.os || process.platform }, inventory.registrations || []);
+  const home = homeDir(hostEnv());
+  const waits = waitsFor({ project: inventory.project, home, platform: inventory.os || hostPlatform() }, inventory.registrations || []);
   if (waits) return { waits };
-  const catalog = load();
-  const options = { env: process.env, home, connectors: flags.connectors !== null ? parseConnectors(flags.connectors) : null };
+  const catalog = loadCatalog();
+  const options = { env: hostEnv(), home, connectors: flags.connectors !== null ? parseConnectors(flags.connectors) : null };
   const built = allQuestions(inventory, picks, catalog, options);
   return { ...built, next: nextQuestion(inventory, picks, catalog, options, built) };
 }

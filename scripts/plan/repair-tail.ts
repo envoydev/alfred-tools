@@ -1,25 +1,23 @@
 // A repair's tail (spec D1, D9): the list and Cursor steps after a fix or an update rewrote registrations.
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathFor } from '../entries/platform.ts';
 import { signInParts } from '../entries/sign-in.ts';
-import * as catalogLib from '../catalog/catalog.ts';
 import * as roots from '../roots/roots.ts';
 import * as keys from '../keys/keys.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import { deepEqual, stripBom } from '../core/json-file.ts';
 import { isRecord } from '../core/shapes.ts';
-import { errorCode } from '../core/guards.ts';
 import { fetchStep } from '../entries/names.ts';
 import { SETTINGS_ENV_KEY, START_TIMEOUT, START_TIMEOUT_WORDS } from './start-timeout-constants.ts';
 import { ACCOUNT_FILE, CONFIG_DIR_NAME, INSTALLED_PLUGINS_FILE, PLUGINS_DIR, PLUGIN_KEY_PREFIXES, SETTINGS_FILE } from './read-guard-constants.ts';
 import { REG_OPS, listSteps } from './lists.ts';
+import { dirProbe, hostPlatform, loadCatalog, readCursorFile, readTextFile } from './effects.ts';
 import { cursorSteps, SCOPES, heldCopies, keepOf } from './cursor-steps.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
-import type { CursorWritePlanStep, DenyReadStep, FileStep, ListCtx, ListWriteStep, PlanOut, PlanStep, RegistrationStep, RepairCtx, SettingsCtx, SettingsEnvStep } from './types.ts';
+import type { CursorWritePlanStep, DenyReadStep, FileStep, ListCtx, ListWriteStep, PlanOut, PlanStep, ReadGuard, RegistrationStep, RepairCtx, SettingsCtx, SettingsEnvStep, StartTimeoutRead, TextReader } from './types.ts';
 
 // ---- a repair's tail (spec D1, D9) -------------------------------------------------------------------------------------
 
@@ -31,7 +29,7 @@ import type { CursorWritePlanStep, DenyReadStep, FileStep, ListCtx, ListWriteSte
 // Cursor copy that differs from its list only by the moved root is written, not held. Notes go to context.notes.
 export function repairTail(inventory: Inventory, context: RepairCtx, regSteps: PlanStep[], { refresh = [], repoint = [], normalize, clientsFor, bridgeFor }: { refresh?: { name: string; scope: string }[]; repoint?: { name: string; scope: string }[]; clientsFor?: Map<string, string[]> | undefined; bridgeFor?: Set<string> | undefined; normalize?: ((entry: ServerEntry) => ServerEntry) | undefined } = {}): PlanStep[]
 {
-    const catalog = context.catalog || catalogLib.load();
+    const catalog = context.catalog || loadCatalog();
     const notes = context.notes || [];
     const usable = (family: string) => { const familyList = inventory.lists && inventory.lists[family]; return familyList && !familyList.note && !familyList.old ? familyList : null; };
     // a two-form entry keeps two forms: apply builds Cursor's bridge again from the entry as read, its pin kept
@@ -85,7 +83,7 @@ export function repairTail(inventory: Inventory, context: RepairCtx, regSteps: P
         const familyList = usable(family);
         const file = cursorMcp.fileFor(family, listContext);
         if (!familyList || written.some((cursorStep) => cursorStep.file === file)) continue;
-        const why = cursorMcp.refusal(cursorMcp.readCursor(file));
+        const why = cursorMcp.refusal(readCursorFile(file));
         if (why) { notes.push(`Cursor: ${file} ${why} - not written`); continue; }
         const scopes = SCOPES[family];
         const before = cursorMcp.managedSet([{ file: familyList.file, scopes, servers: familyList.servers || [] }]);
@@ -98,7 +96,7 @@ export function repairTail(inventory: Inventory, context: RepairCtx, regSteps: P
 // What changed outside alfred-tools (spec D1): each list entry whose Claude registration differs after kept.maskCredentials,
 // then each the list names that Claude Code no longer has. Install, configure and update print these first; only fix
 // changes either.
-export function changedOutside(inventory: Inventory, catalog: Catalog = catalogLib.load()): string[]
+export function changedOutside(inventory: Inventory, catalog: Catalog = loadCatalog()): string[]
 {
     const changed: string[] = [];
     const missing: string[] = [];
@@ -129,12 +127,18 @@ function settingsFileOf(context: SettingsCtx, dir?: string): string
 // install and configure (denyReadSteps) and fix's read-guard row. Claude Code's own settings: CLAUDE_CONFIG_DIR, else
 // ~/.claude - from context.home, so a test never reads the real one. `dir` is another config dir (configDirsWithPlugin): its
 // settings.json is read the same way, and one it has not got yet is created with the rules, as the current dir's is.
-export function readGuardOf(context: SettingsCtx, want: string[], dir?: string): { file: string; bad: true; rules?: undefined } | { file: string; rules: string[]; bad?: undefined }
+export function readGuardOf(context: SettingsCtx, want: string[], dir?: string): ReadGuard
+{
+    return readGuardWith(readTextFile, context, want, dir);
+}
+
+// readGuardOf with the file read handed in: the text, null when absent, `unreadable` when it is there and cannot be read
+export function readGuardWith(read: TextReader, context: SettingsCtx, want: string[], dir?: string): ReadGuard
 {
     const file = settingsFileOf(context, dir);
-    let text: string | null = null;
+    const { text, unreadable } = read(file);
     // absent: {}; there but unreadable: no file to write, so bad, never rules to add
-    try { text = fs.readFileSync(file, 'utf8'); } catch (caught) { if (errorCode(caught) !== 'ENOENT') return { file, bad: true }; }
+    if (unreadable) return { file, bad: true };
     let deny: string[] = [];
     if (text !== null)
     {
@@ -157,14 +161,14 @@ function configDirsWhere(home: string, current: string, platform: string, wanted
 {
     const realKey = (dir: string) =>
     {
-        let real = path.resolve(dir);
-        try { real = fs.realpathSync(dir); } catch { /* not there, or a loop: the resolved form */ }
+        // not there, or a loop: the resolved form
+        const real = dirProbe.realPath(dir) ?? path.resolve(dir);
         return platform === 'win32' ? real.toLowerCase() : real;
     };
     const currentKey = realKey(current);
     const listed = new Set<string>();
-    let names: string[] = [];
-    try { names = fs.readdirSync(home); } catch { return []; }
+    const names = dirProbe.names(home);
+    if (names === null) return [];
     const found: string[] = [];
     for (const name of names.sort())
     {
@@ -180,13 +184,15 @@ function configDirsWhere(home: string, current: string, platform: string, wanted
 // The config dirs other than `current` that have this plugin installed (Part E): each folder directly under `home` named
 // `.claude` or `.claude-<suffix>` whose plugins/installed_plugins.json is JSON with a key of the plugin's ids. Names
 // only - the file's content is never kept, and one that is absent, not JSON or without a `plugins` object skips the dir.
-export function configDirsWithPlugin(home: string, current: string, platform: string = process.platform): string[]
+export function configDirsWithPlugin(home: string, current: string, platform: string = hostPlatform()): string[]
 {
     return configDirsWhere(home, current, platform, (dir) =>
     {
         try
         {
-            const doc: unknown = JSON.parse(stripBom(fs.readFileSync(path.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE), 'utf8')));
+            const text = dirProbe.text(path.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE));
+            if (text === null) return false;
+            const doc: unknown = JSON.parse(stripBom(text));
             const plugins = isRecord(doc) ? doc['plugins'] : null;
             return isRecord(plugins) && Object.keys(plugins).some((pluginKey) => PLUGIN_KEY_PREFIXES.some((prefix) => pluginKey.startsWith(prefix)));
         }
@@ -198,9 +204,9 @@ export function configDirsWithPlugin(home: string, current: string, platform: st
 // they hold `.claude.json` or plugins/installed_plugins.json - for `.claude` itself, the `.claude.json` beside it in the
 // home. Existence only - no file is read. A Project-scope server runs in every such profile that opens the project, so
 // the start limit reaches them all (start-timeout).
-export function configDirsUnderHome(home: string, current: string, platform: string = process.platform): string[]
+export function configDirsUnderHome(home: string, current: string, platform: string = hostPlatform()): string[]
 {
-    const there = (file: string) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+    const there = dirProbe.isFile;
     // the default profile keeps its account file beside it, in the home, not inside it (core/account.ts)
     return configDirsWhere(home, current, platform, (dir) => there(path.join(dir, ACCOUNT_FILE)) || there(path.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || (path.basename(dir) === CONFIG_DIR_NAME && there(path.join(home, ACCOUNT_FILE))));
 }
@@ -233,16 +239,22 @@ export function denyReadSteps(steps: PlanStep[], context: SettingsCtx, out: Pick
 // is not a JSON object or whose env is not one. Shared by install and configure
 // (startTimeoutSteps) and fix's start-timeout row; `dir` is another config dir (configDirsWithPlugin, configDirsUnderHome).
 // A value the file holds, of any kind, counts as set.
-export function startTimeoutOf(context: SettingsCtx, dir?: string): { file: string; missing: boolean; bad?: undefined } | { file: string; bad: true; missing?: undefined }
+export function startTimeoutOf(context: SettingsCtx, dir?: string): StartTimeoutRead
+{
+    return startTimeoutWith(readTextFile, context, dir);
+}
+
+// startTimeoutOf with the file read handed in: the text, null when absent, `unreadable` when it is there and cannot be read
+export function startTimeoutWith(read: TextReader, context: SettingsCtx, dir?: string): StartTimeoutRead
 {
     const file = settingsFileOf(context, dir);
     // a value the environment holds already - a shell's export, or the settings' env a session hands its commands - counts
     // as set for the current config dir, so a limit the user chose is never overridden; it is this session's, not another
     // profile's, so for another dir its own settings file decides
     if (!dir && (context.env || {})[START_TIMEOUT.name]) return { file, missing: false };
-    let text: string | null = null;
+    const { text, unreadable } = read(file);
     // absent: {}; there but unreadable: no file to write, so bad, never missing
-    try { text = fs.readFileSync(file, 'utf8'); } catch (caught) { if (errorCode(caught) !== 'ENOENT') return { file, bad: true }; }
+    if (unreadable) return { file, bad: true };
     if (text === null) return { file, missing: true };
     let doc: unknown = null;
     try { doc = JSON.parse(stripBom(text)); } catch { /* below */ }

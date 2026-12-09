@@ -24,6 +24,15 @@ export interface SettingsCtx
     env?: Env | undefined;
 }
 
+// A settings file read: its text (null when absent), and `unreadable` when it is there and cannot be read.
+export type TextReader = (file: string) => { text: string | null; unreadable: boolean };
+
+// The settings file the deny rules go in, and which of the wanted rules it lacks - `bad` for one that is not a settings object.
+export type ReadGuard = { file: string; bad: true; rules?: undefined } | { file: string; rules: string[]; bad?: undefined };
+
+// The settings file MCP_TIMEOUT goes in, and whether its env lacks it - `bad` for one that is not a settings object.
+export type StartTimeoutRead = { file: string; missing: boolean; bad?: undefined } | { file: string; bad: true; missing?: undefined };
+
 // ---- the context a plan is made in ------------------------------------------------------------------------------------
 
 // A root a planned step writes into: its helper, bridge, serena context, a key name, or only the root itself.

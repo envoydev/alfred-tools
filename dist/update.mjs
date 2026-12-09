@@ -3712,7 +3712,6 @@ var STATIC = {
 };
 
 // scripts/plan/repair-tail.ts
-import fs15 from "node:fs";
 import path18 from "node:path";
 
 // scripts/entries/names.ts
@@ -3795,9 +3794,56 @@ var PLUGINS_DIR = "plugins";
 var PLUGIN_KEY_PREFIXES = ["alfred-tools@", "preferred-tools@"];
 var ACCOUNT_FILE = ".claude.json";
 
+// scripts/plan/effects.ts
+import fs15 from "node:fs";
+function readTextFile(file) {
+  try {
+    return { text: fs15.readFileSync(file, "utf8"), unreadable: false };
+  } catch (caught) {
+    return { text: null, unreadable: errorCode(caught) !== "ENOENT" };
+  }
+}
+var dirProbe = {
+  // a folder's names, null when it cannot be listed
+  names: (dir) => {
+    try {
+      return fs15.readdirSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  // a folder's real path, null when it is not there or loops
+  realPath: (dir) => {
+    try {
+      return fs15.realpathSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  isFile: (file) => {
+    try {
+      return fs15.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  },
+  // a file's text, null when it cannot be read
+  text: (file) => {
+    try {
+      return fs15.readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+  }
+};
+var hostPlatform = () => process.platform;
+var loadCatalog = () => load();
+var readCursorFile = (file) => readCursor(file);
+var existsFor = (context) => existsOf(context);
+
 // scripts/plan/repair-tail.ts
 function repairTail(inventory, context, regSteps, { refresh = [], repoint = [], normalize, clientsFor, bridgeFor } = {}) {
-  const catalog = context.catalog || load();
+  const catalog = context.catalog || loadCatalog();
   const notes = context.notes || [];
   const usable = (family) => {
     const familyList = inventory.lists && inventory.lists[family];
@@ -3843,7 +3889,7 @@ function repairTail(inventory, context, regSteps, { refresh = [], repoint = [], 
     const familyList = usable(family);
     const file = fileFor(family, listContext);
     if (!familyList || written.some((cursorStep) => cursorStep.file === file)) continue;
-    const why = refusal(readCursor(file));
+    const why = refusal(readCursorFile(file));
     if (why) {
       notes.push(`Cursor: ${file} ${why} - not written`);
       continue;
@@ -3855,7 +3901,7 @@ function repairTail(inventory, context, regSteps, { refresh = [], repoint = [], 
   }
   return [...listWrites, ...written];
 }
-function changedOutside(inventory, catalog = load()) {
+function changedOutside(inventory, catalog = loadCatalog()) {
   const changed = [];
   const missing = [];
   for (const family of FAMILIES) {
@@ -3876,13 +3922,12 @@ function settingsFileOf(context, dir) {
   return dir ? pathApi.join(dir, SETTINGS_FILE) : env.CLAUDE_CONFIG_DIR ? pathApi.resolve(env.CLAUDE_CONFIG_DIR, SETTINGS_FILE) : pathApi.join(context.home, CONFIG_DIR_NAME, SETTINGS_FILE);
 }
 function readGuardOf(context, want, dir) {
+  return readGuardWith(readTextFile, context, want, dir);
+}
+function readGuardWith(read2, context, want, dir) {
   const file = settingsFileOf(context, dir);
-  let text = null;
-  try {
-    text = fs15.readFileSync(file, "utf8");
-  } catch (caught) {
-    if (errorCode(caught) !== "ENOENT") return { file, bad: true };
-  }
+  const { text, unreadable } = read2(file);
+  if (unreadable) return { file, bad: true };
   let deny = [];
   if (text !== null) {
     let doc = null;
@@ -3899,21 +3944,13 @@ function readGuardOf(context, want, dir) {
 }
 function configDirsWhere(home, current, platform, wanted) {
   const realKey = (dir) => {
-    let real = path18.resolve(dir);
-    try {
-      real = fs15.realpathSync(dir);
-    } catch {
-    }
+    const real = dirProbe.realPath(dir) ?? path18.resolve(dir);
     return platform === "win32" ? real.toLowerCase() : real;
   };
   const currentKey = realKey(current);
   const listed = /* @__PURE__ */ new Set();
-  let names = [];
-  try {
-    names = fs15.readdirSync(home);
-  } catch {
-    return [];
-  }
+  const names = dirProbe.names(home);
+  if (names === null) return [];
   const found = [];
   for (const name of names.sort()) {
     if (name !== CONFIG_DIR_NAME && !name.startsWith(`${CONFIG_DIR_NAME}-`)) continue;
@@ -3927,10 +3964,12 @@ function configDirsWhere(home, current, platform, wanted) {
   }
   return found;
 }
-function configDirsWithPlugin(home, current, platform = process.platform) {
+function configDirsWithPlugin(home, current, platform = hostPlatform()) {
   return configDirsWhere(home, current, platform, (dir) => {
     try {
-      const doc = JSON.parse(stripBom(fs15.readFileSync(path18.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE), "utf8")));
+      const text = dirProbe.text(path18.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE));
+      if (text === null) return false;
+      const doc = JSON.parse(stripBom(text));
       const plugins = isRecord(doc) ? doc["plugins"] : null;
       return isRecord(plugins) && Object.keys(plugins).some((pluginKey) => PLUGIN_KEY_PREFIXES.some((prefix) => pluginKey.startsWith(prefix)));
     } catch {
@@ -3938,14 +3977,8 @@ function configDirsWithPlugin(home, current, platform = process.platform) {
     }
   });
 }
-function configDirsUnderHome(home, current, platform = process.platform) {
-  const there = (file) => {
-    try {
-      return fs15.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  };
+function configDirsUnderHome(home, current, platform = hostPlatform()) {
+  const there = dirProbe.isFile;
   return configDirsWhere(home, current, platform, (dir) => there(path18.join(dir, ACCOUNT_FILE)) || there(path18.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path18.basename(dir) === CONFIG_DIR_NAME && there(path18.join(home, ACCOUNT_FILE)));
 }
 function denyReadStep(file, rules) {
@@ -3964,14 +3997,13 @@ function denyReadSteps(steps, context, out) {
   return readGuard.rules.length ? [denyReadStep(readGuard.file, readGuard.rules)] : [];
 }
 function startTimeoutOf(context, dir) {
+  return startTimeoutWith(readTextFile, context, dir);
+}
+function startTimeoutWith(read2, context, dir) {
   const file = settingsFileOf(context, dir);
   if (!dir && (context.env || {})[START_TIMEOUT.name]) return { file, missing: false };
-  let text = null;
-  try {
-    text = fs15.readFileSync(file, "utf8");
-  } catch (caught) {
-    if (errorCode(caught) !== "ENOENT") return { file, bad: true };
-  }
+  const { text, unreadable } = read2(file);
+  if (unreadable) return { file, bad: true };
   if (text === null) return { file, missing: true };
   let doc = null;
   try {
@@ -8455,7 +8487,7 @@ function serenaConfigInitStep(entry, context) {
   const home = entry.env && entry.env.SERENA_HOME;
   if (!home || !editableHome(home, { platform: context.platform }).ok || "error" in folderValue(home)) return null;
   const file = configOf(home);
-  if (existsOf(context)(file)) return null;
+  if (existsFor(context)(file)) return null;
   return { op: "serena-config-init", file, home, why: `serena: ${file} with its project folders under ${home}/projects, before serena first starts` };
 }
 

@@ -2818,7 +2818,6 @@ function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }
 }
 
 // scripts/plan/repair-tail.ts
-import fs16 from "node:fs";
 import path19 from "node:path";
 
 // scripts/entries/names.ts
@@ -3083,8 +3082,54 @@ function listSteps(inventory, context, out, regSteps = []) {
   return [...steps, ...retire];
 }
 
-// scripts/plan/cursor-steps.ts
+// scripts/plan/effects.ts
 import fs15 from "node:fs";
+function readTextFile(file) {
+  try {
+    return { text: fs15.readFileSync(file, "utf8"), unreadable: false };
+  } catch (caught) {
+    return { text: null, unreadable: errorCode(caught) !== "ENOENT" };
+  }
+}
+var dirProbe = {
+  // a folder's names, null when it cannot be listed
+  names: (dir) => {
+    try {
+      return fs15.readdirSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  // a folder's real path, null when it is not there or loops
+  realPath: (dir) => {
+    try {
+      return fs15.realpathSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  isFile: (file) => {
+    try {
+      return fs15.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  },
+  // a file's text, null when it cannot be read
+  text: (file) => {
+    try {
+      return fs15.readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+  }
+};
+var hostPlatform = () => process.platform;
+var loadCatalog = () => load();
+var readCursorFile = (file) => readCursor(file);
+
+// scripts/plan/cursor-steps.ts
+import fs16 from "node:fs";
 var forCursor2 = (server) => (server.clients || []).includes("cursor");
 var serversOf = (read2) => read2.state === "ok" ? read2.servers : null;
 function afterWrite(servers, step) {
@@ -3120,7 +3165,7 @@ function takenNames(inventory, context, upserts) {
 }
 function hasGit(dir, pathApi) {
   try {
-    fs15.statSync(pathApi.join(dir, ".git"));
+    fs16.statSync(pathApi.join(dir, ".git"));
     return true;
   } catch (caught) {
     if (isAbsent(errorCode(caught))) return false;
@@ -3137,7 +3182,7 @@ function outsideItsRepo(project, pathApi, notes) {
         if (pathApi.dirname(dir) === dir) break;
       }
     reading = project;
-    return fs15.readdirSync(project, { withFileTypes: true }).some((dirent) => {
+    return fs16.readdirSync(project, { withFileTypes: true }).some((dirent) => {
       if (!dirent.isDirectory()) return false;
       reading = pathApi.join(project, dirent.name);
       return hasGit(reading, pathApi);
@@ -3260,7 +3305,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
       let rootReal = null;
       if (top)
         try {
-          rootReal = fs15.realpathSync(workspaceHere.root);
+          rootReal = fs16.realpathSync(workspaceHere.root);
         } catch (caught) {
           const code = errorCode(caught);
           if (!isAbsent(code)) out.notes.push(`could not resolve ${workspaceHere.root} (${code ?? errorMessage(caught)}) - the check whether ${context.project} is a folder of its git repo was skipped`);
@@ -3320,7 +3365,7 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
 
 // scripts/plan/repair-tail.ts
 function repairTail(inventory, context, regSteps, { refresh = [], repoint = [], normalize, clientsFor, bridgeFor } = {}) {
-  const catalog = context.catalog || load();
+  const catalog = context.catalog || loadCatalog();
   const notes = context.notes || [];
   const usable = (family) => {
     const familyList = inventory.lists && inventory.lists[family];
@@ -3366,7 +3411,7 @@ function repairTail(inventory, context, regSteps, { refresh = [], repoint = [], 
     const familyList = usable(family);
     const file = fileFor(family, listContext);
     if (!familyList || written.some((cursorStep) => cursorStep.file === file)) continue;
-    const why = refusal(readCursor(file));
+    const why = refusal(readCursorFile(file));
     if (why) {
       notes.push(`Cursor: ${file} ${why} - not written`);
       continue;
@@ -3384,13 +3429,12 @@ function settingsFileOf(context, dir) {
   return dir ? pathApi.join(dir, SETTINGS_FILE) : env.CLAUDE_CONFIG_DIR ? pathApi.resolve(env.CLAUDE_CONFIG_DIR, SETTINGS_FILE) : pathApi.join(context.home, CONFIG_DIR_NAME, SETTINGS_FILE);
 }
 function readGuardOf(context, want, dir) {
+  return readGuardWith(readTextFile, context, want, dir);
+}
+function readGuardWith(read2, context, want, dir) {
   const file = settingsFileOf(context, dir);
-  let text = null;
-  try {
-    text = fs16.readFileSync(file, "utf8");
-  } catch (caught) {
-    if (errorCode(caught) !== "ENOENT") return { file, bad: true };
-  }
+  const { text, unreadable } = read2(file);
+  if (unreadable) return { file, bad: true };
   let deny = [];
   if (text !== null) {
     let doc = null;
@@ -3407,21 +3451,13 @@ function readGuardOf(context, want, dir) {
 }
 function configDirsWhere(home, current, platform, wanted) {
   const realKey = (dir) => {
-    let real = path19.resolve(dir);
-    try {
-      real = fs16.realpathSync(dir);
-    } catch {
-    }
+    const real = dirProbe.realPath(dir) ?? path19.resolve(dir);
     return platform === "win32" ? real.toLowerCase() : real;
   };
   const currentKey = realKey(current);
   const listed = /* @__PURE__ */ new Set();
-  let names = [];
-  try {
-    names = fs16.readdirSync(home);
-  } catch {
-    return [];
-  }
+  const names = dirProbe.names(home);
+  if (names === null) return [];
   const found = [];
   for (const name of names.sort()) {
     if (name !== CONFIG_DIR_NAME && !name.startsWith(`${CONFIG_DIR_NAME}-`)) continue;
@@ -3435,10 +3471,12 @@ function configDirsWhere(home, current, platform, wanted) {
   }
   return found;
 }
-function configDirsWithPlugin(home, current, platform = process.platform) {
+function configDirsWithPlugin(home, current, platform = hostPlatform()) {
   return configDirsWhere(home, current, platform, (dir) => {
     try {
-      const doc = JSON.parse(stripBom(fs16.readFileSync(path19.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE), "utf8")));
+      const text = dirProbe.text(path19.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE));
+      if (text === null) return false;
+      const doc = JSON.parse(stripBom(text));
       const plugins = isRecord(doc) ? doc["plugins"] : null;
       return isRecord(plugins) && Object.keys(plugins).some((pluginKey) => PLUGIN_KEY_PREFIXES.some((prefix) => pluginKey.startsWith(prefix)));
     } catch {
@@ -3446,28 +3484,21 @@ function configDirsWithPlugin(home, current, platform = process.platform) {
     }
   });
 }
-function configDirsUnderHome(home, current, platform = process.platform) {
-  const there = (file) => {
-    try {
-      return fs16.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  };
+function configDirsUnderHome(home, current, platform = hostPlatform()) {
+  const there = dirProbe.isFile;
   return configDirsWhere(home, current, platform, (dir) => there(path19.join(dir, ACCOUNT_FILE)) || there(path19.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path19.basename(dir) === CONFIG_DIR_NAME && there(path19.join(home, ACCOUNT_FILE)));
 }
 function denyReadStep(file, rules) {
   return { op: "deny-read", file, rules, why: `${file}: keeps an AI session's Read tool out of ${rules.map((rule) => rule === READ_GUARD.signIns ? "the sign-in tokens" : "the key file").join(" and ")}` };
 }
 function startTimeoutOf(context, dir) {
+  return startTimeoutWith(readTextFile, context, dir);
+}
+function startTimeoutWith(read2, context, dir) {
   const file = settingsFileOf(context, dir);
   if (!dir && (context.env || {})[START_TIMEOUT.name]) return { file, missing: false };
-  let text = null;
-  try {
-    text = fs16.readFileSync(file, "utf8");
-  } catch (caught) {
-    if (errorCode(caught) !== "ENOENT") return { file, bad: true };
-  }
+  const { text, unreadable } = read2(file);
+  if (unreadable) return { file, bad: true };
   if (text === null) return { file, missing: true };
   let doc = null;
   try {

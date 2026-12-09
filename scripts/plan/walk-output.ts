@@ -1,11 +1,10 @@
 // What --questions prints, and what --record and --rewind rebuild the step from: one function, so the three agree.
-import * as catalogLib from '../catalog/catalog.ts';
 import * as account from '../core/account.ts';
-import * as roots from '../roots/roots.ts';
 import * as existing from '../inventory/existing.ts';
 import { allQuestions } from './asks-all.ts';
 import { waitsFor } from './plan.ts';
 import { nextQuestion } from './walk.ts';
+import { hostEnv, hostPlatform, loadCatalog, readRootsMap } from './effects.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { Picks, WalkFlags, WalkOutput, WalkStopped } from './types.ts';
 
@@ -13,7 +12,7 @@ import type { Picks, WalkFlags, WalkOutput, WalkStopped } from './types.ts';
 // mode that plans or asks calls it, so a root the user named in an earlier run is found again.
 export function withRootsMap(inventory: Inventory, data: string | null): void
 {
-    if (data !== null) inventory.roots = { ...(inventory.roots || {}), map: roots.readMap(data) };
+    if (data !== null) inventory.roots = { ...(inventory.roots || {}), map: readRootsMap(data) };
 }
 
 // -> the questions and the walk's next step for these picks, or the line that stops the walk (a folder under the former
@@ -21,12 +20,12 @@ export function withRootsMap(inventory: Inventory, data: string | null): void
 export function walkOutput(inventory: Inventory, picks: Picks | null, flags: WalkFlags): WalkOutput | WalkStopped
 {
     withRootsMap(inventory, flags.data);
-    const home = account.homeDir(process.env);
-    const waits = waitsFor({ project: inventory.project, home, platform: inventory.os || process.platform }, inventory.registrations || []);
+    const home = account.homeDir(hostEnv());
+    const waits = waitsFor({ project: inventory.project, home, platform: inventory.os || hostPlatform() }, inventory.registrations || []);
     if (waits) return { waits };
-    const catalog = catalogLib.load();
+    const catalog = loadCatalog();
     // --connectors: the claude.ai connectors this session has loaded, named in the pick list (spec F4)
-    const options = { env: process.env, home, connectors: flags.connectors !== null ? existing.parseConnectors(flags.connectors) : null };
+    const options = { env: hostEnv(), home, connectors: flags.connectors !== null ? existing.parseConnectors(flags.connectors) : null };
     const built = allQuestions(inventory, picks, catalog, options);
     return { ...built, next: nextQuestion(inventory, picks, catalog, options, built) };
 }
