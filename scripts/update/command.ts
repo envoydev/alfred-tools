@@ -6,7 +6,7 @@ import * as tmpdir from '../core/tmpdir.ts';
 import { errorMessage } from '../core/guards.ts';
 import { makeCtx, checkUpdates, renderUpdates } from './check.ts';
 import { questions } from './asks.ts';
-import { applyUpdates } from './apply.ts';
+import { applyUpdates, notDoneLine } from './apply.ts';
 import { EXIT_CODE, INPUT_FLAG, SWITCHES, VALUED } from './constants.ts';
 import type { Env, MachineProbe } from '../core/types.ts';
 import type { RunCli } from '../apply/types.ts';
@@ -60,6 +60,8 @@ export async function runUpdateCommand(argv: string[], { env = process.env, out 
         const result = applyUpdates(context, args.apply.split(',').filter(Boolean), found, { tmp: args.tmp, log, input: args.input });
         // the last script on <tmp> removes it, unless fetch.ts takes it on; apply() per server never does
         if (!result.fetchFile) tmpdir.releaseTempDir(result.dir, log);
+        const notDone = notDoneLine(result);
+        if (notDone) out(`\n${notDone}`);
         return result.failed.length || result.unknown.length ? EXIT_CODE.failed : EXIT_CODE.ok;
     }
     if (args.questions) out(JSON.stringify(questions(found), null, 2));

@@ -103,6 +103,8 @@ function updateHelper(offer: FileOffer, log: Log): boolean
 {
     const kind = offer.kind === 'bridge' ? 'bridge' : offer.kind === 'context' ? 'serenaContext' : 'helper';
     const before = roots.shippedState(kind, offer.file);
+    // a new way to pass data that copies this file (key-to-launcher, list-import) ran first and left it current
+    if (before.state === 'same') { log(`ok     ${offer.label}: already done by an earlier step in this run`); return true; }
     if (before.state !== 'lower') { log(`CHECK  ${offer.label}: now ${before.state} - left as it is`); return false; }
     try { fs.writeFileSync(offer.file, roots.shippedSource(kind)); }
     catch (caught) { log(`FAILED ${offer.label}: ${errorMessage(caught)}`); return false; }
@@ -242,5 +244,12 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
     // before the update does not run: a second update after the restart finds them
     if (result.applied.some((id) => PLUGIN_KEY_PREFIXES.some((prefix) => id.startsWith(`plugin:${prefix}`)))) log('', 'The new alfred-tools version may bring its own New ways to pass data, and they run only from the new code - run /alfred-tools:update again after the restart.');
     return result;
+}
+
+// The run's last line when it exits 1: each offer not done, so a good run is never read as a failed one. null: all done.
+export function notDoneLine(result: UpdateRun): string | null
+{
+    const notDone = [...result.failed.map((id) => `${id} (failed)`), ...result.unknown.map((id) => `${id} (not offered)`)];
+    return notDone.length ? `alfred-tools: ${notDone.length} not done - ${notDone.join(', ')}` : null;
 }
 

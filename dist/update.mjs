@@ -8836,6 +8836,10 @@ function updateCursorPin(context, offer, tmp, log) {
 function updateHelper(offer, log) {
   const kind = offer.kind === "bridge" ? "bridge" : offer.kind === "context" ? "serenaContext" : "helper";
   const before = shippedState(kind, offer.file);
+  if (before.state === "same") {
+    log(`ok     ${offer.label}: already done by an earlier step in this run`);
+    return true;
+  }
   if (before.state !== "lower") {
     log(`CHECK  ${offer.label}: now ${before.state} - left as it is`);
     return false;
@@ -8970,6 +8974,10 @@ function applyUpdates(context, ids, out, { tmp, log = console.log, input = {} } 
   if (result.applied.some((id) => PLUGIN_KEY_PREFIXES.some((prefix) => id.startsWith(`plugin:${prefix}`)))) log("", "The new alfred-tools version may bring its own New ways to pass data, and they run only from the new code - run /alfred-tools:update again after the restart.");
   return result;
 }
+function notDoneLine(result) {
+  const notDone = [...result.failed.map((id) => `${id} (failed)`), ...result.unknown.map((id) => `${id} (not offered)`)];
+  return notDone.length ? `alfred-tools: ${notDone.length} not done - ${notDone.join(", ")}` : null;
+}
 
 // scripts/update/command.ts
 var isSwitch = (word) => Object.hasOwn(SWITCHES, word);
@@ -9020,6 +9028,9 @@ usage: node dist/update.mjs --check | --questions | --apply <id,id|all|none> [--
     const log = (...lines) => out(lines.join("\n"));
     const result = applyUpdates(context, args.apply.split(",").filter(Boolean), found, { tmp: args.tmp, log, input: args.input });
     if (!result.fetchFile) releaseTempDir(result.dir, log);
+    const notDone = notDoneLine(result);
+    if (notDone) out(`
+${notDone}`);
     return result.failed.length || result.unknown.length ? EXIT_CODE.failed : EXIT_CODE.ok;
   }
   if (args.questions) out(JSON.stringify(questions(found), null, 2));
