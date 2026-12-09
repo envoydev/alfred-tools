@@ -75,7 +75,8 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   the source, run `npm run build`, commit both, and never edit `dist/` by hand (`npm run build:check` fails on a
   stale one).
 - `tests/` - `*.test.ts` beside their fakes (`fake-claude.ts`, `fake-mcp-server.ts`), `lint.ts`,
-  `validate-plugin.ts`, `matrix/` (the by-hand real-CLI cases) and `proof/`.
+  `validate-plugin.ts`, `matrix/` (the by-hand real-CLI cases), `probes/` (by-hand scripts that measure what the real
+  `claude` CLI does in a throwaway home, such as the `.mcp.json` walk and the header helper) and `proof/`.
 - `docs/` - `build-prompt.md` (the design and the rulings), `sources.md` (outside facts with URL and date),
   `plugin-cli-evidence.md` (measured CLI behaviour).
 

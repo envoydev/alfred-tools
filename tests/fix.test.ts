@@ -2196,27 +2196,24 @@ test('a settings file that is not an object is named, never written', () =>
     finally { w.clean(); }
 });
 
-type Spied = (this: unknown, ...args: unknown[]) => unknown;
-
-test('read-guard never opens a file in mcp-remote-v1 or .mcps-secrets', () =>
+test('read-guard never opens a file in mcp-remote-v1 or .mcps-secrets', (t) =>
 {
     const w = world();
-    const opened: string[] = [];
-    const spy = (name: string) => { const orig = (fs as unknown as Record<string, Spied>)[name]!; (fs as unknown as Record<string, Spied>)[name] = function (this: unknown, p: unknown, ...rest: unknown[]) { opened.push(String(p)); return orig.call(this, p, ...rest); }; return () => { (fs as unknown as Record<string, Spied>)[name] = orig; }; };
-    let undo: (() => void)[] = [];
     try
     {
         const proot = path.join(w.project, '.alfred-tools');
         put(path.join(proot, '.mcps-secrets'), '');
         put(path.join(proot, 'mcp-remote-v1', 'tokens.json'), '{}');
         const ctx = ctxOf(w);
-        undo = ['openSync', 'readFileSync', 'createReadStream', 'readdirSync'].map(spy);
+        const spies = [t.mock.method(fs, 'openSync'), t.mock.method(fs, 'readFileSync'), t.mock.method(fs, 'createReadStream'), t.mock.method(fs, 'readdirSync')];
         const found = F.readGuardDetect(ctx);
-        undo.forEach((u) => u()); undo = [];
+        const opened = spies.flatMap((spy) => spy.mock.calls.map((call) => String(call.arguments[0])));
+        spies.forEach((spy) => spy.mock.restore());
         assert.deepStrictEqual(found.map((f) => f.rules), [['Read(//**/.mcps-secrets)', 'Read(//**/mcp-remote-v1/**)']]);
         assert.deepStrictEqual(opened.filter((p) => p.includes('mcp-remote-v1') || p.endsWith('.mcps-secrets')), []);
+        assert.ok(opened.length > 0, 'the spies saw the detect read');
     }
-    finally { undo.forEach((u) => u()); w.clean(); }
+    finally { w.clean(); }
 });
 
 // ---- 0.5.0: serena navigation only (spec D7) ---------------------------------------------------------------------------

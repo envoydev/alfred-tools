@@ -9,19 +9,26 @@ import * as cli from '../../scripts/core/claude-cli.ts';
 import { expandVars } from '../../scripts/entries/locations.ts';
 import type { Env } from '../../scripts/core/types.ts';
 import { accountFile } from '../../scripts/core/account.ts';
+import { errorCode } from '../../scripts/core/guards.ts';
 
 export const skipAll = cli.available() ? false : 'NOT RUN: no claude CLI on PATH';
 export const NETWORK = /could not resolve|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ECONNRESET|fetch failed|network/i;
 export const START_MS = 600000;
+// a process group that is already gone: ESRCH, or EPERM on macOS when only exited (zombie) members are left in it
+const GONE = new Set(['ESRCH', 'EPERM']);
 
 // every project server approved in the throwaway account folder `account`, a parent folder's included
 export const approveProjectServers = (account: string): void => fs.writeFileSync(path.join(account, 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }));
 
 export const stop = (child: ChildProcess) =>
 {
-    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
     if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
-    else try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
+    else
+    {
+        try { process.kill(-child.pid, 'SIGKILL'); }
+        catch (caught) { if (!GONE.has(errorCode(caught) ?? '')) throw caught; }
+    }
 };
 
 export const which = (bin: string) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], { encoding: 'utf8' }).status === 0;
