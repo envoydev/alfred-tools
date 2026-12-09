@@ -151,7 +151,7 @@ app (Cursor's file, or Claude Code through the `claude` CLI); 'Restore' writes t
 'Take <app> off' changes the list only. Every registration a fix rewrites is carried into the list and Cursor in the
 same run, and a Cursor copy changed by hand is left for its own question. A `key-to-launcher` move waits on a drift of the same server - a server kept for Cursor alone on Cursor's - until it is answered with something other than 'leave'.
 
-Claude Code asks permission for this call itself - `--apply` is deliberately not in `allowed-tools` - in auto mode it runs unasked, and step 2's ask is the only one. It rewrites each registration through the `claude` CLI (remove, then add with the same name and scope) from the entry as
+Claude Code asks permission for this call itself - `--apply` is deliberately not in `allowed-tools` - in auto mode its classifier decides, and step 2's ask is the only one. Set the Bash tool's `description` to the fixes picked in plain words ('Apply the fixes picked: key-to-helper on github, ...'), never 'all'. A blocked call is not retried or run another way: say so, and give the user the line to run as `! <line>`. It rewrites each registration through the `claude` CLI (remove, then add with the same name and scope) from the entry as
 it is now, so the user's pin, cut-off and added args stay. Several fixes on one registration are one rewrite. A key moved out of
 a registration (`key-to-helper`) first writes the root's files - its `.gitignore`, `mcp-headers.js` - then rewrites the
 registration to read its key through the helper. After a rewrite of a hosted server that takes a key, the script prints
