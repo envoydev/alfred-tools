@@ -467,12 +467,13 @@ Quoted in order (typos kept):
 13. Keeping AI sessions out of the sign-ins and the keys, 2026-11-13, to two questions: 'Add the deny rule
     (Recommended)' (`Read(//**/mcp-remote-v1/**)` in the user's Claude Code settings) and 'Cover .mcps-secrets too
     (Recommended)' (`Read(//**/.mcps-secrets)` beside it, so the key file is guarded without alfred-code).
-14. No proxy in front of an OAuth sign-in, 2026-12-09 (0.13.0), reversing ruling 12: a tracker showed what the shared
-    sign-in wrote under mcp-remote's own OAuth client name beside the user's (`docs/sources.md`, 'mcp-remote -
-    the name a service sees'). The user: 'I do not want to have that label at all! Could you remove them?', then 'it's
-    an proxy problem and label send from proxy'. A keyless OAuth route is plain `http` in both apps again, each signing
-    in on its own (D5's keyless line); the `sign-in-direct` upgrade moves a 0.5.0-0.12.x install back. Ruling 13's deny
-    rules stay: an old `mcp-remote-v1/` folder still holds tokens until the user deletes it.
+14. The client name of the one sign-in, 2026-12-09 (0.13.1): a tracker showed what the shared sign-in wrote under
+    mcp-remote's own OAuth client name beside the user's (`docs/sources.md`, 'mcp-remote - the name a service sees').
+    0.13.0 dropped mcp-remote and gave each app its own sign-in; the user: 'this program is exists to have single login
+    for both Cursor and Claude', API keys are not allowed in their organization, and 'YOU MUST BE SURE THAT RESTORING
+    WILL NOT USE THAT "MCP PROXY"'. So ruling 12 stands, and mcp-remote registers its client as 'Claude Code' through
+    `--static-oauth-client-metadata`, from `<root>/oauth/` so the client is made afresh; the `sign-in-name` upgrade
+    moves the 0.12 and 0.13.0 forms. The matrix (M3) reads the registration the vendor receives.
 
 What 0.5.0 builds on them:
 
@@ -485,9 +486,10 @@ What 0.5.0 builds on them:
   a name the list does not mark for Cursor. Install asks once a run which apps; configure asks per server; update offers
   Cursor once per root when Cursor is found.
 - **Hosted routes.** A keyed route keeps Claude Code's `headersHelper` form; Cursor, which ignores the helper, gets the
-  bridge form. A keyless OAuth route set up for both apps ran mcp-remote in both with `MCP_REMOTE_CONFIG_DIR` set to
-  the root, so one sign-in in `<root>/mcp-remote-v1/` served both (ruling 12, F13) - until 0.13.0, which writes plain
-  `http` in both apps again (ruling 14). The deny rules `Read(//**/mcp-remote-v1/**)` and `Read(//**/.mcps-secrets)` go in
+  bridge form. A keyless OAuth route set up for both apps runs mcp-remote in both with `MCP_REMOTE_CONFIG_DIR` set to
+  the root's `oauth/`, so one sign-in in `<root>/oauth/mcp-remote-v1/` serves both, its client named 'Claude Code'
+  (rulings 12 and 14, F13). Where git would commit that folder
+  the server stays Claude Code only. The deny rules `Read(//**/mcp-remote-v1/**)` and `Read(//**/.mcps-secrets)` go in
   the user's Claude Code settings (ruling 13, F15).
 - **Stdio keyed routes** reach Cursor at global scope only, since a local-scope copy would put the key in a project file.
 - **Serena** runs with `<root>/serena-context.yml`, which allows the six navigation tools only, and `base_modes: []`

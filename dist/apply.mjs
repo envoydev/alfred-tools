@@ -160,7 +160,7 @@ var require_mcp_bridge = __commonJS({
     var os3 = __require("node:os");
     var path21 = __require("node:path");
     var { spawn } = __require("node:child_process");
-    var BRIDGE_VERSION3 = 5;
+    var BRIDGE_VERSION3 = 6;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -171,6 +171,7 @@ var require_mcp_bridge = __commonJS({
     var ENV_PREFIX = "PT_BRIDGE_H";
     var SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
     var ARG_RULE = /^[A-Za-z0-9_./:@+,=${}-]+$/;
+    var CLIENT_METADATA = ["--static-oauth-client-metadata", '{"client_name":"Claude Code"}'];
     var PLACEHOLDER2 = /^\{([^{}?]*)(\?)?\}$/;
     var USAGE = "usage: node mcp-bridge.js <url template> <KEY_NAME> <SCHEME> <package@version> [<root>] [--header NAME=VAR | --header NAME:value]...";
     var PLAIN = "is not a plain name (letters, digits, _ . -)";
@@ -309,6 +310,7 @@ var require_mcp_bridge = __commonJS({
       }
       const tail = ["-y", pkg, filled.url, "--header", "Authorization:${PT_BRIDGE_AUTH}", ...pairArgs, "--transport", "http-only"];
       if (tail.some((a) => !ARG_RULE.test(a))) return { error: USAGE };
+      tail.push(...CLIENT_METADATA);
       const win = platform === "win32";
       return {
         url: filled.url,
@@ -399,7 +401,7 @@ var require_mcp_bridge = __commonJS({
       child.on("exit", (code, signal) => process.exit(signal ? 1 : code === null ? 1 : code));
     }
     if (__require.main === module) main();
-    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION3, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames2, fillTemplate, launch, runChain, parseRun, runLaunch };
+    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION3, CLIENT_METADATA, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames2, fillTemplate, launch, runChain, parseRun, runLaunch };
   }
 });
 
@@ -504,7 +506,7 @@ var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
 var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
 var CLI_TIMEOUT_MS = 12e4;
 var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
-var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
+var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
 var ROOT_NAME = ".alfred-tools";
 var FORMER_ROOT_NAME = ".preferred-tools";
 var ALFRED_DATA = ".alfred";

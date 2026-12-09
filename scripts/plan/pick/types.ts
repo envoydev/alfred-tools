@@ -56,12 +56,13 @@ export interface PickEntry
     hostedSettings: boolean;
 }
 
-// Cursor's form of the entry: the entry with it, the form ('two' or none) and the apps left.
+// Cursor's form of the entry: the entry with it, the form ('signin', 'two' or none), the apps left and the sign-in's root.
 export interface PickCursor
 {
     entry: ServerEntry;
     form: string | null;
     clients: string[];
+    signInRoot: string | null;
 }
 
 // What the key needs: the key file and names written, a bridge's or launcher's state, the key the apply writes in and the reconnect line.

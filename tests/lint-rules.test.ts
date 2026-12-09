@@ -17,6 +17,7 @@ test('WRITES flags a pre-approved call that changes an install', () =>
 {
     assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/apply.mjs")'));
     assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/fetch.mjs" *)'));
+    assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" *)'));
     assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/fix.mjs" --apply)'));
     assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/fix.mjs" *)'));
     assert.ok(WRITES.test('Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs")'));
@@ -64,7 +65,7 @@ test('CALL finds the entries that read the roots map and the flag after them', (
 test('OLD_ENTRY_CALL flags a call left on a source entry', () =>
 {
     assert.ok(OLD_ENTRY_CALL.test('node "${CLAUDE_PLUGIN_ROOT}/scripts/plan.ts"'));
-    assert.ok(OLD_ENTRY_CALL.test('run node scripts/fix.ts now'));
+    assert.ok(OLD_ENTRY_CALL.test('run node scripts/sign-in.ts now'));
     assert.strictEqual(OLD_ENTRY_CALL.test('node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs"'), false);
     assert.strictEqual(OLD_ENTRY_CALL.test('`apply.ts` calls it'), false);
 });

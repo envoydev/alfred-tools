@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, type BuildOptions } from 'esbuild';
 
-export const ENTRIES: readonly string[] = ['plan', 'update', 'fix', 'prereq', 'tmpdir', 'table', 'inventory', 'fetch', 'apply'];
+export const ENTRIES: readonly string[] = ['plan', 'update', 'fix', 'prereq', 'tmpdir', 'table', 'inventory', 'fetch', 'sign-in', 'apply'];
 
 const DIST_DIR = 'dist';
 const CHECK_FLAG = '--check';

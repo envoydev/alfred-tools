@@ -154,6 +154,7 @@ const BRIDGE_SHA256: Record<number, string> = {
     3: '965f7464ba807f096826df78545f55357a573a203f5fe733ae7ba3fb51b41750', // header pairs: --header NAME=VAR or NAME:value
     4: 'fcd17d435459ba8f3e15eda781677366c407c5f570bc7b62553190fdbf2ecd49', // the run mode: --run ENV=KEY -- <launch>
     5: '57f7c9b3e449fff8223233712e8a3399da1aceb7357e017947d34417c6a92fed', // its comments name today's .ts files
+    6: '52841ecf3ca7c7561b63d5639ec9483abbafd3a9b4ae1d3e9587c88a5c9bc510', // mcp-remote's client named 'Claude Code' (ruling 14)
 };
 {
     const rel = path.join('scripts', 'copied', 'mcp-bridge.js');

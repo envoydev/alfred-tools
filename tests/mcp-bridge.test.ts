@@ -22,7 +22,7 @@ const LOCAL = 'http://127.0.0.1:9/mcp/{SENTRY_ORG}/{SENTRY_PROJECT?}';
 const KEY = 'pt-key-7q';
 const K = 'SENTRY_ACCESS_TOKEN';
 const PKG = 'mcp-remote@0.16.0';
-const ARGS_TAIL = ['--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only'];
+const ARGS_TAIL = ['--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only', '--static-oauth-client-metadata', '{"client_name":"Claude Code"}'];
 const sha = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 const sec = (dir: string) => path.join(dir, '.mcps-secrets');
 
@@ -248,7 +248,7 @@ test('a =pair reaches mcp-remote through the env only', () => {
         put(sec(w.root), 'SENTRY_ORG=acme\nSONARQUBE_ORG=orgval\n');
         put(sec(w.global), `${K}=${KEY}\n`);
         const r = started(launchWith(w, ORG_PAIR));
-        assert.deepStrictEqual(r.args, ['-y', PKG, r.url, '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--header', 'SONARQUBE_ORG:${PT_BRIDGE_H1}', '--transport', 'http-only']);
+        assert.deepStrictEqual(r.args, ['-y', PKG, r.url, '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--header', 'SONARQUBE_ORG:${PT_BRIDGE_H1}', '--transport', 'http-only', '--static-oauth-client-metadata', '{"client_name":"Claude Code"}']);
         assert.strictEqual(r.childEnv['PT_BRIDGE_H1'], 'orgval');
         assert.ok(r.args.every((a: string) => !a.includes('orgval') && !a.includes(KEY)), 'no arg holds a value');
         // numbered from 1 in the order the pairs appear
@@ -344,7 +344,7 @@ test('it runs beside helper 5', () => {
         fs.writeFileSync(path.join(w.root, 'mcp-headers.js'), copy);
         const run = w.run([LOCAL, K, 'Sentry-Bearer', PKG, w.global, ...ORG_PAIR, '--header', 'SONARQUBE_READ_ONLY:true']);
         assert.strictEqual(run.status, 0, run.stderr);
-        assert.deepStrictEqual(w.calls()[0].argv, ['-y', PKG, 'http://127.0.0.1:9/mcp/acme', '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--header', 'SONARQUBE_ORG:${PT_BRIDGE_H1}', '--header', 'SONARQUBE_READ_ONLY:true', '--transport', 'http-only']);
+        assert.deepStrictEqual(w.calls()[0].argv, ['-y', PKG, 'http://127.0.0.1:9/mcp/acme', '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--header', 'SONARQUBE_ORG:${PT_BRIDGE_H1}', '--header', 'SONARQUBE_READ_ONLY:true', '--transport', 'http-only', '--static-oauth-client-metadata', '{"client_name":"Claude Code"}']);
     }
     finally { w.clean(); }
 });
@@ -406,11 +406,11 @@ test('a root under a type-module package.json runs with its own commonjs package
 
 test('the bridge requires only node: modules and ./mcp-headers.js, and its CREDENTIAL pattern takes a key name, not a URL name', () => {
     const src = fs.readFileSync(BRIDGE, 'utf8');
-    assert.match(src.split(/\r?\n/)[0]!, /^\/\/ alfred-tools mcp-bridge 5$/, 'the first line, CRLF or LF (roots.ts SHIPPED_LINE reads both)');
+    assert.match(src.split(/\r?\n/)[0]!, /^\/\/ alfred-tools mcp-bridge 6$/, 'the first line, CRLF or LF (roots.ts SHIPPED_LINE reads both)');
     const reqs = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
     assert.ok(reqs.length && reqs.every((r) => r!.startsWith('node:') || r === './mcp-headers.js'), reqs.join(', '));
     const b = copiedBridge;
-    assert.strictEqual(b.BRIDGE_VERSION, 5);
+    assert.strictEqual(b.BRIDGE_VERSION, 6);
     assert.strictEqual(b.NEEDS_HELPER, 4);
     assert.ok(b.CREDENTIAL.test('MY_API_KEY') && !b.CREDENTIAL.test('SENTRY_ORG'));
     assert.strictEqual(copiedHelper.HELPER_VERSION, 7);

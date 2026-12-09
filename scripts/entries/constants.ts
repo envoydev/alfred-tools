@@ -28,10 +28,6 @@ export const TRAILING_SEPARATORS = /[\\/]+$/;
 export const RUN = { flag: '--run', end: '--', optional: '?' } as const;
 // the ENV names the bridge keeps for itself (its RESERVED_ENV): a launcher naming one is not a launcher.
 export const RUN_RESERVED_ENV = /^PT_BRIDGE_/;
-
-// The shared sign-in form of 0.5.0-0.12.x, `npx -y mcp-remote@<pin> <url>` with these env names: what the plugin wrote,
-// so the move to plain http (sign-in-direct) names every other argument and env name as dropped.
-export const SIGN_IN_FORM = { yes: '-y', env: ['npm_config_before', 'MCP_REMOTE_CONFIG_DIR'] } as const;
 export const RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 
 // A script file in a helper command's arguments
@@ -45,3 +41,9 @@ export const FOREIGN_HELPER_FILE = /^mcp-headers-.+\.[cm]?js$/i;
 // entry of .mcps-secrets, `NAME:value` is a fixed value (the helper's parsePairs reads them the same way).
 export const HEADER_FLAG = '--header';
 export const PAIR_SEPARATOR = /[=:]/;
+
+// mcp-remote's OAuth client: registered under this name, never its own 'MCP CLI Proxy' (the user, 2026-12-09). The flag
+// overrides the client metadata mcp-remote sends when it registers (docs/sources.md, 'mcp-remote - the name a service
+// sees'); its client is saved per URL and reused whatever the flag says, so the named form keeps its sign-in in a folder
+// of its own, <root>/oauth/ (FILES.signInHome).
+export const SIGN_IN_CLIENT = { flag: '--static-oauth-client-metadata', name: 'Claude Code', metadata: '{"client_name":"Claude Code"}' } as const;

@@ -17,6 +17,7 @@ import { bumpEntry } from './offers-plugins.ts';
 import { upgradeCatalog } from './offers-files.ts';
 import { ordered } from './check.ts';
 import { keptLine, pickOffers } from './steps.ts';
+import { signInLine, signInMoves } from './sign-in-moves.ts';
 import { readCursor } from '../cursor/cursor-mcp.ts';
 import * as roots from '../roots/roots.ts';
 import { ensureCommonjs } from '../apply/file-steps.ts';
@@ -161,10 +162,11 @@ function applyCursorOffer(context: ApplyCtx, cursorOffer: CursorOffer, answer: s
     // the settings guards the plan adds say so before they are written, as install's plan does
     for (const step of builtPlan.steps) if (step.op === 'settings-env' || step.op === 'deny-read') log(renderLine(step).trim());
     const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
-    // the plan's notes and its fetch are the built plan's to hand on
+    // the plan's notes and its fetch are the built plan's to hand on: a server moved onto the shared sign-in needs both
     for (const note of builtPlan.notes) log(`note   ${note}`);
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
     log(`${result.failed ? 'FAILED' : 'ok    '} ${cursorOffer.id}: set up for Cursor too`);
+    if (!result.failed) for (const move of signInMoves(builtPlan.oauth, cursorOffer.signIns, builtPlan.os)) log(signInLine(move));
     return !result.failed;
 }
 

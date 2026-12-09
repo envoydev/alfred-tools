@@ -42,7 +42,7 @@ test('ids picked by hand keep their order rule; an id not offered stays in the f
     assert.deepStrictEqual(steps.map((step) => step.ids), [[launcher.id, pin.id, 'mcp:nothing~local'].join(','), retiredPlugin.id]);
 });
 
-const cursorOffer = { id: 'cursor-offer:/r', family: 'project', root: '/r', list: '/r/mcps.json', servers: [{ name: 'memory', scope: 'project' }, { name: 'serena', scope: 'local' }], taken: [], needs: null };
+const cursorOffer = { id: 'cursor-offer:/r', family: 'project', root: '/r', list: '/r/mcps.json', servers: [{ name: 'memory', scope: 'project' }, { name: 'serena', scope: 'local' }], taken: [], needs: null, signIns: [] };
 
 test('a Cursor answer rides the first step, which says it, and is never on a removal\'s call', () =>
 {

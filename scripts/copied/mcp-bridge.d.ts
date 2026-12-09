@@ -2,6 +2,7 @@
 import type * as Helper from './mcp-headers.js';
 
 export declare const BRIDGE_VERSION: number;
+export declare const CLIENT_METADATA: string[];
 export declare const NEEDS_HELPER: number;
 export declare const CREDENTIAL: RegExp;
 export interface TemplateName { name: string; optional: boolean }

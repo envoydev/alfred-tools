@@ -1,11 +1,14 @@
-// The shared sign-in form of 0.5.0-0.12.x (spec D5, ruling 12), mcp-remote with its sign-in kept in the family's root:
-// read to recognise it, never written since 0.13.0 (sign-in-direct moves it to plain http). mcp-remote's pin is the bridge's.
+// One sign-in for both apps (spec D5, ruling 12): the mcp-remote form with its sign-in kept in the family's root, its
+// client registered as SIGN_IN_CLIENT.name (0.13.1, ruling 14).
 import { throughCmd } from '../core/cmd-line.ts';
-import { slashes } from './platform.ts';
-import { ALWAYS_LOAD_KEY, SIGN_IN_FORM } from './constants.ts';
+import { FILES } from '../core/constants.ts';
+import { pathFor, slashes } from './platform.ts';
+import { SIGN_IN_CLIENT } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog, CatalogPackage } from '../catalog/types.ts';
 import type { SignInParts } from './types.ts';
+
+// ---- one sign-in for both apps (spec D5, ruling 12) ----------------------------------------------------------------
 
 // mcp-remote's pin and cut-off, which the catalog keeps once, on sentry's bridge route; tests/catalog.test.ts holds that
 // route and its pinned mcp-remote, so a catalog without them is a broken one.
@@ -14,6 +17,58 @@ export function mcpRemotePackage(catalog: Catalog): CatalogPackage
     const packageSpec = catalog.byId.get('sentry')?.routes.bridge?.package;
     if (!packageSpec) throw new Error("the catalog has no sentry bridge route, whose package is mcp-remote's pin");
     return packageSpec;
+}
+
+// A hosted route picked with no key, for Claude Code and Cursor: mcp-remote with its sign-in kept in the family's root
+// (MCP_REMOTE_CONFIG_DIR), so both apps share one OAuth sign-in. The pin and cut-off are the catalog's mcp-remote, the
+// bridge route's package. Windows launches npx through cmd /c, as every npx entry.
+export function signInFormOf(url: string, root: string, catalog: Catalog, context: { platform?: string | undefined } | null | undefined): ServerEntry
+{
+    const packageSpec = mcpRemotePackage(catalog);
+    const args = ['-y', `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata];
+    const platform = context?.platform ?? '';
+    const launch = platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...args] } : { command: 'npx', args };
+    return { type: 'stdio', ...launch, env: { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root, platform) } };
+}
+
+// The folder mcp-remote is pointed at for a root: <root>/oauth, so its sign-ins sit in <root>/oauth/mcp-remote-v1/.
+export const signInHomeOf = (root: string, platform: string): string => pathFor(platform).join(root, FILES.signInHome);
+
+// The root a sign-in folder serves: the folder above <root>/oauth; a 0.5.0-0.12.x form points at the root itself.
+export function signInRootOf(dir: string): string
+{
+    const parts = slashes(dir).split('/');
+    if (parts.at(-1) !== FILES.signInHome) return dir;
+    return dir.slice(0, dir.length - FILES.signInHome.length - 1);
+}
+
+// Whether a shared sign-in entry registers its client under SIGN_IN_CLIENT.name, from a folder of that form's own.
+export function isNamedSignIn(entry: ServerEntry | null | undefined): boolean
+{
+    const parts = signInParts(entry);
+    if (!entry || !parts) return false;
+    const args = (entry.args || []).map(String);
+    const at = args.indexOf(SIGN_IN_CLIENT.flag);
+    return at >= 0 && args[at + 1] === SIGN_IN_CLIENT.metadata && signInRootOf(parts.dir) !== parts.dir;
+}
+
+// A shared sign-in entry as read, moved to the named form: the same launch and pin, the URL given (else its own), any
+// client metadata flag it had replaced by SIGN_IN_CLIENT's, and its folder <root>/oauth for the root given (else its own
+// root). null for an entry in another form.
+export function namedSignInOf(entry: ServerEntry | null | undefined, options: { url?: string; root?: string; platform: string }): ServerEntry | null
+{
+    const parts = signInParts(entry);
+    if (!entry || !parts) return null;
+    const url = options.url ?? parts.url;
+    const kept: string[] = [];
+    const args = (entry.args || []).map(String);
+    for (let index = 0; index < args.length; index += 1)
+    {
+        if (args[index] === SIGN_IN_CLIENT.flag) { index += 1; continue; }
+        kept.push(args[index] === parts.url ? url : String(args[index]));
+    }
+    const root = options.root ?? signInRootOf(parts.dir);
+    return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata], env: { ...(entry.env || {}), MCP_REMOTE_CONFIG_DIR: signInHomeOf(root, options.platform) } };
 }
 
 // The shared sign-in form's parts: npx (through cmd /c too) running mcp-remote@<v> on an http(s) URL, with
@@ -38,35 +93,3 @@ export function signInParts(entry: ServerEntry | null | undefined): SignInParts 
     return typeof dir === 'string' && dir ? { url, dir, pin } : null;
 }
 
-
-// The plain http form of a shared sign-in entry (sign-in-direct, 0.13.0): its URL, with the key only Claude Code reads
-// (alwaysLoad) kept as read. null for any other entry.
-export function directFormOf(entry: ServerEntry | null | undefined): ServerEntry | null
-{
-    const parts = signInParts(entry);
-    if (!entry || !parts) return null;
-    return { type: 'http', url: parts.url, ...(Object.hasOwn(entry, ALWAYS_LOAD_KEY) ? { [ALWAYS_LOAD_KEY]: entry[ALWAYS_LOAD_KEY] } : {}) };
-}
-
-// What the move to plain http drops from a shared sign-in entry: the mcp-remote arguments the plugin did not write, as one
-// item, then each env name it did not write. [] for an entry with none, or one in another form.
-export function droppedOptions(entry: ServerEntry | null | undefined): string[]
-{
-    const parts = signInParts(entry);
-    if (!entry || !parts) return [];
-    let args = (entry.args || []).map(String);
-    if (throughCmd(entry.command || '', args)) args = args.slice(2);
-    const own = new Set<string>([SIGN_IN_FORM.yes, parts.pin, parts.url]);
-    const extra = args.filter((argument) => !own.has(argument));
-    const env = Object.keys(entry.env || {}).filter((name) => !(SIGN_IN_FORM.env as readonly string[]).includes(name));
-    return [...(extra.length ? [extra.join(' ')] : []), ...env];
-}
-
-// The note for those dropped options, '' when there are none: '; it drops a and b, which plain http cannot carry'.
-export function droppedText(entry: ServerEntry | null | undefined): string
-{
-    const dropped = droppedOptions(entry);
-    if (!dropped.length) return '';
-    const named = dropped.length > 1 ? `${dropped.slice(0, -1).join(', ')} and ${dropped.at(-1)}` : dropped.join('');
-    return `; it drops ${named}, which plain http cannot carry`;
-}

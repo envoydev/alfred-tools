@@ -1965,12 +1965,18 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
 - It names the MCP client to the server as `<client> (via mcp-remote <version>)`, so Claude Code reaches it as
   `claude-code (via mcp-remote <version>)`.
 - `--static-oauth-client-metadata '<json>'` is spread over the client metadata after `client_name`, so a
-  `client_name` there replaces the default (read in the source, not run). A sign-in already kept in
-  `mcp-remote-v1/` holds its registered client until it is made again.
-- So a keyless hosted route set up for Claude Code and Cursor (the shared sign-in, `signInFormOf`,
-  `scripts/entries/sign-in.ts`) acts under 'MCP CLI Proxy', while a route set up for Claude Code alone stays plain
+  `client_name` there replaces the default. Run on 0.17.2 against the matrix's OAuth stub (M3, 2026-12-09): the
+  registration body held `"client_name":"Claude Code"` and no 'MCP CLI' text; `client_uri` (mcp-cli's repository),
+  `software_id` and `software_version` stay mcp-remote's.
+- A saved client is reused whatever the flag says: `clientInformation()` reads `client_info.json` from the folder of the
+  URL's hash (`getServerUrlHash`: the URL and the auth options, not the client metadata), so a sign-in already kept in
+  `mcp-remote-v1/` keeps its registered client. The named form (0.13.1) points `MCP_REMOTE_CONFIG_DIR` at `<root>/oauth`,
+  so its client is registered afresh.
+- The sign-in binary `mcp-remote-client` names its client 'MCP CLI Client' (`dist/client.js`) and takes the same flag;
+  the tokens it saves serve the proxy, so it gets the flag too. So does the bridge (bridge 6): with a key the server
+  refuses, mcp-remote falls back to its own OAuth sign-in (nothing in 0.17.2 skips it when an Authorization header is
+  set).
+- So, before 0.13.1, a keyless hosted route set up for Claude Code and Cursor (the shared sign-in, `signInFormOf`,
+  `scripts/entries/sign-in.ts`) acted under 'MCP CLI Proxy', while a route set up for Claude Code alone stays plain
   `http`, signed in by Claude Code itself. Whether a service then shows the user alone, or a client name beside the
   user, is the service's own labelling and is NOT RUN: it needs a real account there.
-- 0.13.0 writes that route as plain `http` in both apps (the user's ruling, 2026-12-09), and the `sign-in-direct`
-  upgrade moves a shared sign-in back to it. Each app then registers its own OAuth client; what name a service shows
-  for Claude Code's or Cursor's own client is NOT RUN, for the same reason.

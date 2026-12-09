@@ -18,6 +18,7 @@ import * as kept from '../../scripts/core/kept.ts';
 import * as roots from '../../scripts/roots/roots.ts';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import * as fake from '../fake-mcp-http.ts';
+import * as fakeOauth from '../fake-oauth-http.ts';
 import { writeJson } from '../helpers.ts';
 import type { ServerEntry } from '../../scripts/core/types.ts';
 import type { McpsList } from '../../scripts/mcps-list/types.ts';
@@ -26,7 +27,7 @@ import { keepWritten } from '../proof/matrix-keep.ts';
 import { makeCtx, checkUpdates } from '../../scripts/update/check.ts';
 import { applyUpdates } from '../../scripts/update/apply.ts';
 import * as inventory from '../../scripts/inventory/inventory.ts';
-import { NETWORK, START_MS, expand, skipAll, stop, which, fill } from './matrix-helpers.ts';
+import { NETWORK, START_MS, approveProjectServers, expand, skipAll, stop, which, trust, fill } from './matrix-helpers.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-cursor-'));
 const h = new Harness({ root });
@@ -138,6 +139,125 @@ test('M1 install for both: each entry is the same in its app files and its list;
     assert.ok(cursorEntry(hh, p, { name: 'playwright-chrome', scope: 'local' }), 'the local entry is in .cursor/mcp.json');
     assert.match(r.rendered, /\.cursor\/mcp\.json now holds this machine's local servers; add it to \.gitignore/);
     assert.deepStrictEqual(hh.realUntouched().changed, [], 'the real home and account are untouched');
+});
+
+// The one sign-in for both apps (spec M3, D5, F13): mcp-remote's real package, a stub vendor, and a stand-in browser
+test('M3 one sign-in for both apps: one /authorize for two starts, one refresh for two renewals, a second account signs in with none', { skip: skipAll, timeout: 900000 }, async (t) =>
+{
+    if (process.platform !== 'darwin') return t.skip(`NOT RUN: the stand-in browser replaces macOS's open; this is ${process.platform}`);
+    // mcp-remote renews a token 60 s before it ends (TOKEN_EXPIRY_MARGIN_MS): a 70 s token is due 10 s after it is issued
+    const s = await fakeOauth.oauthStub({ ttl: 70 });
+    try
+    {
+        const catalog = fakeOauth.stubOAuthCatalog(s.port);
+        const hh = new Harness({ root: path.join(root, 'm3') });
+        const p = hh.project('m3');
+        const r = hh.run(p, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'project', token: false } } }, { catalog });
+        assert.deepStrictEqual(r.plan.errors, [], r.rendered);
+        assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`);
+        const projRoot = path.join(p, '.alfred-tools');
+        const c = readJson(path.join(p, '.mcp.json')).mcpServers.atlassian;
+        const k = readJson(path.join(p, '.cursor', 'mcp.json')).mcpServers.atlassian;
+        assert.deepStrictEqual(k, c, 'Claude Code and Cursor hold the same entry');
+        assert.strictEqual(c.env.MCP_REMOTE_CONFIG_DIR, path.join(projRoot, 'oauth'), 'the sign-in folder is the project root\'s oauth/');
+        assert.ok(c.args.includes(`${s.base}${fakeOauth.MCP_PATH}`), JSON.stringify(c.args));
+
+        // mcp-remote into the throwaway npm cache, as the command runs fetch.ts
+        if (r.report.fetchFile)
+        {
+            const f = await hh.fetch(r.report.fetchFile);
+            if (f.warnings.some((w) => NETWORK.test(w))) return t.skip(`NOT RUN: no network (${f.warnings[0]!.slice(0, 160)})`);
+        }
+        // the stand-in browser, first on PATH
+        const bin = path.join(hh.root, 'browser-bin');
+        fs.mkdirSync(bin, { recursive: true });
+        fs.writeFileSync(path.join(bin, 'open'), fakeOauth.BROWSER_SCRIPT, { mode: 0o755 });
+        const browserLog = path.join(hh.root, 'browser.log');
+        const env = { ...hh.env, PATH: `${bin}${path.delimiter}${hh.env.PATH}`, PT_BROWSER_LOG: browserLog };
+        const LIST = [{ method: 'tools/list', params: {} }];
+        const both = () => Promise.all([session(c, p, LIST, env), session(k, p, LIST, env)]);
+        const toolsOf = (g: Session) => (g.ok ? g.results![1]!.tools.map((x) => x.name) : g.why);
+
+        // 1. both apps start together, signed out: one browser leg
+        const first = await both();
+        if (first.some((g) => !g.ok && NETWORK.test(g.why!) && !/127\.0\.0\.1/.test(g.why!))) return t.skip(`NOT RUN: no network (${first.map((g) => g.why).join(' | ').slice(0, 200)})`);
+        t.diagnostic(`first start: hits ${JSON.stringify(s.hits)}, grants ${JSON.stringify(s.grants)}; browser: ${fs.existsSync(browserLog) ? fs.readFileSync(browserLog, 'utf8').trim() : 'never opened'}`);
+        assert.deepStrictEqual(first.map(toolsOf), [['probe_tool'], ['probe_tool']], 'both list tools');
+        assert.strictEqual(s.hits['/authorize'], 1, 'one sign-in for the two starts');
+        // the client the vendor registered - the name a service shows beside the user's (ruling 14)
+        t.diagnostic(`registrations: ${JSON.stringify(s.registrations)}`);
+        assert.ok(s.registrations.length >= 1, 'mcp-remote registered a client');
+        assert.deepStrictEqual(s.registrations.map((meta) => meta['client_name']), s.registrations.map(() => 'Claude Code'), 'every registration is named Claude Code');
+        assert.ok(!JSON.stringify(s.registrations).includes('MCP CLI'), 'no registration carries mcp-remote\'s own name');
+
+        // 2. the tokens are mcp-remote's files in the root, ignored by git, and sessions are denied them
+        const store = path.join(projRoot, 'oauth', 'mcp-remote-v1');
+        const names = fs.readdirSync(store); // names only - never opened
+        assert.ok(names.some((n) => n.endsWith('_tokens.json')), `a tokens file in ${store}: ${names.join(', ')}`);
+        const ignored = spawnSync('git', ['check-ignore', '-q', path.join(store, names.find((n) => n.endsWith('_tokens.json'))!)], { cwd: p });
+        assert.strictEqual(ignored.status, 0, 'git ignores the token files');
+        const settings = readJson(path.join(hh.account, 'settings.json')) || {};
+        assert.ok(((settings.permissions || {}).deny || []).includes('Read(//**/mcp-remote-v1/**)'), `the deny rule: ${JSON.stringify(settings.permissions)}`);
+
+        // 3. once the access token is due for renewal, both start together again: one renewal
+        await new Promise((res) => setTimeout(res, 12000));
+        const refreshBefore = s.grants.filter((g) => g === 'refresh_token').length;
+        const second = await both();
+        const refreshes = s.grants.filter((g) => g === 'refresh_token').length - refreshBefore;
+        t.diagnostic(`second start: hits ${JSON.stringify(s.hits)}, refresh grants ${refreshes}`);
+        assert.deepStrictEqual(second.map(toolsOf), [['probe_tool'], ['probe_tool']], 'both list tools after the renewal');
+        assert.strictEqual(s.hits['/authorize'], 1, 'no new sign-in');
+        assert.strictEqual(refreshes, 1, 'one refresh for the two starts');
+
+        // 4. a second Claude account of the same machine user: Claude Code itself starts the project's entry, no sign-in
+        const acct2 = path.join(hh.root, 'account2');
+        fs.mkdirSync(acct2, { recursive: true });
+        approveProjectServers(acct2);
+        const h2 = { env: { ...env, CLAUDE_CONFIG_DIR: acct2 } };
+        trust(h2, p);
+        const got = await fake.claude(p, ['mcp', 'get', 'atlassian'], h2.env, 240000);
+        const status = (got.out.split('\n').find((l) => /Status:/.test(l)) || '').trim();
+        t.diagnostic(`second account: ${status}; hits ${JSON.stringify(s.hits)}`);
+        assert.match(status, /Connected/, got.out);
+        assert.strictEqual(s.hits['/authorize'], 1, 'the second account signed in with none');
+        assert.deepStrictEqual(hh.realUntouched().changed, [], 'the real home and account are untouched');
+    }
+    finally { await s.close(); }
+});
+
+// M5's sign-in part (spec M5): on Windows the shared sign-in entry, with the `cmd /c npx` wrapper and a Windows
+// MCP_REMOTE_CONFIG_DIR, starts and registers its client with the stub under the name it carries - the JSON value passes
+// cmd's quoting whole (ruling 14). The sign-in itself is M3's, on macOS.
+test('M5 Windows: the shared sign-in entry starts through cmd /c npx and registers its client as Claude Code', { skip: skipAll || (process.platform === 'win32' ? false : 'NOT RUN: Windows only - M5 runs in the Windows VM'), timeout: START_MS }, async (t) =>
+{
+    const s = await fakeOauth.oauthStub({ ttl: 70 });
+    try
+    {
+        const hh = new Harness({ root: path.join(root, 'm5') });
+        const p = hh.project('m5');
+        const r = hh.run(p, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'project', token: false } } }, { catalog: fakeOauth.stubOAuthCatalog(s.port) });
+        assert.deepStrictEqual(r.plan.errors, [], r.rendered);
+        assert.strictEqual(r.report.failed, null, r.text);
+        const c = readJson(path.join(p, '.mcp.json')).mcpServers.atlassian;
+        assert.deepStrictEqual(readJson(path.join(p, '.cursor', 'mcp.json')).mcpServers.atlassian, c, 'the same entry in both apps');
+        assert.ok(/cmd(\.exe)?$/i.test(c.command) && c.args.slice(0, 2).join(' ').toLowerCase() === '/c npx', `the cmd /c npx wrapper: ${JSON.stringify(c)}`);
+        assert.strictEqual(c.env.MCP_REMOTE_CONFIG_DIR, path.join(p, '.alfred-tools', 'oauth'));
+        if (r.report.fetchFile)
+        {
+            const f = await hh.fetch(r.report.fetchFile);
+            if (f.warnings.some((w) => NETWORK.test(w))) return t.skip(`NOT RUN: no network (${f.warnings[0]!.slice(0, 160)})`);
+        }
+        const started = session(c, p, [{ method: 'tools/list', params: {} }]);
+        const child = children[children.length - 1]!;
+        const deadline = Date.now() + 240000;
+        while (!s.registrations.length && Date.now() < deadline) await new Promise((res) => setTimeout(res, 500));
+        stop(child);
+        await started;
+        t.diagnostic(`hits ${JSON.stringify(s.hits)}; registrations ${JSON.stringify(s.registrations)}`);
+        assert.ok(s.hits['/.well-known/oauth-authorization-server']! >= 1, `mcp-remote reached the metadata: ${JSON.stringify(s.hits)}`);
+        assert.deepStrictEqual(s.registrations.map((meta) => meta['client_name']), ['Claude Code'], 'the client is registered as Claude Code');
+    }
+    finally { await s.close(); }
 });
 
 // Cursor's CLI: PT_CURSOR_AGENT, else `cursor-agent` on PATH. Without it M2 and M7 are NOT RUN.

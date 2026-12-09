@@ -14,7 +14,7 @@ const BANNER_LINES = [
 
 test('the entries are the ten command scripts, in the order the plan names them', () =>
 {
-    assert.deepStrictEqual([...ENTRIES], ['plan', 'update', 'fix', 'prereq', 'tmpdir', 'table', 'inventory', 'fetch', 'apply']);
+    assert.deepStrictEqual([...ENTRIES], ['plan', 'update', 'fix', 'prereq', 'tmpdir', 'table', 'inventory', 'fetch', 'sign-in', 'apply']);
 });
 
 test('compareDist names a missing, a changed and an extra file, and nothing else', () =>

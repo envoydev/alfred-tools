@@ -1,4 +1,4 @@
-// alfred-tools mcp-bridge 5
+// alfred-tools mcp-bridge 6
 'use strict';
 // The bridge a hosted route of runtime 'bridge' registers (0.4.0): `node <root>/mcp-bridge.js <url template> <KEY_NAME>
 // <SCHEME> <package@version> [<global root>] [--header NAME=VAR | --header NAME:value]...`. A hosted server whose URL holds a per-project value - Sentry's
@@ -36,7 +36,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const BRIDGE_VERSION = 5;
+const BRIDGE_VERSION = 6;
 const NEEDS_HELPER = 4;
 // a copy of scripts/keys/keys.ts isCredentialName's test (tests/lint.ts checks the two are equal)
 const CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
@@ -48,6 +48,11 @@ const FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
 const ENV_PREFIX = 'PT_BRIDGE_H';
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const ARG_RULE = /^[A-Za-z0-9_./:@+,=${}-]+$/;
+// The name mcp-remote registers its OAuth client under (bridge 6): a key the server refuses sends mcp-remote into its own
+// sign-in, whose client it names 'MCP CLI Proxy'. The same pair as the shared sign-in's (scripts/entries/constants.ts,
+// SIGN_IN_CLIENT; tests/sign-in-name.test.ts checks the two are equal). A fixed value, so it is added after ARG_RULE's check,
+// which is for the values a user gives.
+const CLIENT_METADATA = ['--static-oauth-client-metadata', '{"client_name":"Claude Code"}'];
 const PLACEHOLDER = /^\{([^{}?]*)(\?)?\}$/;
 const USAGE = 'usage: node mcp-bridge.js <url template> <KEY_NAME> <SCHEME> <package@version> [<root>] [--header NAME=VAR | --header NAME:value]...';
 const PLAIN = 'is not a plain name (letters, digits, _ . -)';
@@ -222,6 +227,7 @@ function launch(argv, env, { dir, platform, helper } = {})
     }
     const tail = ['-y', pkg, filled.url, '--header', 'Authorization:${PT_BRIDGE_AUTH}', ...pairArgs, '--transport', 'http-only'];
     if (tail.some((a) => !ARG_RULE.test(a))) return { error: USAGE };
+    tail.push(...CLIENT_METADATA);
     const win = platform === 'win32';
     return {
         url: filled.url,
@@ -321,4 +327,4 @@ function main()
 
 if (require.main === module) main();
 
-module.exports = { BRIDGE_VERSION, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames, fillTemplate, launch, runChain, parseRun, runLaunch };
+module.exports = { BRIDGE_VERSION, CLIENT_METADATA, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames, fillTemplate, launch, runChain, parseRun, runLaunch };

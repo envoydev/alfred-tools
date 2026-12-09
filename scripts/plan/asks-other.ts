@@ -165,10 +165,10 @@ export function driftQuestion(driftAsk: DriftAsk): Asked<string>
 
 // cursor-offer (spec D9): update's offer, once per root, to set up for Cursor the servers its list has for Claude Code
 // only. The id names the root, so the answer goes back as --input cursor-offer:<root>=set|declined.
-export function cursorOfferQuestion(root: string, serverCount: number | string): Asked<string>
+export function cursorOfferQuestion(root: string, serverCount: number | string, signIns: string[] = []): Asked<string>
 {
     const options = [
-        { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do`, value: 'set' },
+        { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do${signIns.length ? `; ${signIns.join(', ')} move to one browser sign-in shared with Cursor - sign in once before your next session` : ''}`, value: 'set' },
         { label: 'Not now', description: 'nothing changes, and update does not ask again for this root', value: 'declined' },
     ];
     return {
@@ -251,6 +251,9 @@ export const STATIC = {
     removeFirst: { id: 'remove-first', header: 'Remove', multiSelect: false, question: 'Remove what?', options: [
         { label: `Pick which${RECOMMENDED_SUFFIX}`, description: 'choose the servers to remove' },
         { label: 'Cancel', description: 'nothing is removed' } ] },
+    signInNow: { id: 'sign-in-now', header: 'Sign in', multiSelect: false, question: 'Sign in to the new server now?', options: [
+        { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: 'opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor' },
+        { label: 'At the next session start', description: 'its first start then opens the browser inside Claude Code\'s 30-second limit, and /mcp reconnects it after' } ] },
     fixOffer: { id: 'fix-offer', header: 'Fix', multiSelect: false, question: 'Apply the fixes found?', options: [
         { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: 'apply every fix listed that can be applied' },
         { label: 'Pick which', description: 'choose among them' },

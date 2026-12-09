@@ -11,7 +11,7 @@ import * as account from '../scripts/core/account.ts';
 import crypto from 'node:crypto';
 import { MARKER, maskCredentials } from '../scripts/core/kept.ts';
 import * as roots from '../scripts/roots/roots.ts';
-import { signInFormOf } from './legacy-sign-in.ts';
+import { signInFormOf } from '../scripts/entries/sign-in.ts';
 import type { World } from './types.ts';
 import type { BuildOptions, Inventory, InvRegistration, PluginRow } from '../scripts/inventory/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';

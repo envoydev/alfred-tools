@@ -5,6 +5,7 @@ import { logicalRoot, formatRoot } from '../../entries/locations.ts';
 import { contextArgAt } from '../../entries/entry.ts';
 import { fetchStep } from '../../entries/names.ts';
 import { excludeArgAt } from '../../entries/exclude.ts';
+import * as roots from '../../roots/roots.ts';
 import * as serenaConfig from '../../apply/serena-config.ts';
 import { keyOf } from '../../inventory/inventory.ts';
 import { deepEqual } from '../../core/json-file.ts';
@@ -20,13 +21,15 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
 {
     const { row, route, current, listedClients, routeId, scope, name } = base;
     const { fresh, rootStr, ensure, dataAbs } = built;
-    const { form, clients } = cursor;
+    const { form, clients, signInRoot } = cursor;
     const { bridge, launcher, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
     // a launch the cache may not hold yet is fetched once it is written (entries/names.ts fetchStep says why); a change that
     // keeps the package, such as a location or a name, fetches nothing
     const fetch = fetchStep(name, entry, row.id, current && current.entry);
     const contextFile = entry.args?.[contextArgAt(entry)];
     const uses: RootUses = { helper: Boolean(entry.headersHelper) || bridge || launcher, bridge: bridge || launcher || form === 'two', serenaContext: contextFile === undefined ? undefined : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : undefined, keyFile, keyName, keyNames, data: dataAbs };
+    // the shared sign-in's folder sits in the family's root: the root is written (its .gitignore) like any other
+    const signInUse = () => { if (signInRoot !== null) context.uses.push({ family: roots.familyOf(scope), root: signInRoot }); };
     // the apps and the form this registration is listed with (plan/lists.ts)
     const record = () => { const registrationKey = keyOf('mcp', name, scope); if (context.clientsFor) context.clientsFor.set(registrationKey, clients); if (context.formFor) context.formFor.set(registrationKey, form); };
     // a bridge or launcher step says whether its names are filled: the apply's background start skips one that cannot start yet
@@ -38,6 +41,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
         serenaLine();
         if (reconnect) out.reconnect.push(reconnect);
         useRoots(context, scope, uses);
+        signInUse();
         record();
         const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
         if (configInit) out.steps.push(configInit);
@@ -61,6 +65,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     serenaLine();
     if (reconnect) out.reconnect.push(reconnect);
     useRoots(context, scope, uses);
+    signInUse();
     record();
     if (row.locations && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), 'local', context).value !== ensure)
         out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
