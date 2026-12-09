@@ -338,6 +338,9 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
   From 0.12 or earlier (and 0.13.0, which gave each app its own sign-in), `/alfred-tools:update` offers `sign-in-name`:
   the server moves to the named sign-in in a new folder, and you sign in once more. The old `<root>/mcp-remote-v1/`
   is then unused, and you may delete it.
+- **Atlassian v2.** New installs use `https://mcp.atlassian.com/v2/mcp`, Atlassian's recommended endpoint; from
+  2027-03-01 a v1 connection serves v2's tools, and a client may have to sign in afresh. For a server still on a v1
+  endpoint, `/alfred-tools:update` offers `atlassian-v2`, which moves it to v2 in both apps; you sign in once more.
 
 - **Where the sign-in lives.** `<root>/oauth/mcp-remote-v1/`, one set of `<hash>_*` files per server. They are tokens: the
   plugin never reads, prints or copies them, and the root's `.gitignore` keeps them out of git. Where git would commit

@@ -885,6 +885,19 @@
       "steps": "signInNameCursorSteps",
       "verifiedOn": "this build: tests/sign-in-name.test.ts, and the matrix's shared sign-in case against mcp-remote 0.17.2 (2026-12-09)",
       "source": "docs/sources.md 'mcp-remote - the name a service sees (read 2026-12-09, the npm tarballs of 0.16.7 and 0.17.2)'; the user's rulings, 2026-12-09 ('this program is exists to have single login for both Cursor and Claude', 'YOU MUST BE SURE THAT RESTORING WILL NOT USE THAT \"MCP PROXY\"')"
+    },
+    {
+      "id": "atlassian-v2",
+      "upgrade": "0.13.2",
+      "tool": ["atlassian"],
+      "os": ["darwin", "linux", "win32"],
+      "kind": "registration",
+      "symptom": "an atlassian server on one of Atlassian's v1 endpoints (/v1/mcp, /v1/mcp/authv2, /v1/sse): v2 is the recommended one, and from 2027-03-01 a v1 connection serves v2's tools, where a client may have to clear its saved client to sign in; the entry moves to the catalog's v2 URL in Claude Code, the list and Cursor, a shared sign-in to the named form, and each app signs in once more",
+      "detect": "atlassianV2Detect",
+      "fix": "atlassianV2Fix",
+      "steps": "atlassianV2CursorSteps",
+      "verifiedOn": "this build: tests/atlassian-v2.test.ts (2026-12-09)",
+      "source": "docs/sources.md 'Atlassian - Rovo MCP server' (the support page and README, read 2026-12-09); the user's request, 2026-12-09 ('add usage of atlassian mcp v2, because v1 will be deprecated soon')"
     }
   ]
 }

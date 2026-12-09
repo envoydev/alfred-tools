@@ -8,7 +8,7 @@ export const ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
 export const FIX_ID = {
     context7KeyEnv: 'context7-key-env', context7AlwaysLoad: 'context7-always-load', sentryAuthEnv: 'sentry-auth-env', keyToLauncher: 'key-to-launcher', retiredServer: 'retired-server', macosConfig: 'macos-config', startTimeout: 'start-timeout',
     serenaContext: 'serena-context', serenaProjectFolder: 'serena-project-folder', listImport: 'list-import', retiredPlugin: 'retired-plugin', lspBinary: 'lsp-binary', readGuard: 'read-guard',
-    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name',
+    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2',
 } as const;
 
 // The answers that settle an open client-drift, in the order a line names them: 'leave' is never one.
@@ -40,3 +40,8 @@ export const CSHARP_SERVER = { command: 'csharp-ls', folder: ['.dotnet', 'tools'
 // The fix command's flags, each word with the FixArgs field it sets: one that stands alone, and one that takes the next word.
 export const SWITCH_FLAGS: ReadonlyMap<string, SwitchFlag> = new Map<string, SwitchFlag>([['--detect', 'detect'], ['--questions', 'questions'], ['--json', 'json']]);
 export const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([['--apply', 'apply'], ['--only', 'only'], ['--input', 'input'], ['--project', 'project'], ['--tmp', 'tmp'], ['--data', 'data']]);
+
+// Atlassian's v1 endpoints (/v1/mcp, /v1/mcp/authv2, /v1/sse): v2 is the recommended one, and from 2027-03-01 a v1
+// connection serves v2's tools, where a client may need to clear its saved client to sign in (docs/sources.md, 'Atlassian -
+// Rovo MCP server'). atlassian-v2 moves an entry to the catalog's v2 URL.
+export const ATLASSIAN_V1 = { row: 'atlassian', host: 'mcp.atlassian.com', pathPrefix: '/v1/' } as const;

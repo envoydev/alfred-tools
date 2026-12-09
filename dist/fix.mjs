@@ -3762,7 +3762,8 @@ var FIX_ID = {
   helperForeign: "helper-foreign",
   helperForeignFile: "helper-foreign-file",
   helperMissing: "helper-missing",
-  signInName: "sign-in-name"
+  signInName: "sign-in-name",
+  atlassianV2: "atlassian-v2"
 };
 var DRIFT_SETTLING = ["restore", "keep", "drop"];
 var LAUNCHER_SCOPES = ["local", "user"];
@@ -3776,6 +3777,7 @@ var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules}
 var CSHARP_SERVER = { command: "csharp-ls", folder: [".dotnet", "tools"], runtime: "dotnet" };
 var SWITCH_FLAGS = /* @__PURE__ */ new Map([["--detect", "detect"], ["--questions", "questions"], ["--json", "json"]]);
 var VALUE_FLAGS = /* @__PURE__ */ new Map([["--apply", "apply"], ["--only", "only"], ["--input", "input"], ["--project", "project"], ["--tmp", "tmp"], ["--data", "data"]]);
+var ATLASSIAN_V1 = { row: "atlassian", host: "mcp.atlassian.com", pathPrefix: "/v1/" };
 
 // scripts/fix/common.ts
 var fixOf = (context, id) => context.catalog.fixes.find((fixRow) => fixRow.id === id);
@@ -5924,7 +5926,7 @@ function restoreLauncherSteps(step, context, notes = []) {
 }
 function openDriftsOf(finding2, found) {
   const drifts = found.filter((candidate) => candidate.id === FIX_ID.clientDrift && candidate.name === finding2.name && candidate.scope === finding2.scope);
-  if (finding2.id === FIX_ID.signInName) return drifts;
+  if (finding2.id === FIX_ID.signInName || finding2.id === FIX_ID.atlassianV2) return drifts;
   return finding2.id === FIX_ID.keyToLauncher ? drifts.filter((candidate) => candidate.app === "claude" || finding2.listOnly === true) : [];
 }
 var waitsForDrift = (finding2, found) => openDriftsOf(finding2, found).length > 0;
@@ -6512,6 +6514,35 @@ function context7AlwaysLoadDetect(context) {
 }
 var context7AlwaysLoadFix = (entry) => ({ ...entry, [ALWAYS_LOAD_KEY]: false });
 
+// scripts/fix/list-entry-move.ts
+function listEntryMoveSteps(finding2, context, move, reason) {
+  const list = fieldOf(finding2, "list");
+  const read2 = readList(list);
+  const server = read2 && !read2.state ? read2.servers.find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope) : void 0;
+  if (!server) throw new Error(`${finding2.name}: not in ${list} any more - nothing written`);
+  const entry = move(server.entry);
+  if (!entry) throw new Error(`${finding2.name}: ${list} no longer holds the form ${finding2.id} moves - nothing written`);
+  const family = fieldOf(finding2, "family");
+  const place = { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} };
+  const cursorFile = fileFor(family, place);
+  const why = refusal(readCursor(cursorFile));
+  if (why) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${cursorFile} ${why} - then run fix again`);
+  const said = `${finding2.name} (${server.scope}): ${reason}`;
+  const moved = { ...server, entry };
+  delete moved.cursorEntry;
+  const write = { op: "list-write", file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${said}` };
+  const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${said}` };
+  return [write, cursorWrite2];
+}
+function cursorOnlyServers(context) {
+  const claudeKeys = new Set(context.inventory.registrations.map((registration) => serverKey(registration)));
+  const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => list && !list.note && !list.old ? [list] : []);
+  return usable.flatMap((list) => list.servers.flatMap((server) => {
+    const clients = server.clients ?? [];
+    return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
+  }));
+}
+
 // scripts/fix/sign-in-name.ts
 var WHY = `mcp-remote names its OAuth client 'MCP CLI Proxy' unless told otherwise, and a service shows that name beside yours on what it writes`;
 function coveredOAuth(context, row, route) {
@@ -6554,16 +6585,12 @@ function httpFindings(context) {
   });
 }
 function cursorOnlyFindings2(context) {
-  const claudeKeys = new Set(context.inventory.registrations.map((registration) => serverKey(registration)));
-  const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => list && !list.note && !list.old ? [list] : []);
-  return usable.flatMap((list) => list.servers.flatMap((server) => {
-    const clients = server.clients ?? [];
-    if (!clients.includes("cursor") || clients.includes("claude") || claudeKeys.has(serverKey(server))) return [];
-    const found = unnamedText(context, server.row ?? null, server.route ?? null, server.entry, "kept for Cursor alone, ");
+  return cursorOnlyServers(context).flatMap(({ server, file }) => {
+    const found = server.entry ? unnamedText(context, server.row ?? null, server.route ?? null, server.entry, "kept for Cursor alone, ") : null;
     if (!found) return [];
     const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
-    return [finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: list.file, family: familyOf(server.scope) })];
-  }));
+    return [finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope) })];
+  });
 }
 function signInNameFix(entry, finding2, context) {
   const named = namedSignInOf(entry, { platform: context.platform });
@@ -6573,23 +6600,60 @@ function signInNameFix(entry, finding2, context) {
   return Object.hasOwn(entry, "alwaysLoad") ? { ...formed, alwaysLoad: entry["alwaysLoad"] } : formed;
 }
 function signInNameCursorSteps(finding2, context) {
-  const list = fieldOf(finding2, "list");
-  const read2 = readList(list);
-  const server = read2 && !read2.state ? read2.servers.find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope) : void 0;
-  if (!server) throw new Error(`${finding2.name}: not in ${list} any more - nothing written`);
-  const named = isNamedSignIn(server.entry) ? null : namedSignInOf(server.entry, { platform: context.platform });
-  if (!named) throw new Error(`${finding2.name}: no unnamed sign-in form in ${list} any more - nothing written`);
-  const family = fieldOf(finding2, "family");
-  const place = { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} };
-  const cursorFile = fileFor(family, place);
-  const why = refusal(readCursor(cursorFile));
-  if (why) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${cursorFile} ${why} - then run fix again`);
-  const reason = `${finding2.name} (${server.scope}): its sign-in registers as '${SIGN_IN_CLIENT.name}'`;
-  const moved = { ...server, entry: named };
-  delete moved.cursorEntry;
-  const write = { op: "list-write", file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${reason}` };
-  const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${reason}` };
-  return [write, cursorWrite2];
+  const move = (entry) => isNamedSignIn(entry) ? null : namedSignInOf(entry, { platform: context.platform });
+  return listEntryMoveSteps(finding2, context, move, `its sign-in registers as '${SIGN_IN_CLIENT.name}'`);
+}
+
+// scripts/fix/atlassian-v2.ts
+function v1UrlOf(entry) {
+  const url = entry?.url ?? signInParts(entry)?.url;
+  if (typeof url !== "string") return null;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  return parsed.host === ATLASSIAN_V1.host && parsed.pathname.startsWith(ATLASSIAN_V1.pathPrefix) ? url : null;
+}
+function v2UrlOf(context) {
+  const url = routeOf(context, { rowId: ATLASSIAN_V1.row, route: "remote" })?.url;
+  if (!url) throw new Error(`the catalog's ${ATLASSIAN_V1.row} row has no remote URL`);
+  return url;
+}
+function movedOf(entry, context) {
+  if (!v1UrlOf(entry)) return null;
+  const url = v2UrlOf(context);
+  if (signInParts(entry)) return namedSignInOf(entry, { url, platform: context.platform });
+  return { ...entry, url };
+}
+var textOf3 = (url, target, what = "") => `${what}it uses Atlassian's v1 endpoint ${url} - v2 is the recommended one, and from 2027-03-01 a v1 connection serves v2's tools, where a client may have to sign in afresh; it moves to ${target} now, and you sign in once more`;
+var covered = (row, route) => row === ATLASSIAN_V1.row && route === "remote";
+function atlassianV2Detect(context) {
+  const target = v2UrlOf(context);
+  const registered = registrationsOf(context, FIX_ID.atlassianV2).flatMap((registration) => {
+    const url = covered(registration.rowId, registration.route) ? v1UrlOf(registration.entry) : null;
+    return url ? [finding(FIX_ID.atlassianV2, registration, textOf3(url, target), { route: registration.route })] : [];
+  });
+  const inherited = inheritedOf(context, [ATLASSIAN_V1.row]).flatMap((registration) => {
+    const url = covered(registration.rowId, registration.route) ? v1UrlOf(registration.entry) : null;
+    return url ? [finding(FIX_ID.atlassianV2, registration, textOf3(url, target), { route: registration.route, blocked: `run /alfred-tools:update in ${fromHere(context.inventory, registration.from)}` })] : [];
+  });
+  const cursorOnly = cursorOnlyServers(context).flatMap(({ server, file }) => {
+    const url = covered(server.row ?? null, server.route) ? v1UrlOf(server.entry) : null;
+    if (!url) return [];
+    const found = textOf3(url, target, "kept for Cursor alone, ");
+    return [finding(FIX_ID.atlassianV2, { rowId: server.row ?? null, name: server.name, scope: server.scope }, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope) })];
+  });
+  return [...registered, ...inherited, ...cursorOnly];
+}
+function atlassianV2Fix(entry, finding2, context) {
+  const moved = movedOf(entry, context);
+  if (!moved) throw new Error(`${finding2.name}: no v1 endpoint any more - nothing written`);
+  return moved;
+}
+function atlassianV2CursorSteps(finding2, context) {
+  return listEntryMoveSteps(finding2, context, (entry) => movedOf(entry, context), `Atlassian's v2 endpoint`);
 }
 
 // scripts/fix/retired-server.ts
@@ -6684,6 +6748,7 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["sentryAuthEnvDetect", sentryAuthEnvDetect],
   ["keyToLauncherDetect", keyToLauncherDetect],
   ["signInNameDetect", signInNameDetect],
+  ["atlassianV2Detect", atlassianV2Detect],
   ["serenaContextDetect", serenaContextDetect],
   ["serenaBaseModesDetect", serenaBaseModesDetect],
   ["serenaProjectFolderDetect", serenaProjectFolderDetect],
@@ -6724,6 +6789,7 @@ var REGISTRATION_FIXES = /* @__PURE__ */ new Map([
   ["sentryAuthEnvFix", sentryAuthEnvFix],
   ["keyToLauncherFix", keyToLauncherFix],
   ["signInNameFix", signInNameFix],
+  ["atlassianV2Fix", atlassianV2Fix],
   ["serenaContextFix", serenaContextFix],
   ["keyToHelperFix", keyToHelperFix],
   ["helperForeignFix", helperForeignFix],
@@ -6750,6 +6816,7 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
   ["clientDriftSteps", clientDriftSteps],
   ["keyToLauncherCursorSteps", keyToLauncherCursorSteps],
   ["signInNameCursorSteps", signInNameCursorSteps],
+  ["atlassianV2CursorSteps", atlassianV2CursorSteps],
   ["macosConfigSteps", macosConfigSteps]
 ]);
 

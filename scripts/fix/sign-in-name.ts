@@ -9,19 +9,17 @@
 // folder is the user's and stays.
 import * as common from './common.ts';
 import * as roots from '../roots/roots.ts';
-import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import { pathFor } from '../entries/platform.ts';
 import { isNamedSignIn, namedSignInOf, signInFormOf, signInHomeOf, signInParts } from '../entries/sign-in.ts';
 import { SIGN_IN_CLIENT } from '../entries/constants.ts';
 import { fromHere } from '../inventory/inventory.ts';
 import { FILES } from '../core/constants.ts';
-import { SCOPES } from '../plan/cursor-steps.ts';
 import { inheritedOf } from './paths.ts';
-import { RestoreBlocked } from './key-to-launcher.ts';
+import { cursorOnlyServers, listEntryMoveSteps } from './list-entry-move.ts';
 import { FIX_ID } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
-import type { CursorWritePlanStep, ListWriteStep, PlanStep, PlannedServer } from '../plan/types.ts';
+import type { PlanStep } from '../plan/types.ts';
 import type { Finding, FixCtx } from './types.ts';
 
 const WHY = `mcp-remote names its OAuth client 'MCP CLI Proxy' unless told otherwise, and a service shows that name beside yours on what it writes`;
@@ -80,21 +78,17 @@ function httpFindings(context: FixCtx): Finding[]
     });
 }
 
-// A list entry kept for Cursor alone (client-drift's 'drop' of Claude Code's copy): no registration holds it, so its list
-// entry and Cursor's copy are moved by signInNameCursorSteps.
+// A list entry kept for Cursor alone: no registration holds it, so its list entry and Cursor's copy are moved by
+// signInNameCursorSteps.
 function cursorOnlyFindings(context: FixCtx): Finding[]
 {
-    const claudeKeys = new Set(context.inventory.registrations.map((registration) => lists.serverKey(registration)));
-    const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => (list && !list.note && !list.old ? [list] : []));
-    return usable.flatMap((list) => list.servers.flatMap((server): Finding[] =>
+    return cursorOnlyServers(context).flatMap(({ server, file }): Finding[] =>
     {
-        const clients = server.clients ?? [];
-        if (!clients.includes('cursor') || clients.includes('claude') || claudeKeys.has(lists.serverKey(server))) return [];
-        const found = unnamedText(context, server.row ?? null, server.route ?? null, server.entry, 'kept for Cursor alone, ');
+        const found = server.entry ? unnamedText(context, server.row ?? null, server.route ?? null, server.entry, 'kept for Cursor alone, ') : null;
         if (!found) return [];
         const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
-        return [common.finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: list.file, family: roots.familyOf(server.scope) })];
-    }));
+        return [common.finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: roots.familyOf(server.scope) })];
+    });
 }
 
 // The registration in the named shared form: an unnamed one keeps its pin and launch; an http one is built in the root.
@@ -107,25 +101,9 @@ export function signInNameFix(entry: ServerEntry, finding: Finding, context: Fix
     return Object.hasOwn(entry, 'alwaysLoad') ? { ...formed, alwaysLoad: entry['alwaysLoad'] } : formed;
 }
 
-// The plan of a list-entry move (a server kept for Cursor alone): the list entry rewritten to the named form, then
-// Cursor's copy of that one name from the list. The entry is read from the list as it is now.
+// The plan of a list-entry move (a server kept for Cursor alone), to the named form.
 export function signInNameCursorSteps(finding: Finding, context: FixCtx): PlanStep[]
 {
-    const list = common.fieldOf(finding, 'list');
-    const read = lists.readList(list);
-    const server = read && !read.state ? read.servers.find((candidate) => candidate.name === finding.name && candidate.scope === finding.scope) : undefined;
-    if (!server) throw new Error(`${finding.name}: not in ${list} any more - nothing written`);
-    const named = isNamedSignIn(server.entry) ? null : namedSignInOf(server.entry, { platform: context.platform });
-    if (!named) throw new Error(`${finding.name}: no unnamed sign-in form in ${list} any more - nothing written`);
-    const family = common.fieldOf(finding, 'family');
-    const place = { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} };
-    const cursorFile = cursorMcp.fileFor(family, place);
-    const why = cursorMcp.refusal(cursorMcp.readCursor(cursorFile));
-    if (why) throw new RestoreBlocked(`${finding.name} (${server.scope}): ${cursorFile} ${why} - then run fix again`);
-    const reason = `${finding.name} (${server.scope}): its sign-in registers as '${SIGN_IN_CLIENT.name}'`;
-    const moved: PlannedServer = { ...server, entry: named };
-    delete moved.cursorEntry;
-    const write: ListWriteStep = { op: 'list-write', file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${reason}` };
-    const cursorWrite: CursorWritePlanStep = { op: 'cursor-write', file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding.name], only: [finding.name], skip: [], replace: [], why: `${cursorFile}: ${reason}` };
-    return [write, cursorWrite];
+    const move = (entry: ServerEntry) => (isNamedSignIn(entry) ? null : namedSignInOf(entry, { platform: context.platform }));
+    return listEntryMoveSteps(finding, context, move, `its sign-in registers as '${SIGN_IN_CLIENT.name}'`);
 }

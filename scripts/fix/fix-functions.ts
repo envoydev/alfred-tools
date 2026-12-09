@@ -10,6 +10,7 @@ export * from './key-env.ts';
 export * from './always-load.ts';
 export * from './key-to-launcher.ts';
 export * from './sign-in-name.ts';
+export * from './atlassian-v2.ts';
 export * from './retired-server.ts';
 export * from './macos-config.ts';
 export * from './start-timeout.ts';
@@ -24,6 +25,7 @@ import { context7KeyEnvDetect, context7KeyEnvFix, sentryAuthEnvDetect, sentryAut
 import { context7AlwaysLoadDetect, context7AlwaysLoadFix } from './always-load.ts';
 import { keyToLauncherCursorSteps, keyToLauncherDetect, keyToLauncherFix } from './key-to-launcher.ts';
 import { signInNameCursorSteps, signInNameDetect, signInNameFix } from './sign-in-name.ts';
+import { atlassianV2CursorSteps, atlassianV2Detect, atlassianV2Fix } from './atlassian-v2.ts';
 import { retiredServerDetect } from './retired-server.ts';
 import { helperForeignFileDetect, helperForeignFileSteps } from './helper-foreign-file.ts';
 import { macosConfigDetect, macosConfigSteps } from './macos-config.ts';
@@ -48,6 +50,7 @@ export const DETECTORS: ReadonlyMap<string, Detector> = new Map<string, Detector
     ['sentryAuthEnvDetect', sentryAuthEnvDetect],
     ['keyToLauncherDetect', keyToLauncherDetect],
     ['signInNameDetect', signInNameDetect],
+    ['atlassianV2Detect', atlassianV2Detect],
     ['serenaContextDetect', serenaContextDetect],
     ['serenaBaseModesDetect', serenaBaseModesDetect],
     ['serenaProjectFolderDetect', serenaProjectFolderDetect],
@@ -88,6 +91,7 @@ export const REGISTRATION_FIXES: ReadonlyMap<string, RegistrationFix> = new Map<
     ['sentryAuthEnvFix', sentryAuthEnvFix],
     ['keyToLauncherFix', keyToLauncherFix],
     ['signInNameFix', signInNameFix],
+    ['atlassianV2Fix', atlassianV2Fix],
     ['serenaContextFix', serenaContextFix],
     ['keyToHelperFix', keyToHelperFix],
     ['helperForeignFix', helperForeignFix],
@@ -114,5 +118,6 @@ export const FILE_STEPS: ReadonlyMap<string, FileSteps> = new Map<string, FileSt
     ['clientDriftSteps', clientDriftSteps],
     ['keyToLauncherCursorSteps', keyToLauncherCursorSteps],
     ['signInNameCursorSteps', signInNameCursorSteps],
+    ['atlassianV2CursorSteps', atlassianV2CursorSteps],
     ['macosConfigSteps', macosConfigSteps],
 ]);

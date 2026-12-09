@@ -261,7 +261,7 @@ export function restoreLauncherSteps(step: McpReplaceStep | McpAddStep, context:
 function openDriftsOf(finding: Finding, found: Finding[]): Finding[]
 {
     const drifts = found.filter((candidate) => candidate.id === FIX_ID.clientDrift && candidate.name === finding.name && candidate.scope === finding.scope);
-    if (finding.id === FIX_ID.signInName) return drifts;
+    if (finding.id === FIX_ID.signInName || finding.id === FIX_ID.atlassianV2) return drifts;
     return finding.id === FIX_ID.keyToLauncher ? drifts.filter((candidate) => candidate.app === 'claude' || finding.listOnly === true) : [];
 }
 

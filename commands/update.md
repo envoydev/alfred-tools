@@ -201,8 +201,8 @@ its first start downloads the pin and may time out once. End with the restart li
 servers load on the next session start; `/reload-plugins` for plugins): a key helper runs at each connect, so a run that
 only rewrote helpers needs no restart. After it moves alfred-tools itself, tell the user to run update again after the restart.
 
-For each server the report named as `now the shared sign-in ... sign-in not done yet`, and each a `sign-in-name`
-upgrade moved (a new sign-in), ask once fetch has reported (two npx starts at once break one); the scope is the offer's
+For each server the report named as `now the shared sign-in ... sign-in not done yet`, and each shared sign-in a
+`sign-in-name` or `atlassian-v2` upgrade moved, ask once fetch has reported (two npx starts at once break one); the scope is the offer's
 `servers` entry's or the upgrade id's, and fetch's `skip` line names it too:
 
 <!-- shared:sign-in -->

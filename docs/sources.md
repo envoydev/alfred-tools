@@ -330,6 +330,11 @@ Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
   being supported after 2026-06-30. https://github.com/atlassian/atlassian-mcp-server and
   https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/.
   Catalog: `https://mcp.atlassian.com/v2/mcp`.
+- v1's end - read 2026-12-09, the same support page: 'On March 1, 2027 any existing utilization of v1 will automatically
+  start to expose and utilize v2 tools. Any incompatible clients will need to clear cached `clientIds` or `.well-known`
+  credentials to support continued authentication.' The README: 'v2 is now the recommended version. New setups should
+  use `https://mcp.atlassian.com/v2/mcp`'. Neither page says anything about how an app is named beside the user on what
+  it writes. So the `atlassian-v2` upgrade (0.13.2) moves a v1 entry to v2 (`scripts/fix/atlassian-v2.ts`).
 - Claude Code form (both pages): `claude mcp add --transport http atlassian https://mcp.atlassian.com/v2/mcp`, then
   `/mcp` for OAuth. CONFIRMED (OAuth route).
 - API token - read 2026-11-11,
