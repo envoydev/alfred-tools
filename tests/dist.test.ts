@@ -40,7 +40,7 @@ test('each refusing bundle starts like its source', (t) =>
 {
     const world = distWorld();
     t.after(world.clean);
-    assert.strictEqual(REFUSING.length, 8);
+    assert.strictEqual(REFUSING.length, 7);
     for (const name of REFUSING)
     {
         const source = runEntry(world, `scripts/${name}.ts`, []);

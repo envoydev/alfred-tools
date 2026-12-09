@@ -17,7 +17,7 @@ import { load } from '../scripts/catalog/catalog.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
-import { signInParts, signInFormOf } from '../scripts/entries/sign-in.ts';
+import { signInFormOf } from './legacy-sign-in.ts';
 import { FILES, READ_GUARD } from '../scripts/roots/roots.ts';
 import * as wsLib from '../scripts/roots/workspace.ts';
 import * as kept from '../scripts/core/kept.ts';
@@ -352,7 +352,6 @@ test('a member file holding the name asks for that file, keyed <name>@<file>', (
 });
 
 // ---- hosted routes in both apps (spec D5, ruling 12, ruling 13) -----------------------------------------------------
-const MR = catalogAll.byId.get('sentry')!.routes.bridge!.package!;
 const hinv = (extra: Record<string, unknown> = {}) => inventoryOf(MAC, { roots: { map: null }, ...extra });
 const HOPTS = { env: {}, home: '/Users/me' };
 const GROOT = '/Users/me/.alfred-tools';
@@ -365,16 +364,17 @@ const ATL_URL = 'https://mcp.atlassian.com/v2/mcp';
 
 for (const [id, url] of [['gitlab', 'https://gitlab.com/api/v4/mcp'], ['atlassian', ATL_URL], ['sentry', 'https://mcp.sentry.dev/mcp']] as [string, string][])
 {
-    test(`${id} with no key, for both apps: both get the same mcp-remote entry with the root as MCP_REMOTE_CONFIG_DIR`, { skip: POSIX_FIXTURE }, () => {
+    test(`${id} with no key, for both apps: both get the plain http entry, with no mcp-remote in front`, { skip: POSIX_FIXTURE }, () => {
         const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { [id]: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
         assert.deepStrictEqual(p.errors, []);
         const add = (p.steps.find((s) => s.op === 'mcp-add') as McpAddStep);
-        assert.deepStrictEqual(add.entry, { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, url], env: { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: GROOT } });
+        assert.deepStrictEqual(add.entry, { type: 'http', url });
         const [u] = upsertsOf(p);
-        assert.deepStrictEqual([u!.server.clients, u!.server.form, u!.server.cursorEntry], [['claude', 'cursor'], 'signin', undefined]);
+        assert.deepStrictEqual([u!.server.clients, u!.server.form, u!.server.cursorEntry], [['claude', 'cursor'], null, undefined]);
         assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.file), ['/Users/me/.cursor/mcp.json']);
-        assert.deepStrictEqual(p.oauth.map((o) => [o.name, o.signin]), [[id, true]]);
-        assert.ok(renderPlan(p).includes(`OAuth: ${id}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${GROOT}/mcp-remote-v1/ and serves both.`), renderPlan(p));
+        assert.deepStrictEqual(p.oauth, [{ row: id, name: id, scope: 'user', cursor: true }]);
+        assert.ok(renderPlan(p).includes(`OAuth: run /mcp once in a session to log in to ${id}; Cursor asks you to sign in to ${id} on its own.`), renderPlan(p));
+        assert.ok(!ops(p).includes('deny-read'), 'no sign-in folder, no key name: no rule');
     });
 }
 
@@ -427,28 +427,37 @@ test('an entry with other headers is Claude Code only, with the reason', { skip:
     assert.ok(upsertsOf(p).every((u) => !u.server.clients.includes('cursor')));
 });
 
-test('adding Cursor to an http atlassian entry plans mcp-replace, list-write and cursor-write, with the sign-in line', { skip: POSIX_FIXTURE }, () => {
+test('adding Cursor to an http atlassian entry keeps the http entry and writes it to Cursor, with no Claude call', { skip: POSIX_FIXTURE }, () => {
     const http = { type: 'http', url: ATL_URL };
     const i = hinv({ registrations: [hreg('atlassian', 'atlassian', http)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('atlassian', 'atlassian', http, ['claude'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:atlassian~user': { row: 'atlassian', clients: ['claude', 'cursor'] } } }, HOPTS);
     assert.deepStrictEqual(p.errors, []);
-    const rep = (p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep);
-    assert.ok(signInParts(rep.entry), JSON.stringify(rep.entry));
+    assert.deepStrictEqual(ops(p).filter((o) => o.startsWith('mcp-')), []);
     for (const op of ['list-write', 'cursor-write'] as Plan['steps'][number]['op'][]) assert.ok(ops(p).includes(op), ops(p).join());
-    assert.ok(p.notes.includes(`atlassian: sign in once more - the sign-in now lives in ${GROOT}/mcp-remote-v1/ and serves both apps`), p.notes.join('\n'));
+    assert.deepStrictEqual(upsertsOf(p).map((u) => [u.server.clients, u.server.entry]), [[['claude', 'cursor'], http]]);
 });
 
-test('taking Cursor off a shared entry plans mcp-replace back to http, with the /mcp line', { skip: POSIX_FIXTURE }, () => {
+test('a shared sign-in entry from 0.12 is planned back to http for both apps, with the no-proxy note', { skip: POSIX_FIXTURE }, () => {
+    const shared = signInFormOf(ATL_URL, GROOT, catalogAll, { platform: 'darwin' });
+    const i = hinv({ registrations: [hreg('atlassian', 'atlassian', shared)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('atlassian', 'atlassian', shared, ['claude', 'cursor'])], own: [] } } });
+    const p = plan(i, { change: { 'mcp:atlassian~user': { row: 'atlassian', clients: ['claude', 'cursor'] } } }, HOPTS);
+    assert.deepStrictEqual(p.errors, []);
+    assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep).entry, { type: 'http', url: ATL_URL });
+    assert.ok(p.notes.includes(`atlassian: no mcp-remote in front of it now - Claude Code signs in on its own (/mcp), and so does Cursor; ${GROOT}/mcp-remote-v1/ holds the old sign-in, unused`), p.notes.join('\n'));
+    assert.deepStrictEqual(upsertsOf(p).map((u) => [u.server.clients, u.server.form]), [[['claude', 'cursor'], null]], 'the list entry is read back from the registration after the apply');
+    assert.ok(ops(p).includes('cursor-write'), ops(p).join());
+});
+
+test('taking Cursor off a shared entry plans mcp-replace back to http', { skip: POSIX_FIXTURE }, () => {
     const shared = signInFormOf(ATL_URL, GROOT, catalogAll, { platform: 'darwin' });
     const i = hinv({ registrations: [hreg('atlassian', 'atlassian', shared)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('atlassian', 'atlassian', shared, ['claude', 'cursor'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:atlassian~user': { row: 'atlassian', clients: ['claude'] } } }, HOPTS);
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep).entry, { type: 'http', url: ATL_URL });
-    assert.ok(p.notes.includes('atlassian: Claude Code signs in on its own again (/mcp)'), p.notes.join('\n'));
     assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.before), [['atlassian']]);
 });
 
-test('a root where git would commit mcp-remote-v1/ gets the Claude-only http form and the note', { skip: (!GIT && 'NOT RUN: git is not on PATH') || POSIX_FIXTURE }, () => {
+test('a project root where git would commit mcp-remote-v1/ still gets atlassian for both apps: no sign-in is kept there now', { skip: (!GIT && 'NOT RUN: git is not on PATH') || POSIX_FIXTURE }, () => {
     const w = cursorWorld();
     gitInit(w.project);
     const root = path.join(w.project, 'tools');
@@ -459,19 +468,18 @@ test('a root where git would commit mcp-remote-v1/ gets the Claude-only http for
     const p = plan(i, { clients: ['claude', 'cursor'], roots: { project: { id: 'named', path: 'tools' } }, picks: { atlassian: { route: 'remote', scope: 'project', token: false } } }, { env: {}, home: w.home });
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-add') as McpAddStep).entry, { type: 'http', url: ATL_URL });
-    assert.ok(p.notes.includes(`${root}: git would commit mcp-remote-v1/ - atlassian is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`), p.notes.join('\n'));
-    assert.deepStrictEqual(upsertsOf(p).map((u) => u.server.clients), [['claude']]);
+    assert.ok(!p.notes.some((n) => n.includes('mcp-remote-v1')), p.notes.join('\n'));
+    assert.deepStrictEqual(upsertsOf(p).map((u) => u.server.clients), [['claude', 'cursor']]);
 });
 
-test('a plan writing a shared sign-in entry adds the sign-in rule; one with ensure-key-name adds the key-file rule', { skip: POSIX_FIXTURE }, () => {
+test('a plan with ensure-key-name adds the key-file rule, and a keyless OAuth plan adds none', { skip: POSIX_FIXTURE }, () => {
     const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
-    const d = (p.steps.find((s) => s.op === 'deny-read') as DenyReadStep);
-    assert.deepStrictEqual([d.file, d.rules], ['/Users/me/.claude/settings.json', [READ_GUARD.signIns]]);
-    assert.strictEqual(ops(p).indexOf('deny-read'), ops(p).indexOf('list-write') - 1, 'last before list-write');
-    assert.ok(renderPlan(p).includes(`   adds ${READ_GUARD.signIns} to permissions.deny in /Users/me/.claude/settings.json  (keeps AI sessions out of the sign-in tokens and the key file)`), renderPlan(p));
+    assert.ok(!ops(p).includes('deny-read'), ops(p).join());
     const k = plan(hinv(), { picks: { context7: { route: 'remote', scope: 'user', token: true } } }, HOPTS);
     assert.ok(ops(k).includes('ensure-key-name'), ops(k).join());
-    assert.deepStrictEqual((k.steps.find((s) => s.op === 'deny-read') as DenyReadStep).rules, [READ_GUARD.secrets]);
+    const d = (k.steps.find((s) => s.op === 'deny-read') as DenyReadStep);
+    assert.deepStrictEqual([d.file, d.rules], ['/Users/me/.claude/settings.json', [READ_GUARD.secrets]]);
+    assert.strictEqual(ops(k).indexOf('deny-read'), ops(k).indexOf('list-write') - 1, 'last before list-write');
 });
 
 test('a second plan with the rules present plans no deny-read', () => {
@@ -487,12 +495,12 @@ test('a second plan with the rules present plans no deny-read', () => {
 test('deny-read\'s file sits under the isolated CLAUDE_CONFIG_DIR, never the real config folder', () => {
     const w = cursorWorld();
     const conf = path.join(w.dir, 'claude-config');
-    const p = plan(hinv({ project: w.project, os: process.platform }), { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } }, { env: { CLAUDE_CONFIG_DIR: conf }, home: w.home });
+    const p = plan(hinv({ project: w.project, os: process.platform }), { clients: ['claude', 'cursor'], picks: { context7: { route: 'remote', scope: 'user', token: true } } }, { env: { CLAUDE_CONFIG_DIR: conf }, home: w.home });
     assert.strictEqual((p.steps.find((s) => s.op === 'deny-read') as DenyReadStep).file, path.join(conf, 'settings.json'));
     // a settings file that is not JSON: a note, no step, and Claude Code and Cursor are still written
     fs.mkdirSync(conf, { recursive: true });
     fs.writeFileSync(path.join(conf, 'settings.json'), '{ nope');
-    const bad = plan(hinv({ project: w.project, os: process.platform }), { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } }, { env: { CLAUDE_CONFIG_DIR: conf }, home: w.home });
+    const bad = plan(hinv({ project: w.project, os: process.platform }), { clients: ['claude', 'cursor'], picks: { context7: { route: 'remote', scope: 'user', token: true } } }, { env: { CLAUDE_CONFIG_DIR: conf }, home: w.home });
     assert.ok(!ops(bad).includes('deny-read'));
     assert.ok(ops(bad).includes('mcp-add') && ops(bad).includes('cursor-write'), ops(bad).join());
     assert.ok(bad.notes.some((n) => n.startsWith(`${path.join(conf, 'settings.json')} is not a settings object`)), bad.notes.join('\n'));

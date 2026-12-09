@@ -51,7 +51,7 @@ private project names, no absolute local paths, no tokens, nothing from a user's
 npm install          # first in a fresh clone: typecheck, lint and test import the pinned typescript
 npm run typecheck    # tsc -p . against the Node 26 types
 npm run lint         # tests/lint.ts - the repo's own rules (allowed-tools, names, types)
-npm run build        # esbuild: scripts/ to the ten bundles in dist/
+npm run build        # esbuild: scripts/ to the nine bundles in dist/
 npm run build:check  # a fresh in-memory build against dist/ - exit 1 on a difference
 npm run validate     # claude plugin validate --profile directory --strict on a copy of the files git ships
 npm test             # node --test tests/*.test.ts - the whole suite, minutes; run it in the background
@@ -67,11 +67,11 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
 - `commands/` - the four commands: `install`, `configure`, `fix`, `update`.
 - `catalog/` - `tools.json` (the tools and their routes), `fixes.json` (the problems fix knows), `reserved-names.json`.
 - `scripts/` - the TypeScript sources of the `dist/` bundles: one entry file per bundle (`plan.ts`, `apply.ts`,
-  `fix.ts`, `update.ts`, `inventory.ts`, `fetch.ts`, `prereq.ts`, `tmpdir.ts`, `table.ts`, `sign-in.ts`), each with a
+  `fix.ts`, `update.ts`, `inventory.ts`, `fetch.ts`, `prereq.ts`, `tmpdir.ts`, `table.ts`), each with a
   folder of its parts; `core/` holds what they share (`claude-cli.ts` is the one way the `claude` CLI is started);
   `copied/` is the CommonJS a root runs outside the plugin.
 - `dist/` - the bundles the commands run, one `.mjs` per entry (`plan`, `update`, `fix`, `prereq`, `tmpdir`, `table`,
-  `inventory`, `fetch`, `sign-in`, `apply`), built from `scripts/` by `npm run build` and committed. Generated: edit
+  `inventory`, `fetch`, `apply`), built from `scripts/` by `npm run build` and committed. Generated: edit
   the source, run `npm run build`, commit both, and never edit `dist/` by hand (`npm run build:check` fails on a
   stale one).
 - `tests/` - `*.test.ts` beside their fakes (`fake-claude.ts`, `fake-mcp-server.ts`), `lint.ts`,
@@ -138,11 +138,12 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   child folder connects such a server without its key - start a session in the folder that holds `.mcp.json`, or move
   the server to Global with configure; the scope question and the plan say so. The bridge (0.4.0) reads the key and
   the URL's names through the helper's reader, and passes the key to mcp-remote in its environment only.
-- **A sign-in is mcp-remote's, kept in the root** (0.5.0, the user's rulings 12 and 13, 2026-11-13). A keyless OAuth
-  route set up for both apps runs mcp-remote with `MCP_REMOTE_CONFIG_DIR` set to the root, so one sign-in in
-  `<root>/mcp-remote-v1/` serves Claude Code and Cursor. The plugin never reads, prints or copies those files; the
-  root's `.gitignore` covers the folder, and where git would commit it the server is set up for Claude Code only.
-  Two `permissions.deny` rules in the user's Claude Code settings keep sessions out: `Read(//**/mcp-remote-v1/**)` and
+- **No proxy in front of an OAuth sign-in** (0.13.0, the user's ruling, 2026-12-09, reversing ruling 12 of
+  2026-11-13). A keyless OAuth route is plain `http` in both apps, each signing in on its own. 0.5.0-0.12.x ran
+  mcp-remote in front of it with one sign-in in `<root>/mcp-remote-v1/`, and mcp-remote signed in as its own OAuth
+  client, whose name a service can show beside the user's on what it writes. The `sign-in-direct` upgrade moves such an
+  install back to `http`. An old `mcp-remote-v1/` folder is the user's: the plugin never reads, prints, copies or
+  removes it, and the root's `.gitignore` covers it. Two `permissions.deny` rules in the user's Claude Code settings keep sessions out: `Read(//**/mcp-remote-v1/**)` and
   `Read(//**/.mcps-secrets)`. They reach Claude Code's file tools and the Bash file commands it recognizes (`cat`,
   `head`, `tail`, `sed`), not a `grep -r` run from a folder above or a script that opens the file itself, unless Claude
   Code's sandbox is on (macOS, Linux, WSL2) - G1, which stays residual (the user accepted it, 2026-11-19, 'Record as

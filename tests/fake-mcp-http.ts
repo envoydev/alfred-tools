@@ -1,6 +1,6 @@
 // A stub HTTP MCP server on 127.0.0.1, in the calling process: it answers initialize and tools/list, and records per
 // request the path, the JSON-RPC method and whether the `Authorization` header equals the expected value - never the
-// value itself. Used by the matrix's hosted cases, tests/probes/headers-helper.ts and tests/fake-oauth-http.ts.
+// value itself. Used by the matrix's hosted cases and tests/probes/headers-helper.ts.
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import * as catalogLib from '../scripts/catalog/catalog.ts';

@@ -941,6 +941,7 @@ var MACOS_USER_CONFIG = [".macos-mcp", "config.toml"];
 var TRAILING_SEPARATORS = /[\\/]+$/;
 var RUN = { flag: "--run", end: "--", optional: "?" };
 var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
+var SIGN_IN_FORM = { yes: "-y", env: ["npm_config_before", "MCP_REMOTE_CONFIG_DIR"] };
 var RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 var HEADER_FLAG = "--header";
 var PAIR_SEPARATOR = /[=:]/;
@@ -1098,12 +1099,6 @@ function mcpRemotePackage(catalog) {
   if (!packageSpec) throw new Error("the catalog has no sentry bridge route, whose package is mcp-remote's pin");
   return packageSpec;
 }
-function signInFormOf(url, root2, catalog, context) {
-  const packageSpec = mcpRemotePackage(catalog);
-  const args = ["-y", `${packageSpec.name}@${packageSpec.version}`, url];
-  const launch = context && context.platform === "win32" ? { command: "cmd", args: ["/c", "npx", ...args] } : { command: "npx", args };
-  return { type: "stdio", ...launch, env: { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: root2 } };
-}
 function signInParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
   let cmd = entry.command;
@@ -1128,6 +1123,27 @@ function signInParts(entry) {
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
   return typeof dir === "string" && dir ? { url, dir, pin } : null;
+}
+function directFormOf(entry) {
+  const parts = signInParts(entry);
+  if (!entry || !parts) return null;
+  return { type: "http", url: parts.url, ...Object.hasOwn(entry, ALWAYS_LOAD_KEY) ? { [ALWAYS_LOAD_KEY]: entry[ALWAYS_LOAD_KEY] } : {} };
+}
+function droppedOptions(entry) {
+  const parts = signInParts(entry);
+  if (!entry || !parts) return [];
+  let args = (entry.args || []).map(String);
+  if (throughCmd(entry.command || "", args)) args = args.slice(2);
+  const own = /* @__PURE__ */ new Set([SIGN_IN_FORM.yes, parts.pin, parts.url]);
+  const extra = args.filter((argument) => !own.has(argument));
+  const env = Object.keys(entry.env || {}).filter((name) => !SIGN_IN_FORM.env.includes(name));
+  return [...extra.length ? [extra.join(" ")] : [], ...env];
+}
+function droppedText(entry) {
+  const dropped = droppedOptions(entry);
+  if (!dropped.length) return "";
+  const named = dropped.length > 1 ? `${dropped.slice(0, -1).join(", ")} and ${dropped.at(-1)}` : dropped.join("");
+  return `; it drops ${named}, which plain http cannot carry`;
 }
 
 // scripts/entries/exclude.ts
@@ -3382,9 +3398,9 @@ function driftQuestion(driftAsk) {
     answers: Object.fromEntries(marked.map((option) => [option.label, option.value]))
   };
 }
-function cursorOfferQuestion(root2, serverCount, signIns = []) {
+function cursorOfferQuestion(root2, serverCount) {
   const options = [
-    { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do${signIns.length ? `; ${signIns.join(", ")} move to one browser sign-in shared with Cursor - sign in once before your next session` : ""}`, value: "set" },
+    { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do`, value: "set" },
     { label: "Not now", description: "nothing changes, and update does not ask again for this root", value: "declined" }
   ];
   return {
@@ -3454,10 +3470,6 @@ var STATIC = {
   removeFirst: { id: "remove-first", header: "Remove", multiSelect: false, question: "Remove what?", options: [
     { label: `Pick which${RECOMMENDED_SUFFIX}`, description: "choose the servers to remove" },
     { label: "Cancel", description: "nothing is removed" }
-  ] },
-  signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
-    { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
   ] },
   fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
     { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },
@@ -4439,34 +4451,18 @@ function pickEntry(base, answers, pick, context, catalog, out) {
 }
 
 // scripts/plan/pick/cursor.ts
-function pickCursor(base, answers, built, context, catalog, out) {
-  const { row, current, routeId, route, scope, name } = base;
+function pickCursor(base, answers, built, context, out) {
+  const { row, routeId, route, scope, name } = base;
   const { params, wantToken } = answers;
   let entry = built;
   let clients = base.clients;
   let form = null;
-  let signInRoot = null;
   if (routeId === "remote" && route.keyless === "oauth" && !wantToken) {
-    const family = familyOf(scope);
-    const root2 = context.roots && context.roots[family];
-    const pathApi = pathFor(context.platform);
     const was = signInParts(entry);
-    const httpUrl = row.params && params.host ? subst(route.url, params) : was ? was.url : entry.url;
-    const exists = existsOf(context);
-    if (clients.includes("cursor") && root2 && (exists(root2) || pathApi.basename(root2) === ALFRED_DATA) && gitIgnores(pathApi.join(root2, FILES.signIns, SIGN_IN_PROBE)) === false) {
-      out.notes.push(`${root2}: git would commit ${FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);
-      clients = clients.filter((client) => client !== "cursor");
-    }
-    if (clients.includes("cursor") && root2) {
-      const url = required(httpUrl, `${row.id}: its hosted route has no URL`);
-      entry = was ? { ...entry, args: (entry.args || []).map((argument) => argument === was.url ? url : argument), env: { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: root2 } } : signInFormOf(url, root2, catalog, context);
-      delete entry.url;
-      form = "signin";
-      signInRoot = root2;
-      if (current && !signInParts(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${pathApi.join(root2, FILES.signIns)}/ and serves both apps`);
-    } else {
-      if (was) entry = { type: "http", url: httpUrl };
-      if (current && signInParts(current.entry)) out.notes.push(`${name}: Claude Code signs in on its own again (/mcp)`);
+    const direct = directFormOf(entry);
+    if (was && direct) {
+      out.notes.push(`${name}: no mcp-remote in front of it now - Claude Code signs in on its own (/mcp), and so does Cursor; ${pathFor(context.platform).join(was.dir, FILES.signIns)}/ holds the old sign-in, unused${droppedText(entry)}`);
+      entry = { ...direct, url: row.params && params.host ? subst(route.url, params) : was.url };
     }
   } else if (routeId === "remote" && entry.headersHelper && clients.includes("cursor")) {
     const other = otherHeaders(entry);
@@ -4479,7 +4475,7 @@ function pickCursor(base, answers, built, context, catalog, out) {
     out.notes.push("Cursor: not written - Cursor has no private per-project file, and .cursor/mcp.json may be committed; install at user scope for Cursor");
     clients = clients.filter((client) => client !== "cursor");
   }
-  return { entry, form, clients, signInRoot };
+  return { entry, form, clients };
 }
 
 // scripts/plan/pick/key-use.ts
@@ -4706,14 +4702,11 @@ function serenaConfigInitStep(entry, context) {
 function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   const { row, route, current, listedClients, routeId, scope, name } = base;
   const { fresh, rootStr, ensure, dataAbs } = built;
-  const { form, clients, signInRoot } = cursor;
+  const { form, clients } = cursor;
   const { bridge, launcher: launcher2, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
   const fetch = fetchStep(name, entry, row.id, current && current.entry);
   const contextFile = entry.args?.[contextArgAt(entry)];
   const uses = { helper: Boolean(entry.headersHelper) || bridge || launcher2, bridge: bridge || launcher2 || form === "two", serenaContext: contextFile === void 0 ? void 0 : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : void 0, keyFile, keyName, keyNames, data: dataAbs };
-  const signInUse = () => {
-    if (signInRoot !== null) context.uses.push({ family: familyOf(scope), root: signInRoot });
-  };
   const record = () => {
     const registrationKey = keyOf("mcp", name, scope);
     if (context.clientsFor) context.clientsFor.set(registrationKey, clients);
@@ -4728,7 +4721,6 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
     serenaLine();
     if (reconnect) out.reconnect.push(reconnect);
     useRoots(context, scope, uses);
-    signInUse();
     record();
     const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
     if (configInit2) out.steps.push(configInit2);
@@ -4749,7 +4741,6 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   serenaLine();
   if (reconnect) out.reconnect.push(reconnect);
   useRoots(context, scope, uses);
-  signInUse();
   record();
   if (row.locations && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), "local", context).value !== ensure)
     out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
@@ -4772,7 +4763,7 @@ function planMcp(row, pick, inventory, context, catalog, out) {
   if (isStop(answers)) return answers;
   const built = pickEntry(base, answers, pick, context, catalog, out);
   if (isStop(built)) return built;
-  const cursor = pickCursor(base, answers, built.entry, context, catalog, out);
+  const cursor = pickCursor(base, answers, built.entry, context, out);
   const { current, route, scope, name } = base;
   const entry = pick.settings && !built.hostedSettings ? mergeSettings(cursor.entry, route, pick.settings) : cursor.entry;
   if (scope === "project" && current && current.scope !== "project") {
@@ -4783,7 +4774,7 @@ function planMcp(row, pick, inventory, context, catalog, out) {
   }
   const keyUse = pickKeyUse(base, answers, entry, inventory, context, out);
   if (route.authMode === "oauth" || route.keyless === "oauth" && !answers.wantToken)
-    out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot });
+    out.oauth.push(cursor.clients.includes("cursor") ? { row: row.id, name, scope, cursor: true } : { row: row.id, name, scope });
   if (row.dangerous && row.dangerous.length) out.dangerous.push({ row: row.id, name, tools: row.dangerous });
   out.expect.push({ kind: "mcp", row: row.id, name, scope, route: base.routeId });
   return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, context, out);
@@ -5176,9 +5167,8 @@ function renderPlan(plan2) {
   });
   if (plan2.keys.length) lines.push("", ...plan2.keys.map(keyLine));
   if ((plan2.reconnect || []).length) lines.push("", ...plan2.reconnect.map(reconnectLine));
-  for (const oauthEntry of plan2.oauth) if (oauthEntry.signin) lines.push("", `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(oauthEntry.root, FILES.signIns)}/ and serves both.`);
-  const viaMcp = plan2.oauth.filter((candidate) => !candidate.signin);
-  if (viaMcp.length) lines.push("", `OAuth: run /mcp once in a session to log in to ${viaMcp.map((oauthEntry) => oauthEntry.name).join(", ")}.`);
+  const inCursor = plan2.oauth.filter((oauthEntry) => oauthEntry.cursor).map((oauthEntry) => oauthEntry.name);
+  if (plan2.oauth.length) lines.push("", `OAuth: run /mcp once in a session to log in to ${plan2.oauth.map((oauthEntry) => oauthEntry.name).join(", ")}${inCursor.length ? `; Cursor asks you to sign in to ${inCursor.join(", ")} on its own` : ""}.`);
   if (plan2.dangerous.length) lines.push("", ...plan2.dangerous.map((dangerous) => `Code-running tool on '${dangerous.name}': ${dangerous.tools.map((tool) => `${tool.tool} (${tool.why})`).join("; ")}. This plugin adds no guard.`));
   if (plan2.notes.length) lines.push("", ...plan2.notes.map((note) => `Note: ${note}`));
   if (plan2.unchanged.length) lines.push("", ...plan2.unchanged.map((note) => `Unchanged: ${note}`));

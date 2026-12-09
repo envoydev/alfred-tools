@@ -84,7 +84,7 @@ function joinedNames(names: string[]): string
 // The ask cursor-offer (spec D9), plan/asks-other.ts's text; `answers` maps each label to the value passed back.
 function cursorOfferAsk(cursorOffer: CursorOffer)
 {
-    const offerQuestion = cursorOfferQuestion(cursorOffer.root, cursorOffer.servers.length, cursorOffer.signIns);
+    const offerQuestion = cursorOfferQuestion(cursorOffer.root, cursorOffer.servers.length);
     // `needs` is the list-import this offer waits on (null: askable with the update offer, in one call)
     return { ...offerQuestion.question, answers: offerQuestion.answers, needs: cursorOffer.needs };
 }

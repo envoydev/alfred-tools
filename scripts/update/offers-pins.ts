@@ -36,11 +36,11 @@ export async function mcpOffers(context: UpdateCtx, out: UpdateCheck): Promise<v
         const routeDefinition = row && registration.route ? row.routes[registration.route] : undefined;
         if (!routeDefinition) continue;
         const at = `${registration.name} (${registration.scope})`;
-        // the shared sign-in form (0.5.0, D5) runs mcp-remote at a pin, the bridge route's package
-        const signIn = registration.route === 'remote' && signInParts(registration.entry);
-        if (registration.route === 'remote' && !signIn) { out.skipped.push(`${at}: a hosted URL has no pin`); continue; }
+        // the shared sign-in form of 0.5.0-0.12.x runs mcp-remote at a pin: sign-in-direct moves it to plain http instead
+        if (registration.route === 'remote' && signInParts(registration.entry)) { out.skipped.push(`${at}: mcp-remote's pin is not moved - sign-in-direct takes it to plain http`); continue; }
+        if (registration.route === 'remote') { out.skipped.push(`${at}: a hosted URL has no pin`); continue; }
         if (routeDefinition.runtime === 'docker') { out.skipped.push(`${at}: the Docker image tag is not checked - change it with /alfred-tools:configure`); continue; }
-        const packageSpec = signIn ? mcpRemotePackage(context.catalog) : routeDefinition.package;
+        const packageSpec = routeDefinition.package;
         if (!packageSpec) continue;
         const from = pinnedVersion(registration.entry, packageSpec.name);
         if (!from) { out.skipped.push(`${at}: ${packageSpec.name} is launched with no version, so it follows the registry already`); continue; }

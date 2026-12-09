@@ -1006,7 +1006,7 @@ async function runFetchJob(job, { env = process.env, runFetch = realFetch, start
       continue;
     }
     if (signInParts(entry)) {
-      const line = `'${step.name}' not started: its first start opens the sign-in, which belongs to Claude Code or Cursor - sign in now with dist/sign-in.mjs ${step.name} ${step.scope}`;
+      const line = `'${step.name}' not started: its first start opens the sign-in, which belongs to Claude Code or Cursor - /alfred-tools:update moves it to plain http (sign-in-direct)`;
       report.skipped.push(line);
       log(`${stepNumber}. skip   ${line}`);
       continue;

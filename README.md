@@ -18,7 +18,7 @@ It installs nothing on its own. You drive it with four commands, run from the pr
 - [Keys: `.mcps-secrets`](#keys-mcps-secrets)
 - [Sentry for one organization and project](#sentry-for-one-organization-and-project)
 - [Cursor](#cursor)
-- [One sign-in for both apps](#one-sign-in-for-both-apps)
+- [Signing in with OAuth](#signing-in-with-oauth)
 - [Where the files go](#where-the-files-go)
 - [Updating](#updating)
 - [Going back to 0.4.x](#going-back-to-04x)
@@ -146,8 +146,8 @@ https://code.claude.com/docs/en/managed-mcp.md), ask your administrator to allow
   included, so the entry changes with every pin install or `/alfred-tools:update` moves; for a keyed local route at Local
   or Global scope the registered command is the key launcher (`node <root>/mcp-bridge.js --run ...`), so the entry names
   that command and its arguments;
-- a bridge route by its own command, `node <root>/mcp-bridge.js <url> <key name> <scheme> mcp-remote@<pin>`, and a
-  sign-in shared with Cursor by `npx -y mcp-remote@<pin> <url>` - not by the package alone.
+- a bridge route by its own command, `node <root>/mcp-bridge.js <url> <key name> <scheme> mcp-remote@<pin>` - not by
+  the package alone.
 
 A `serverName` entry counts only while the allowlist holds no `serverUrl` (hosted) or `serverCommand` (local) entry,
 and it is no security control. Claude Code refuses to add a server the allowlist blocks ('not allowed by enterprise
@@ -163,7 +163,7 @@ runs the server on your machine. sentry also has 'Bridge', for one organization 
 
 **API key** - 'Use a key from .mcps-secrets' is recommended for every hosted server. Without one, context7 works at
 lower rate limits, and gitlab, atlassian and sentry sign in with OAuth in the browser (see
-[One sign-in for both apps](#one-sign-in-for-both-apps)).
+[Signing in with OAuth](#signing-in-with-oauth)).
 
 **Key name** - the name the key has in `.mcps-secrets`. Keep the default unless you already keep the key under another
 name; install offers the names it finds there.
@@ -327,15 +327,17 @@ the `claude` CLI) and Cursor's file from it in the same run.
   `.cursor/mcp.json` also gets the root's project servers. Without one, the plan notes when Cursor will not see them:
   open Cursor at the project, or install at Global scope.
 
-## One sign-in for both apps
+## Signing in with OAuth
 
-gitlab, atlassian and sentry's hosted route sign in with OAuth when you give them no key. Set up for both apps, each
-runs [mcp-remote](https://www.npmjs.com/package/mcp-remote) in Claude Code and in Cursor with its sign-in folder set to
-the root, so you sign in once in the browser and both apps use it, under any Claude account of this machine user.
+gitlab, atlassian and sentry's hosted route sign in with OAuth when you give them no key. Each app signs in on its own:
+Claude Code through `/mcp` (the server -> Authenticate), Cursor from its MCP settings. No proxy runs in front of the
+server in either app.
 
-- **Where the sign-in lives.** `<root>/mcp-remote-v1/`, one set of `<hash>_*` files per server. They are tokens: the
-  plugin never reads, prints or copies them, and the root's `.gitignore` keeps them out of git. Where git would commit
-  that folder, the server is set up for Claude Code only until `/alfred-tools:fix` adds the line.
+- **From 0.12 or earlier.** A server set up for both apps ran [mcp-remote](https://www.npmjs.com/package/mcp-remote) in
+  front of it, with one sign-in kept in `<root>/mcp-remote-v1/`. mcp-remote signs in as its own OAuth client, so a
+  service could show 'MCP CLI Proxy' beside your name on what the server wrote. `/alfred-tools:update`
+  (`sign-in-direct`) moves such a server back to plain `http` in both apps; sign in once more in each. The old sign-in
+  stays in `<root>/mcp-remote-v1/`, unused: they are tokens, so delete the folder when you no longer need it.
 - **Kept out of AI sessions.** Two deny rules in your Claude Code settings (`~/.claude/settings.json`, or
   `CLAUDE_CONFIG_DIR`'s) stop a session's file tools and the shell's `cat`, `head`, `tail` and `sed` from opening the
   tokens or the keys: `Read(//**/mcp-remote-v1/**)` and `Read(//**/.mcps-secrets)`. They do not stop a `grep -r` run
@@ -345,8 +347,8 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
   `~/.cursor/mcp.json`: the launcher holds its name only. A server kept in its plain form (a declined `key-to-launcher`
   move, and one whose drift you left with 'leave', which waits for 'restore' or 'keep') still holds the key there, where no rule covers it, until it is moved. With the sandbox on,
   the rules also reach the plugin's own key fills, and Claude Code offers to rerun those unsandboxed. The plugin adds
-  the two rules when it first writes a sign-in entry or a
-  key name; a rule you remove by hand comes back on the next plan that needs it. `/alfred-tools:fix` and
+  the key rule when it first writes a key name, and the sign-in rule while an old `mcp-remote-v1/` folder is there; a
+  rule you remove by hand comes back on the next plan, fix or update that needs it. `/alfred-tools:fix` and
   `/alfred-tools:update` also add them
   to every other Claude Code config folder on this machine (`~/.claude`, `~/.claude-<name>`) that has this plugin
   installed, and say which. Each of those folders keeps its own plugin data, so an update run there may offer a
@@ -362,16 +364,8 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
   `~/.claude-*`) gets it, with the plugin or not. A value you set yourself, in the file or in your shell, is never changed. A side
   effect: a hosted server's stalled request also waits 90 s before it fails, not 60 s. Measured with `npm` 11.6.1 and
   Claude Code 2.1.328: see `docs/sources.md`.
-- **Signing in.** After an install, configure or update that sets up a new sign-in, a question offers 'Sign in now'
-  (recommended): the browser opens and waits up to five minutes. Otherwise the first session start opens it, which has
-  only Claude Code's start limit (30 s, or 90 s with the 'Start limit' setting above), and `/mcp` -> the server ->
-  Reconnect finishes it. The update output says for each such server why its route changed (Cursor was added), where the
-  sign-in is kept, and whether it is done.
-- **Signing out.** Delete that server's `<hash>_*` files in `<root>/mcp-remote-v1/`, or the folder for every server.
-  The next start opens the browser again.
-- **When the sign-in fails in both apps.** A vendor can turn off the self-registration mcp-remote relies on (a GitLab
-  admin can). Use a key instead: `/alfred-tools:configure <tool>` -> 'Use a key from .mcps-secrets'.
-- Set up for Claude Code only, the server stays a plain `http` entry and Claude Code signs in on its own (`/mcp`).
+- **When OAuth fails.** A vendor can turn off the self-registration a client relies on (a GitLab admin can). Use a key
+  instead: `/alfred-tools:configure <tool>` -> 'Use a key from .mcps-secrets'.
 
 ## Where the files go
 
@@ -385,7 +379,7 @@ Each holds the tools' data folders (`<root>/<name>`), `.mcps-secrets`, `mcp-head
 for a bridge route, and a `package.json` saying CommonJS: both files use `require`, which a `package.json` with
 `"type": "module"` in the root or any folder above it would turn off), a `.gitignore` that keeps everything but itself
 and the helper out of git, `mcps.json` - the list of the servers the plugin manages and the ones you left on their own -
-and, after a sign-in, `mcp-remote-v1/`. Install asks for each root once; `/alfred-tools:configure` moves one (the data
+and, from a 0.12 or earlier sign-in, `mcp-remote-v1/`. Install asks for each root once; `/alfred-tools:configure` moves one (the data
 stays where it is, and the plan says so).
 
 Every path the plugin writes is absolute, at Project scope too, so a session started in a subfolder uses the same

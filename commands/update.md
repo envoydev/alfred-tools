@@ -115,10 +115,6 @@ Cursor is on this machine, and the <n> servers in <root> are set up for Claude C
 - 'Not now' - nothing changes, and update does not ask again for this root
 ```
 
-When a question's `Set them up` description names servers that move to one browser sign-in, say so with it: those
-servers leave the plain `http` route for mcp-remote with its sign-in kept in the root's `mcp-remote-v1/`, shared with
-Cursor, and the user signs in once more before the next session starts.
-
 Pass the answer as `--input <the question's id>=<value>`: the id is `cursor-offer:<root>`, the value is the question's
 `answers` entry for the label picked (`set` or `declined`). 'Not now' is kept in that root's list and the offer is not
 put again; configure's per-server question still adds Cursor at any time. Right after 'Set them up for Cursor too', ask
@@ -160,11 +156,9 @@ A `read-guard` offer covers every Claude Code config dir under the home that has
 the report prints `note: <dir>: read guard added - it keeps its own plugin data, so an update there may offer a declined
 uninstall again`: repeat it in the summary, naming the dir. A `start-timeout` offer covers those dirs too - and every profile under the home for a project-scope or parent-folder server.
 
-When a Cursor offer was taken, the report prints each plan note as `note   <text>` and, for each server moved onto the
-shared sign-in, a line `<name>: now the shared sign-in in <root>/mcp-remote-v1/ (Cursor added) - sign-in not done yet`:
-repeat those lines in the summary to the user, say the route changed from `http` to the shared mcp-remote sign-in and
-why (Cursor was added), and say the sign-in is still to do while the line says 'not done yet'. The offer's servers are
-fetched in the same run's fetch file, like a pin move.
+When a Cursor offer was taken, the report prints each plan note as `note   <text>`: repeat them in the summary. The
+offer's servers are fetched in the same run's fetch file, like a pin move. After a `sign-in-direct` move, tell the user
+to sign in once more: `/mcp` in the next session, and Cursor from its MCP settings.
 
 Run each with the Bash tool's `timeout: 600000`: a plugin update clones its marketplace. `all` is every
 offer with a known newer version; an unchecked plugin runs only when its own id is given. Each update is read back: a
@@ -200,34 +194,6 @@ every start with `ENOENT` until `/alfred-tools:fix` repairs it). After a `warn` 
 its first start downloads the pin and may time out once. End with the restart line when the script prints one (new
 servers load on the next session start; `/reload-plugins` for plugins): a key helper runs at each connect, so a run that
 only rewrote helpers needs no restart. After it moves alfred-tools itself, tell the user to run update again after the restart.
-
-For each server the report named as `now the shared sign-in ... sign-in not done yet`, ask once fetch has reported
-(sign-in.mjs and fetch both start npx, and two at once is the one case measured to break a start); the scope is the
-one the offer's `servers` entry gives for that name, and fetch's `skip` line names it too:
-
-<!-- shared:sign-in -->
-
-```ask signInNow
-Sign in to <name> now?
-- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
-```
-
-Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool
-(that line as `command`, a `description` naming the server, `timeout_ms: 330000`) - and tell the user the browser opens
-and the sign-in has five minutes. Each stdout line it prints is an event, at most two:
-`<name>: no browser opened - open this link to sign in: <link>` (relay the link at once and send a PushNotification
-where the session has one; the client keeps waiting), then `<name>: signed in`, or `<name>: sign-in failed: <why>` (exit
-1). Where Monitor is not available, run it with the Bash tool's `run_in_background: true` and `timeout: 330000` and Read
-its output file for the link line. The sign-in returns to `http://localhost:<port>/oauth/callback` on the machine
-running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
-link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
-it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
-
-<!-- /shared:sign-in -->
-
-After a `signed in`, the summary reports that server's sign-in as 'sign-in done' (the report said 'not done yet'); any other answer or a failure keeps 'not done yet'.
 
 A key helper that was edited by hand, or is newer than this plugin, is never rewritten here: the check names it, and
 `/alfred-tools:fix` (`helper-stale`) handles it.

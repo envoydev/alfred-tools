@@ -14,7 +14,6 @@ const LOOSE_MARKER = /<!--\s*\/?\s*shared:/;
 
 // The registry: a passage name -> the command files that carry it.
 const REGISTRY: Record<string, string[]> = {
-    'sign-in': ['install.md', 'configure.md', 'update.md'],
     fetch: ['install.md', 'configure.md', 'update.md', 'fix.md'],
     rules: ['install.md', 'configure.md'],
     'inventory-table': ['install.md', 'configure.md'],

@@ -27,7 +27,7 @@ export function planMcp(row: CatalogRow, pick: PickAnswer, inventory: Inventory,
     if (isStop(answers)) return answers;
     const built = pickEntry(base, answers, pick, context, catalog, out);
     if (isStop(built)) return built;
-    const cursor = pickCursor(base, answers, built.entry, context, catalog, out);
+    const cursor = pickCursor(base, answers, built.entry, context, out);
     const { current, route, scope, name } = base;
     const entry = pick.settings && !built.hostedSettings ? mergeSettings(cursor.entry, route, pick.settings) : cursor.entry;
 
@@ -44,7 +44,7 @@ export function planMcp(row: CatalogRow, pick: PickAnswer, inventory: Inventory,
 
     const keyUse = pickKeyUse(base, answers, entry, inventory, context, out);
     if (route.authMode === 'oauth' || (route.keyless === 'oauth' && !answers.wantToken))
-        out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot });
+        out.oauth.push(cursor.clients.includes('cursor') ? { row: row.id, name, scope, cursor: true } : { row: row.id, name, scope });
     if (row.dangerous && row.dangerous.length) out.dangerous.push({ row: row.id, name, tools: row.dangerous });
     out.expect.push({ kind: 'mcp', row: row.id, name, scope, route: base.routeId });
     return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, context, out);

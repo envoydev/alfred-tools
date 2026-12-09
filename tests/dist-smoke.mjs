@@ -21,7 +21,6 @@ export const EXPECTED = {
         fetch: { status: EXIT_REFUSED, stdout: '', stderr: 'usage: fetch.mjs <fetch.json>\n' },
         table: { status: EXIT_REFUSED, stdout: 'usage: table.mjs <inventory.json>\n', stderr: '' },
         prereq: { status: EXIT_REFUSED, stdout: 'usage: prereq.mjs <answers.json> | --rows id,id  [--json]\n', stderr: '' },
-        'sign-in': { status: EXIT_REFUSED, stdout: '', stderr: 'usage: sign-in.mjs <name> <project|local|user>\n' },
         update: {
             status: EXIT_REFUSED,
             stdout: 'update: give exactly one of --check, --questions, --steps or --apply\nusage: node dist/update.mjs --check | --questions | --steps <id,id|all|none> | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]\n',

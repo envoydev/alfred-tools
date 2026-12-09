@@ -191,10 +191,10 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
             log(`${stepNumber}. skip   ${line}`);
             continue;
         }
-        // the shared sign-in form (D5): its first start opens a browser to sign in, which is the user's to do in an app
+        // the shared sign-in form of 0.5.0-0.12.x (a root move keeps it): its first start opens a browser to sign in
         if (signInParts(entry))
         {
-            const line = `'${step.name}' not started: its first start opens the sign-in, which belongs to Claude Code or Cursor - sign in now with dist/sign-in.mjs ${step.name} ${step.scope}`;
+            const line = `'${step.name}' not started: its first start opens the sign-in, which belongs to Claude Code or Cursor - /alfred-tools:update moves it to plain http (sign-in-direct)`;
             report.skipped.push(line);
             log(`${stepNumber}. skip   ${line}`);
             continue;

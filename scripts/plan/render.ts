@@ -81,10 +81,9 @@ export function renderPlan(plan: Plan): string
     });
     if (plan.keys.length) lines.push('', ...plan.keys.map(keyLine));
     if ((plan.reconnect || []).length) lines.push('', ...plan.reconnect.map(reconnectLine));
-    // the shared sign-in (D5) opens the browser at the first start in either app; the rest sign in through /mcp
-    for (const oauthEntry of plan.oauth) if (oauthEntry.signin) lines.push('', `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(oauthEntry.root, roots.FILES.signIns)}/ and serves both.`);
-    const viaMcp = plan.oauth.filter((candidate) => !candidate.signin);
-    if (viaMcp.length) lines.push('', `OAuth: run /mcp once in a session to log in to ${viaMcp.map((oauthEntry) => oauthEntry.name).join(', ')}.`);
+    // each app signs in on its own: Claude Code through /mcp, Cursor from its own MCP settings
+    const inCursor = plan.oauth.filter((oauthEntry) => oauthEntry.cursor).map((oauthEntry) => oauthEntry.name);
+    if (plan.oauth.length) lines.push('', `OAuth: run /mcp once in a session to log in to ${plan.oauth.map((oauthEntry) => oauthEntry.name).join(', ')}${inCursor.length ? `; Cursor asks you to sign in to ${inCursor.join(', ')} on its own` : ''}.`);
     if (plan.dangerous.length) lines.push('', ...plan.dangerous.map((dangerous) => `Code-running tool on '${dangerous.name}': ${dangerous.tools.map((tool) => `${tool.tool} (${tool.why})`).join('; ')}. This plugin adds no guard.`));
     if (plan.notes.length) lines.push('', ...plan.notes.map((note) => `Note: ${note}`));
     if (plan.unchanged.length) lines.push('', ...plan.unchanged.map((note) => `Unchanged: ${note}`));

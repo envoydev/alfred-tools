@@ -8,6 +8,7 @@ export * from './lists.ts';
 export * from './rename.ts';
 export * from './key-env.ts';
 export * from './always-load.ts';
+export * from './sign-in-direct.ts';
 export * from './key-to-launcher.ts';
 export * from './retired-server.ts';
 export * from './macos-config.ts';
@@ -21,6 +22,7 @@ import { clientDriftDetect, clientDriftSteps, cursorFileDetect, listImportDetect
 import { rootMoveDetect, rootMoveFix, rootRepointDetect, rootRepointFix } from './rename.ts';
 import { context7KeyEnvDetect, context7KeyEnvFix, sentryAuthEnvDetect, sentryAuthEnvFix } from './key-env.ts';
 import { context7AlwaysLoadDetect, context7AlwaysLoadFix } from './always-load.ts';
+import { signInDirectCursorSteps, signInDirectDetect, signInDirectFix } from './sign-in-direct.ts';
 import { keyToLauncherCursorSteps, keyToLauncherDetect, keyToLauncherFix } from './key-to-launcher.ts';
 import { retiredServerDetect } from './retired-server.ts';
 import { helperForeignFileDetect, helperForeignFileSteps } from './helper-foreign-file.ts';
@@ -43,6 +45,7 @@ export const DETECTORS: ReadonlyMap<string, Detector> = new Map<string, Detector
     ['tokenSyncDetect', tokenSyncDetect],
     ['context7KeyEnvDetect', context7KeyEnvDetect],
     ['context7AlwaysLoadDetect', context7AlwaysLoadDetect],
+    ['signInDirectDetect', signInDirectDetect],
     ['sentryAuthEnvDetect', sentryAuthEnvDetect],
     ['keyToLauncherDetect', keyToLauncherDetect],
     ['serenaContextDetect', serenaContextDetect],
@@ -82,6 +85,7 @@ export const REGISTRATION_FIXES: ReadonlyMap<string, RegistrationFix> = new Map<
     ['tokenSyncFix', tokenSyncFix],
     ['context7KeyEnvFix', context7KeyEnvFix],
     ['context7AlwaysLoadFix', context7AlwaysLoadFix],
+    ['signInDirectFix', signInDirectFix],
     ['sentryAuthEnvFix', sentryAuthEnvFix],
     ['keyToLauncherFix', keyToLauncherFix],
     ['serenaContextFix', serenaContextFix],
@@ -109,5 +113,6 @@ export const FILE_STEPS: ReadonlyMap<string, FileSteps> = new Map<string, FileSt
     ['startTimeoutSteps', startTimeoutSteps],
     ['clientDriftSteps', clientDriftSteps],
     ['keyToLauncherCursorSteps', keyToLauncherCursorSteps],
+    ['signInDirectCursorSteps', signInDirectCursorSteps],
     ['macosConfigSteps', macosConfigSteps],
 ]);

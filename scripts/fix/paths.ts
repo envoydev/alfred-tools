@@ -157,7 +157,7 @@ function parentOwn(context: FixCtx, dir: string): Set<string>
 }
 
 // A parent's registrations of these tools (each read from a parent's file): not the user's own, not alfred-code's, not left on its own there.
-function inheritedOf(context: FixCtx, tools: string[]): (InvRegistration & { from: string })[]
+export function inheritedOf(context: FixCtx, tools: string[]): (InvRegistration & { from: string })[]
 {
     const own = new Map<string, Set<string>>();
     const ownIn = (dir: string) => { const read = own.get(dir) || parentOwn(context, dir); own.set(dir, read); return read; };

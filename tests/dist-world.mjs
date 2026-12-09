@@ -30,7 +30,7 @@ const WINDOWS_SYSTEM_VARS = ['SystemRoot', 'SYSTEMROOT', 'ComSpec', 'COMSPEC', '
 
 /** @typedef {{ status: number | null, stdout: string, stderr: string }} Run */
 
-export const REFUSING = ['plan', 'apply', 'fetch', 'table', 'prereq', 'sign-in', 'update', 'fix'];
+export const REFUSING = ['plan', 'apply', 'fetch', 'table', 'prereq', 'update', 'fix'];
 
 // On Windows a spawn looks for `<name>.exe` or `.com` on PATH and never for the `.cmd` shim in `bin`, so the folders
 // holding a real claude.exe (the native installer's) are left out: the spawn then fails and claude-cli.ts takes its

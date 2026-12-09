@@ -303,28 +303,6 @@ stays, and its first session start does the download or first-run work and may t
 restart line: the new registrations load on the next session start, and a project-scope server also needs the trust
 prompt then.
 
-**Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
-starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
-breaks a start); the scope is the one the user picked for that server:
-
-<!-- shared:sign-in -->
-
-```ask signInNow
-Sign in to <name> now?
-- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
-```
-
-Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool
-(that line as `command`, a `description` naming the server, `timeout_ms: 330000`) - and tell the user the browser opens
-and the sign-in has five minutes. Each stdout line it prints is an event, at most two:
-`<name>: no browser opened - open this link to sign in: <link>` (relay the link at once and send a PushNotification
-where the session has one; the client keeps waiting), then `<name>: signed in`, or `<name>: sign-in failed: <why>` (exit
-1). Where Monitor is not available, run it with the Bash tool's `run_in_background: true` and `timeout: 330000` and Read
-its output file for the link line. The sign-in returns to `http://localhost:<port>/oauth/callback` on the machine
-running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
-link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
-it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
-
-<!-- /shared:sign-in -->
+**Sign-in.** For each server the plan names in its `OAuth:` line, tell the user to run `/mcp` once in a session to
+sign in; where that line says Cursor asks too, Cursor signs in on its own, from its MCP settings. No proxy runs in front
+of either app.

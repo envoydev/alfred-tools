@@ -27,6 +27,7 @@ import { repairTail } from '../scripts/plan/effects.ts';
 import type { AddressInfo } from 'node:net';
 import type { World } from './types.ts';
 import { NOW, ago, fakeRegistry, noLsp, run, projectList, listEntryOf, localReg, reAdd, recordInstallIn, findLocalReg } from './update-helpers.ts';
+import { OAUTH_URL, seedShared } from './legacy-sign-in.ts';
 import type { Answers } from '../scripts/plan/types.ts';
 import type { McpOffer, Offer, PluginOffer, UpdateCheck } from '../scripts/update/types.ts';
 import type { PlanStep, CursorWritePlanStep } from '../scripts/plan/types.ts';
@@ -764,7 +765,7 @@ const listed = (root: string, servers: [string, string, unknown][]) => writeJson
 test('the fix rows update applies are the ones marked upgrade, each with the version that brought its way', () =>
 {
     const catalog = load();
-    assert.deepStrictEqual(catalog.fixes.filter((f) => f.upgrade).map((f) => [f.id, f.upgrade]), [['root-move', '0.5.0'], ['root-repoint', '0.5.0'], ['context7-key-env', '0.7.0'], ['sentry-auth-env', '0.7.0'], ['context7-always-load', '0.11.0'], ['key-to-launcher', '0.7.0'], ['serena-context', '0.5.0'], ['serena-base-modes', '0.5.0'], ['serena-project-folder', '0.6.0'], ['list-import', '0.5.0'], ['retired-plugin', '0.5.0'], ['retired-server', '0.7.0'], ['read-guard', '0.5.0'], ['start-timeout', '0.7.0'], ['key-to-helper', '0.2.0'], ['helper-foreign', '0.6.0'], ['helper-foreign-file', '0.8.0'], ['root-ignore', '0.2.0'], ['project-relative-path', '0.3.0'], ['mcp-order', '0.3.0']]);
+    assert.deepStrictEqual(catalog.fixes.filter((f) => f.upgrade).map((f) => [f.id, f.upgrade]), [['root-move', '0.5.0'], ['root-repoint', '0.5.0'], ['context7-key-env', '0.7.0'], ['sentry-auth-env', '0.7.0'], ['context7-always-load', '0.11.0'], ['sign-in-direct', '0.13.0'], ['key-to-launcher', '0.7.0'], ['serena-context', '0.5.0'], ['serena-base-modes', '0.5.0'], ['serena-project-folder', '0.6.0'], ['list-import', '0.5.0'], ['retired-plugin', '0.5.0'], ['retired-server', '0.7.0'], ['read-guard', '0.5.0'], ['start-timeout', '0.7.0'], ['key-to-helper', '0.2.0'], ['helper-foreign', '0.6.0'], ['helper-foreign-file', '0.8.0'], ['root-ignore', '0.2.0'], ['project-relative-path', '0.3.0'], ['mcp-order', '0.3.0']]);
 });
 
 test('update offers the new ways to pass data that fix knows - a 0.1.x key header, a relative project path - and applies them after the pins, by registration', async () =>
@@ -975,7 +976,7 @@ test('a 0.4.x own server is skipped before list-import: update all leaves it byt
     finally { w.clean(); }
 });
 
-// ---- 0.5.0: mcp-remote's pin in Cursor's bridge copy and in the shared sign-in form (spec D5) -------------------------
+// ---- 0.5.0: mcp-remote's pin in Cursor's bridge copy (spec D5); the shared sign-in form of 0.12 gets none ------------
 const npmRemote = (...v: [string, number][]) => ({ 'npm:mcp-remote': v.map(([version, days]) => ({ version, time: ago(days) })) });
 const accountOf = (w: World) => readAccountDoc(accountFile(w.env));
 
@@ -1034,20 +1035,15 @@ test('a drifted Cursor copy gets no cursor-pin offer and is named', async () =>
     finally { w.clean(); }
 });
 
-test('update moves the shared form\'s mcp-remote pin in Claude Code', async () =>
+test('a 0.12 shared sign-in gets no mcp-remote pin offer: sign-in-direct moves it to plain http instead', async () =>
 {
     const w = world();
     try
     {
-        install(w, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } });
-        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8]));
-        const c = await run(w, ['--check', '--no-refresh'], { registry: reg });
-        assert.match(c.text, /atlassian \(user\)\s+0\.17\.2 -> 0\.18\.0/);
-        const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: reg });
-        assert.strictEqual(a.code, 0, a.text);
-        const e = serverOf(accountOf(w).mcpServers, 'atlassian');
-        assert.ok(e.args?.includes('mcp-remote@0.18.0'), JSON.stringify(e));
-        assert.strictEqual(e.env?.['MCP_REMOTE_CONFIG_DIR'], path.join(w.home, '.alfred-tools'));
+        seedShared(w, 'atlassian');
+        const c = await run(w, ['--check', '--no-refresh'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8])) });
+        assert.ok(!/atlassian \(user\)\s+0\.17\.2 -> 0\.18\.0/.test(c.text), c.text);
+        assert.ok(c.text.includes("atlassian (user): mcp-remote's pin is not moved - sign-in-direct takes it to plain http"), c.text);
     }
     finally { w.clean(); }
 });
@@ -1142,39 +1138,22 @@ test('a Claude registration with a hand-added arg has its pin moved by update, k
     finally { w.clean(); }
 });
 
-test('update moves the shared sign-in form\'s mcp-remote pin, and the list and the Cursor copy follow', async () =>
-{
-    const w = world();
-    try
-    {
-        install(w, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } });
-        const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8]));
-        const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: reg });
-        assert.strictEqual(a.code, 0, a.text);
-        const has = (e: ServerEntry) => e.args!.includes('mcp-remote@0.18.0');
-        assert.ok(has(serverOf(accountOf(w).mcpServers, 'atlassian')), 'Claude Code');
-        assert.ok(has(listedOf(readMcpsList(path.join(w.home, '.alfred-tools', 'mcps.json')), 'atlassian').entry), 'the list');
-        assert.ok(has(cursorCopy(w, 'atlassian', path.join(w.home, '.cursor', 'mcp.json'))), 'Cursor');
-    }
-    finally { w.clean(); }
-});
-
-test('a pin move that changes Cursor\'s copy prints the re-approval line in the plan and the update report', async () =>
+test('a move that changes Cursor\'s copy prints the re-approval line in the plan and the update report', async () =>
 {
     const LINE = /Cursor asks you to approve atlassian again - it re-asks whenever an entry changes/;
     const w = world();
     try
     {
-        install(w, { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } });
+        seedShared(w, 'atlassian');
         const inv = inventory.buildInventory({ project: w.project, env: w.env });
         const r = inv.registrations.find((x) => x.name === 'atlassian')!;
-        const step = { op: 'mcp-replace', name: 'atlassian', scope: 'user', old: r.entry, entry: bumpEntry(r.entry, 'mcp-remote', '0.18.0', '2026-10-27T23:59:59Z')!, row: 'atlassian', route: r.route } as PlanStep;
+        const step = { op: 'mcp-replace', name: 'atlassian', scope: 'user', old: r.entry, entry: { type: 'http', url: OAUTH_URL.atlassian }, row: 'atlassian', route: r.route } as PlanStep;
         const notes: string[] = [];
         const tail = repairTail(inv, { platform: process.platform, project: w.project, home: w.home, env: w.env, notes }, [step]);
         assert.deepStrictEqual(tail.map((s) => s.op), ['list-write', 'cursor-write']);
         assert.deepStrictEqual((tail[1] as CursorWritePlanStep).reapprove, ['atlassian']);
         assert.ok(notes.some((n) => LINE.test(n)), notes.join('\n'));
-        const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8])) });
+        const a = await run(w, ['--apply', 'upgrade:sign-in-direct:atlassian~user', '--no-refresh']);
         assert.match(a.text, LINE);
     }
     finally { w.clean(); }
@@ -1316,7 +1295,7 @@ test('update\'s Cursor offer asks for a taken name, and an unanswered one is lef
     finally { w.clean(); }
 });
 
-test('the Cursor offer names the servers that move to the shared sign-in', async () =>
+test('the Cursor offer moves no keyless OAuth server onto mcp-remote', async () =>
 {
     const w = world();
     try
@@ -1327,15 +1306,14 @@ test('the Cursor offer names the servers that move to the shared sign-in', async
         assert.strictEqual(q.cursorOffers.length, 1);
         const recommended = q.cursorOffers[0].options[0];
         assert.match(recommended.label, /\(Recommended\)$/);
-        assert.ok(recommended.description.includes('atlassian move to one browser sign-in shared with Cursor - sign in once before your next session'), recommended.description);
-        assert.ok(!recommended.description.includes('serena move'), 'a server that does not move is not named');
+        assert.ok(!/sign-in|mcp-remote/.test(recommended.description), recommended.description);
         const check = JSON.parse((await run(w, ['--check', '--no-refresh', '--json'])).text);
-        assert.deepStrictEqual(check.cursorOffers[0].signIns, ['atlassian']);
+        assert.ok(!Object.hasOwn(check.cursorOffers[0], 'signIns'), JSON.stringify(check.cursorOffers[0]));
     }
     finally { w.clean(); }
 });
 
-test('accepting it prints the plan notes, hands its fetch on and states each moved server', async () =>
+test('accepting it writes the keyless OAuth server to Cursor as plain http, with no Claude Code change', async () =>
 {
     const w = world();
     try
@@ -1344,23 +1322,13 @@ test('accepting it prints the plan notes, hands its fetch on and states each mov
         fs.mkdirSync(path.join(w.home, '.cursor'), { recursive: true });
         const root = path.join(w.project, '.alfred-tools');
         const tmp = fs.mkdtempSync(path.join(w.dir, 'alfred-tools-'));
-        // the guards the plan adds print their own lines: the install's are taken out first, so the plan builds them again
-        const settingsFile = path.join(w.env.CLAUDE_CONFIG_DIR!, 'settings.json');
-        const settingsDoc = fs.existsSync(settingsFile) ? readSettings(settingsFile) : {};
-        if (settingsDoc.env) delete settingsDoc.env['MCP_TIMEOUT'];
-        if (settingsDoc.permissions) delete settingsDoc.permissions.deny;
-        writeJson(settingsFile, settingsDoc);
+        const before = JSON.stringify(localReg(w, 'atlassian').entry);
         const a = await run(w, ['--apply', 'none', '--tmp', tmp, '--input', `cursor-offer:${root}=set`]);
         assert.strictEqual(a.code, 0, a.text);
-        assert.ok(a.text.includes(`adds MCP_TIMEOUT=90000 to env in ${settingsFile}`), a.text);
-        assert.ok(a.text.includes(`to permissions.deny in ${settingsFile}`), a.text);
-        assert.match(a.text, /note {3}atlassian: sign in once more/);
-        assert.ok(a.text.includes(`atlassian: now the shared sign-in in ${path.join(root, 'mcp-remote-v1')}/ (Cursor added) - sign-in not done yet`), a.text);
-        assert.ok(!a.text.includes('serena: now the shared sign-in'), 'a server that does not move is not stated');
-        const job = readFetchJob(path.join(tmp, 'fetch.json'));
-        const launch = (name: string) => stepNamed(job, name).argv.join(' ');
-        assert.ok(launch('atlassian').includes('mcp-remote@0.17.2'), launch('atlassian'));
-        assert.deepStrictEqual(job.fetch.map((s) => s.name), ['atlassian'], 'serena\'s launch is unchanged, so the cache already holds it');
+        assert.ok(!/shared sign-in|mcp-remote/.test(a.text), a.text);
+        assert.strictEqual(JSON.stringify(localReg(w, 'atlassian').entry), before, 'Claude Code keeps its http entry');
+        assert.deepStrictEqual(cursorCopy(w, 'atlassian'), { type: 'http', url: OAUTH_URL.atlassian });
+        assert.ok(!fs.existsSync(path.join(tmp, 'fetch.json')) || !readFetchJob(path.join(tmp, 'fetch.json')).fetch.some((s) => s.name === 'atlassian'), 'an http entry has nothing to fetch');
     }
     finally { w.clean(); }
 });

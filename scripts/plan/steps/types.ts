@@ -250,11 +250,11 @@ interface OAuthBase
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
 }
-// A server on the shared sign-in names the root that keeps it; one signed in through /mcp names none.
-export type OAuthLine = OAuthBase & ({ signin?: undefined; root?: undefined } | {
-    signin: true; // stored - do not rename
-    root: string; // stored - do not rename
-});
+// A server that signs in through /mcp; `cursor` when Cursor gets it too and signs in on its own.
+export interface OAuthLine extends OAuthBase
+{
+    cursor?: true; // stored - do not rename
+}
 interface DangerLine
 {
     row: string; // stored - do not rename

@@ -256,9 +256,14 @@ export function restoreLauncherSteps(step: McpReplaceStep | McpAddStep, context:
 // The open client-drift findings a key-to-launcher finding waits for, whatever the answer given: the move would write the
 // drifted entry into the list, and an answer of 'leave' keeps it - a silent 'keep' - so only the other answers settle it.
 // A registration waits on its Claude Code drift; a list entry kept for Cursor alone, which Claude Code has no copy of, on
-// Cursor's, since its copy is rewritten from the list.
-const openDriftsOf = (finding: Finding, found: Finding[]): Finding[] =>
-    finding.id === FIX_ID.keyToLauncher ? found.filter((candidate) => candidate.id === FIX_ID.clientDrift && (candidate.app === 'claude' || finding.listOnly === true) && candidate.name === finding.name && candidate.scope === finding.scope) : [];
+// Cursor's, since its copy is rewritten from the list. sign-in-direct waits on either app's: the repair tail leaves a
+// Cursor copy edited by hand, which would stay on mcp-remote while the list says http.
+function openDriftsOf(finding: Finding, found: Finding[]): Finding[]
+{
+    const drifts = found.filter((candidate) => candidate.id === FIX_ID.clientDrift && candidate.name === finding.name && candidate.scope === finding.scope);
+    if (finding.id === FIX_ID.signInDirect) return drifts;
+    return finding.id === FIX_ID.keyToLauncher ? drifts.filter((candidate) => candidate.app === 'claude' || finding.listOnly === true) : [];
+}
 
 export const waitsForDrift = (finding: Finding, found: Finding[]): boolean => openDriftsOf(finding, found).length > 0;
 

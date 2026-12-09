@@ -284,6 +284,19 @@
       "source": "docs/sources.md 'Claude Code - alwaysLoad, and context7's marked tools (read and measured 2026-12-08, Claude Code docs, context7 hosted 4.9.8)'"
     },
     {
+      "id": "sign-in-direct",
+      "upgrade": "0.13.0",
+      "tool": ["gitlab", "atlassian", "sentry"],
+      "os": ["darwin", "linux", "win32"],
+      "kind": "registration",
+      "symptom": "a keyless OAuth server set up for Claude Code and Cursor by 0.5.0-0.12.x runs mcp-remote in front of it, which signs in as its own OAuth client ('MCP CLI Proxy'), so what it writes shows that name beside the user's; since 0.13.0 alfred-tools writes plain http for both apps, and each app signs in on its own",
+      "detect": "signInDirectDetect",
+      "fix": "signInDirectFix",
+      "steps": "signInDirectCursorSteps",
+      "verifiedOn": "this build: tests/sign-in-direct.test.ts (2026-12-09)",
+      "source": "docs/sources.md 'mcp-remote - the name a service sees (read 2026-12-09, the npm tarballs of 0.16.7 and 0.17.2)'; the user's ruling, 2026-12-09 ('it's an proxy problem and label send from proxy')"
+    },
+    {
       "id": "key-to-launcher",
       "upgrade": "0.7.0",
       "tool": [

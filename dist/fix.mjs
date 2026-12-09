@@ -931,6 +931,7 @@ var NODE_COMMAND = "node";
 var TRAILING_SEPARATORS = /[\\/]+$/;
 var RUN = { flag: "--run", end: "--", optional: "?" };
 var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
+var SIGN_IN_FORM = { yes: "-y", env: ["npm_config_before", "MCP_REMOTE_CONFIG_DIR"] };
 var RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 var SCRIPT_FILE = /\.[cm]?js$/i;
 var FOREIGN_HELPER_FILE = /^mcp-headers-.+\.[cm]?js$/i;
@@ -1161,6 +1162,27 @@ function signInParts(entry) {
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
   return typeof dir === "string" && dir ? { url, dir, pin } : null;
+}
+function directFormOf(entry) {
+  const parts = signInParts(entry);
+  if (!entry || !parts) return null;
+  return { type: "http", url: parts.url, ...Object.hasOwn(entry, ALWAYS_LOAD_KEY) ? { [ALWAYS_LOAD_KEY]: entry[ALWAYS_LOAD_KEY] } : {} };
+}
+function droppedOptions(entry) {
+  const parts = signInParts(entry);
+  if (!entry || !parts) return [];
+  let args = (entry.args || []).map(String);
+  if (throughCmd(entry.command || "", args)) args = args.slice(2);
+  const own = /* @__PURE__ */ new Set([SIGN_IN_FORM.yes, parts.pin, parts.url]);
+  const extra = args.filter((argument) => !own.has(argument));
+  const env = Object.keys(entry.env || {}).filter((name) => !SIGN_IN_FORM.env.includes(name));
+  return [...extra.length ? [extra.join(" ")] : [], ...env];
+}
+function droppedText(entry) {
+  const dropped = droppedOptions(entry);
+  if (!dropped.length) return "";
+  const named = dropped.length > 1 ? `${dropped.slice(0, -1).join(", ")} and ${dropped.at(-1)}` : dropped.join("");
+  return `; it drops ${named}, which plain http cannot carry`;
 }
 
 // scripts/entries/exclude.ts
@@ -3722,7 +3744,8 @@ var FIX_ID = {
   clientDrift: "client-drift",
   helperForeign: "helper-foreign",
   helperForeignFile: "helper-foreign-file",
-  helperMissing: "helper-missing"
+  helperMissing: "helper-missing",
+  signInDirect: "sign-in-direct"
 };
 var DRIFT_SETTLING = ["restore", "keep", "drop"];
 var LAUNCHER_SCOPES = ["local", "user"];
@@ -5882,7 +5905,11 @@ function restoreLauncherSteps(step, context, notes = []) {
   const tail = repairTail(context.inventory, { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env, catalog: context.catalog, notes }, [step]);
   return [...files.before, step, ...tail, ...files.after];
 }
-var openDriftsOf = (finding2, found) => finding2.id === FIX_ID.keyToLauncher ? found.filter((candidate) => candidate.id === FIX_ID.clientDrift && (candidate.app === "claude" || finding2.listOnly === true) && candidate.name === finding2.name && candidate.scope === finding2.scope) : [];
+function openDriftsOf(finding2, found) {
+  const drifts = found.filter((candidate) => candidate.id === FIX_ID.clientDrift && candidate.name === finding2.name && candidate.scope === finding2.scope);
+  if (finding2.id === FIX_ID.signInDirect) return drifts;
+  return finding2.id === FIX_ID.keyToLauncher ? drifts.filter((candidate) => candidate.app === "claude" || finding2.listOnly === true) : [];
+}
 var waitsForDrift = (finding2, found) => openDriftsOf(finding2, found).length > 0;
 function driftAnswersOf(finding2, found) {
   const settling = (drift) => drift.inherited || drift.keyGuard || drift.keyEmpty ? ["restore"] : drift.change === "missing" ? ["drop", "restore"] : ["keep", "restore"];
@@ -6468,6 +6495,64 @@ function context7AlwaysLoadDetect(context) {
 }
 var context7AlwaysLoadFix = (entry) => ({ ...entry, [ALWAYS_LOAD_KEY]: false });
 
+// scripts/fix/sign-in-direct.ts
+function foundText(context, entry, dir, what) {
+  const folder = pathFor(context.platform).join(dir, FILES.signIns);
+  return `${what}mcp-remote in front of it signs in as its own OAuth client, whose name shows beside yours on what it writes - it moves to plain http, and Claude Code and Cursor each sign in on their own; ${folder}/ holds the old sign-in, unused${droppedText(entry)}`;
+}
+function oldFormOf(context, row, route, entry) {
+  const routeDefinition = routeOf(context, { rowId: row, route });
+  if (!row || !fixRowOf(context, FIX_ID.signInDirect).tool.includes(row) || routeDefinition?.keyless !== "oauth") return null;
+  return signInParts(entry);
+}
+function signInDirectDetect(context) {
+  const registered = registrationsOf(context, FIX_ID.signInDirect).flatMap((registration) => {
+    const parts = oldFormOf(context, registration.rowId, registration.route, registration.entry);
+    return parts ? [finding(FIX_ID.signInDirect, registration, foundText(context, registration.entry, parts.dir, ""), { route: registration.route })] : [];
+  });
+  const inherited = inheritedOf(context, fixRowOf(context, FIX_ID.signInDirect).tool).flatMap((registration) => {
+    const parts = oldFormOf(context, registration.rowId, registration.route, registration.entry);
+    return parts ? [finding(FIX_ID.signInDirect, registration, foundText(context, registration.entry, parts.dir, ""), { route: registration.route, blocked: `run /alfred-tools:update in ${fromHere(context.inventory, registration.from)}` })] : [];
+  });
+  return [...registered, ...inherited, ...cursorOnlyFindings2(context)];
+}
+function cursorOnlyFindings2(context) {
+  const claudeKeys = new Set(context.inventory.registrations.map((registration) => serverKey(registration)));
+  const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => list && !list.note && !list.old ? [list] : []);
+  return usable.flatMap((list) => list.servers.flatMap((server) => {
+    const clients = server.clients ?? [];
+    if (!clients.includes("cursor") || clients.includes("claude") || claudeKeys.has(serverKey(server))) return [];
+    const parts = oldFormOf(context, server.row ?? null, server.route ?? null, server.entry);
+    if (!parts) return [];
+    const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
+    return [finding(FIX_ID.signInDirect, target, foundText(context, server.entry, parts.dir, "kept for Cursor alone, "), { route: server.route, listOnly: true, list: list.file, family: familyOf(server.scope) })];
+  }));
+}
+function signInDirectFix(entry, finding2) {
+  const direct = directFormOf(entry);
+  if (!direct) throw new Error(`${finding2.name}: no mcp-remote sign-in form any more - nothing written`);
+  return direct;
+}
+function signInDirectCursorSteps(finding2, context) {
+  const list = fieldOf(finding2, "list");
+  const read2 = readList(list);
+  const server = read2 && !read2.state ? read2.servers.find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope) : void 0;
+  if (!server) throw new Error(`${finding2.name}: not in ${list} any more - nothing written`);
+  const direct = directFormOf(server.entry);
+  if (!direct) throw new Error(`${finding2.name}: no mcp-remote sign-in form in ${list} any more - nothing written`);
+  const family = fieldOf(finding2, "family");
+  const place = { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} };
+  const cursorFile = fileFor(family, place);
+  const why = refusal(readCursor(cursorFile));
+  if (why) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${cursorFile} ${why} - then run fix again`);
+  const reason = `${finding2.name} (${server.scope}): no mcp-remote in front of it - plain http, and Cursor signs in on its own`;
+  const moved = { ...server, entry: direct };
+  delete moved.cursorEntry;
+  const write = { op: "list-write", file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${reason}` };
+  const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${reason}` };
+  return [write, cursorWrite2];
+}
+
 // scripts/fix/retired-server.ts
 import crypto2 from "node:crypto";
 import path32 from "node:path";
@@ -6557,6 +6642,7 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["tokenSyncDetect", tokenSyncDetect],
   ["context7KeyEnvDetect", context7KeyEnvDetect],
   ["context7AlwaysLoadDetect", context7AlwaysLoadDetect],
+  ["signInDirectDetect", signInDirectDetect],
   ["sentryAuthEnvDetect", sentryAuthEnvDetect],
   ["keyToLauncherDetect", keyToLauncherDetect],
   ["serenaContextDetect", serenaContextDetect],
@@ -6596,6 +6682,7 @@ var REGISTRATION_FIXES = /* @__PURE__ */ new Map([
   ["tokenSyncFix", tokenSyncFix],
   ["context7KeyEnvFix", context7KeyEnvFix],
   ["context7AlwaysLoadFix", context7AlwaysLoadFix],
+  ["signInDirectFix", signInDirectFix],
   ["sentryAuthEnvFix", sentryAuthEnvFix],
   ["keyToLauncherFix", keyToLauncherFix],
   ["serenaContextFix", serenaContextFix],
@@ -6623,6 +6710,7 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
   ["startTimeoutSteps", startTimeoutSteps],
   ["clientDriftSteps", clientDriftSteps],
   ["keyToLauncherCursorSteps", keyToLauncherCursorSteps],
+  ["signInDirectCursorSteps", signInDirectCursorSteps],
   ["macosConfigSteps", macosConfigSteps]
 ]);
 
@@ -6682,9 +6770,9 @@ function driftQuestion(driftAsk) {
     answers: Object.fromEntries(marked.map((option) => [option.label, option.value]))
   };
 }
-function cursorOfferQuestion(root2, serverCount, signIns = []) {
+function cursorOfferQuestion(root2, serverCount) {
   const options = [
-    { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do${signIns.length ? `; ${signIns.join(", ")} move to one browser sign-in shared with Cursor - sign in once before your next session` : ""}`, value: "set" },
+    { label: `Set them up for Cursor too${RECOMMENDED_SUFFIX}`, description: `each server is written to Cursor's mcp.json, as configure's app change would do`, value: "set" },
     { label: "Not now", description: "nothing changes, and update does not ask again for this root", value: "declined" }
   ];
   return {
@@ -6730,10 +6818,6 @@ var STATIC = {
   removeFirst: { id: "remove-first", header: "Remove", multiSelect: false, question: "Remove what?", options: [
     { label: `Pick which${RECOMMENDED_SUFFIX}`, description: "choose the servers to remove" },
     { label: "Cancel", description: "nothing is removed" }
-  ] },
-  signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
-    { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
   ] },
   fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
     { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },

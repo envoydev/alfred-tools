@@ -2888,9 +2888,10 @@ test('a root change stops before any registration when the new root holds anothe
     assert.ok(fs.existsSync(path.join(m.old, 'mcps.json')), 'the old list stays');
 });
 
-test('a root move renames mcp-remote-v1 and rewrites MCP_REMOTE_CONFIG_DIR in both apps', (t) => {
+test('a root move renames an old mcp-remote-v1 folder whole, and the keyless OAuth server stays plain http in both apps', (t) => {
     const m = rootMoveWorld(t, { atlassian: { route: 'remote', scope: 'local', token: false } });
-    assert.strictEqual((m.local('atlassian')!.env as EntryEnv).MCP_REMOTE_CONFIG_DIR, m.old);
+    const http = { type: 'http', url: 'https://mcp.atlassian.com/v2/mcp' };
+    assert.deepStrictEqual(m.local('atlassian'), http);
     fs.mkdirSync(path.join(m.old, 'mcp-remote-v1'), { recursive: true });
     fs.writeFileSync(path.join(m.old, 'mcp-remote-v1', 'tokens.json'), '{}');
     const p = m.change();
@@ -2898,8 +2899,8 @@ test('a root move renames mcp-remote-v1 and rewrites MCP_REMOTE_CONFIG_DIR in bo
     const { r, text } = m.run(p, 'tmp2');
     assert.strictEqual(r.failed, null, text);
     assert.ok(fs.existsSync(path.join(m.fresh, 'mcp-remote-v1', 'tokens.json')) && !fs.existsSync(path.join(m.old, 'mcp-remote-v1')));
-    assert.strictEqual((m.local('atlassian')!.env as EntryEnv).MCP_REMOTE_CONFIG_DIR, m.fresh);
-    assert.strictEqual(m.cursor().atlassian.env.MCP_REMOTE_CONFIG_DIR, m.fresh);
+    assert.deepStrictEqual(m.local('atlassian'), http);
+    assert.deepStrictEqual(m.cursor().atlassian, http);
 });
 
 // ---- the rename: install and configure wait for the move (spec D3) ------------------------------------------------

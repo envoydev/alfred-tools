@@ -28,6 +28,10 @@ export const TRAILING_SEPARATORS = /[\\/]+$/;
 export const RUN = { flag: '--run', end: '--', optional: '?' } as const;
 // the ENV names the bridge keeps for itself (its RESERVED_ENV): a launcher naming one is not a launcher.
 export const RUN_RESERVED_ENV = /^PT_BRIDGE_/;
+
+// The shared sign-in form of 0.5.0-0.12.x, `npx -y mcp-remote@<pin> <url>` with these env names: what the plugin wrote,
+// so the move to plain http (sign-in-direct) names every other argument and env name as dropped.
+export const SIGN_IN_FORM = { yes: '-y', env: ['npm_config_before', 'MCP_REMOTE_CONFIG_DIR'] } as const;
 export const RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 
 // A script file in a helper command's arguments

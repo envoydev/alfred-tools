@@ -1971,3 +1971,6 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
   `scripts/entries/sign-in.ts`) acts under 'MCP CLI Proxy', while a route set up for Claude Code alone stays plain
   `http`, signed in by Claude Code itself. Whether a service then shows the user alone, or a client name beside the
   user, is the service's own labelling and is NOT RUN: it needs a real account there.
+- 0.13.0 writes that route as plain `http` in both apps (the user's ruling, 2026-12-09), and the `sign-in-direct`
+  upgrade moves a shared sign-in back to it. Each app then registers its own OAuth client; what name a service shows
+  for Claude Code's or Cursor's own client is NOT RUN, for the same reason.
