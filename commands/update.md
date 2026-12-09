@@ -54,8 +54,8 @@ Paste the output verbatim in a fenced block. It refreshes the installed plugins'
 tables: plugins, MCP servers as
 `current -> offered` with the release's age, 'Key helpers' (each copied file older than this plugin's, as
 `<file> in <root>  N -> M`), and 'New ways to pass data', one line per server or
-folder as `<fix id>: <what it found>`. Below them: plugins whose marketplace lists no version
-(`claude plugin update` is the check for those, so each is offered on its own), releases held back, what was skipped (a hosted URL has no
+folder as `<fix id>: <what it found>`. Below them: plugins with no version to compare - a GitHub
+source's own `plugin.json` is read first, and a note says why it could not be - each offered on its own, releases held back, what was skipped (a hosted URL has no
 pin; a Docker image tag is not checked; a server on its own), and what could not be checked. Among the new ways to pass data,
 `retired-plugin` offers to uninstall a plugin the catalog no longer lists (typescript-lsp, csharp-lsp, claude-hud - they
 work in Claude Code alone), one offer per plugin and scope; one the user turned down before is not offered. Every other

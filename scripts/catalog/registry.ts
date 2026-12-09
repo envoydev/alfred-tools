@@ -5,10 +5,14 @@
 // A registry is read with `fetch`. The two base URLs can be overridden for a test or a mirror:
 //   ALFRED_TOOLS_NPM_URL   default https://registry.npmjs.org
 //   ALFRED_TOOLS_PYPI_URL  default https://pypi.org/pypi
+// A plugin whose marketplace entry is a GitHub source with no version is read from that source's plugin.json
+// (pluginVersionOf), whose base ALFRED_TOOLS_GITHUB_RAW_URL overrides.
 import { compareVersions } from '../core/versions.ts';
 import { isRecord } from '../core/shapes.ts';
+import { PLUGIN_MANIFEST } from '../core/constants.ts';
+import { GITHUB_RAW_BASE, GITHUB_REF, GITHUB_REPO } from './constants.ts';
 import type { Env } from '../core/types.ts';
-import type { Aged, Choice, FetchFn, Release } from './types.ts';
+import type { Aged, Choice, FetchFn, FetchTextFn, Release } from './types.ts';
 
 const DAY = 86400000;
 export const AGE_DAYS = 7;
@@ -18,11 +22,30 @@ const isRegistry = (registry: string): registry is keyof typeof STABLE => Object
 const npmBase = (env: Env): string => (env.ALFRED_TOOLS_NPM_URL || 'https://registry.npmjs.org').replace(/\/$/, '');
 const pypiBase = (env: Env): string => (env.ALFRED_TOOLS_PYPI_URL || 'https://pypi.org/pypi').replace(/\/$/, '');
 
+const githubRawBase = (env: Env): string => (env.ALFRED_TOOLS_GITHUB_RAW_URL || GITHUB_RAW_BASE).replace(/\/$/, '');
+
 async function getJson(url: string, fetchFn: FetchFn): Promise<unknown>
 {
     const response = await fetchFn(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
     return response.json();
+}
+
+// The version a GitHub source's .claude-plugin/plugin.json holds at `ref` (a sha, a branch or HEAD). The raw host answers
+// text/plain, so the body is parsed here. A repo or ref of another shape, an answer that is not a manifest with a
+// version, or a failed request throws: the plugin then stays unchecked, with the reason as a note.
+export async function pluginVersionOf(repo: string, ref: string, { env = process.env, fetchFn = fetch }: { env?: Env; fetchFn?: FetchTextFn } = {}): Promise<string>
+{
+    if (!GITHUB_REPO.test(repo) || !GITHUB_REF.test(ref) || ref.split('/').includes('..')) throw new Error(`'${repo}' at '${ref}' is not a GitHub repo and ref`);
+    const url = `${githubRawBase(env)}/${repo}/${ref}/${PLUGIN_MANIFEST}`;
+    const response = await fetchFn(url, { signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
+    let manifest: unknown;
+    try { manifest = JSON.parse(await response.text()); }
+    catch { throw new Error(`${url} is not JSON`); }
+    const version = isRecord(manifest) ? manifest['version'] : undefined;
+    if (typeof version !== 'string' || !version) throw new Error(`${url} names no version`);
+    return version;
 }
 
 // -> [{ version, time (ms) }]; a deprecated (npm) or fully yanked (PyPI) release is left out. The answer is read field by

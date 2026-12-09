@@ -8,11 +8,15 @@ import type { Family } from '../roots/types.ts';
 import type { FetchJob, RunCli } from '../apply/types.ts';
 import type { Taken } from '../plan/types.ts';
 
-// Where a package's releases are read: npm or PyPI, which a test replaces.
+// Where a package's releases are read - npm or PyPI - and a GitHub-sourced plugin's version; a test replaces it.
 export interface Registry
 {
     versionsOf(registry: string, name: string): Promise<Release[]>;
+    pluginVersionOf(repo: string, ref: string): Promise<string>;
 }
+
+// What a marketplace lists for a plugin: its version, or the GitHub repo and ref whose plugin.json holds it.
+export type Listed = { version: string } | { github: { repo: string; ref: string } };
 
 // What the check and the apply read.
 export interface UpdateCtx

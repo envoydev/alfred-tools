@@ -10,3 +10,5 @@ export const INPUT_FLAG = '--input';
 export const MAX_HEADER_LENGTH = 12;
 // How many offers 'All of them' names in its description before it counts the rest.
 export const MAX_NAMED_OFFERS = 4;
+// A marketplace entry's source kind whose files are read from GitHub (the plugin marketplace docs).
+export const GITHUB_SOURCE = 'github';

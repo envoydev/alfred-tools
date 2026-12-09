@@ -137,7 +137,7 @@ test('an update with a stale pin: the registry\'s newer, old-enough release is w
     add(p, 'serena', stale, 'user');
     const DAY = 86400000;
     const now = Date.parse('2026-10-27T12:00:00Z');
-    const registry = { versionsOf: async () => [{ version: '1.0.0', time: now - 90 * DAY }, { version: '1.5.0', time: now - 30 * DAY }, { version: '1.6.0', time: now - 2 * DAY }] };
+    const registry = { versionsOf: async () => [{ version: '1.0.0', time: now - 90 * DAY }, { version: '1.5.0', time: now - 30 * DAY }, { version: '1.6.0', time: now - 2 * DAY }], pluginVersionOf: async () => { throw new Error('no plugin source in this case'); } };
     const lines: string[] = [];
     // a fetch file is handed on, so update keeps its <tmp>: under the root, which test.after removes
     const tmp = fs.mkdtempSync(path.join(root, 'update-'));

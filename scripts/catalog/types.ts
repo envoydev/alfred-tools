@@ -254,6 +254,8 @@ export interface Choice
     held: Aged[];
 }
 export type FetchFn = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+// The same, for a file read as text: GitHub's raw host answers text/plain.
+export type FetchTextFn = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 // What refresh-pins looks a package up with: the registry, or a stand-in in a test.
 export interface RegistryReader
 {

@@ -1920,3 +1920,14 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
   mode, and so does the marketplace refresh of `update.mjs --check`: the command's own ask is the only confirmation,
   and it names what it applies. Both consuming-project sessions of the usage audit of 2026-12-08 ran in auto mode
   on every record.
+
+## A GitHub-sourced plugin's version (read 2026-12-09)
+
+- A marketplace entry's GitHub source is `{ "source": "github", "repo": "org/repo", "ref": "main", "sha": "<40 hex>" }`,
+  and `sha` beats `ref` (`.claude/skills/plugin-packaging/references/manifest-and-marketplace.md`, from
+  https://code.claude.com/docs/en/plugin-marketplaces). An entry with no `version` and no `sha` gives the update check
+  nothing to compare in the marketplace clone; the version is the source's own `.claude-plugin/plugin.json`.
+- GitHub serves a repo file raw at `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`, `<ref>` a branch,
+  a tag, a commit or `HEAD` (the default branch), as `text/plain; charset=utf-8` - measured 2026-12-09 on a public repo's
+  `package.json` at `HEAD` and at a branch, both HTTP 200. A private repo answers 404 without a token, so that plugin
+  stays unchecked, with the reason as a note (`pluginVersionOf`, `scripts/catalog/registry.ts`).

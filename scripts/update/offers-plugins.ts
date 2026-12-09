@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bareName, pinnedVersion } from '../inventory/fingerprint.ts';
 import { clone } from '../core/json-file.ts';
-import { isRecord } from '../core/guards.ts';
+import { errorMessage, isRecord } from '../core/guards.ts';
 import { compareVersions } from '../core/versions.ts';
 import { PLUGIN_MANIFEST } from '../core/constants.ts';
+import { DEFAULT_REF } from '../catalog/constants.ts';
+import { GITHUB_SOURCE } from './constants.ts';
 import { MARKETPLACE_LIST_UNREAD } from '../inventory/constants.ts';
 import type { ServerEntry } from '../core/types.ts';
-import type { PluginOffer, UpdateCheck, UpdateCtx } from './types.ts';
+import type { Listed, PluginOffer, UpdateCheck, UpdateCtx } from './types.ts';
 
 // ---- the pin, edited -------------------------------------------------------------------------------------------------
 
@@ -33,9 +35,10 @@ export function bumpEntry(entry: ServerEntry, packageName: string, to: string, c
 
 // ---- plugins ---------------------------------------------------------------------------------------------------------
 
-// The version a marketplace lists for a plugin, from its clone: the plugin's own plugin.json when the entry points at a
-// folder in the clone (that file wins over the entry), else the entry's `version`. null: not listed.
-function listedVersion(installLocation: string | null | undefined, pluginName: string): string | null
+// What a marketplace lists for a plugin, from its clone: the plugin's own plugin.json when the entry points at a folder
+// in the clone (that file wins over the entry), else the entry's `version`, else - for a GitHub source - the repo and
+// the sha, ref or HEAD its plugin.json is read at. null: nothing to compare against.
+function listedVersion(installLocation: string | null | undefined, pluginName: string): Listed | null
 {
     if (!installLocation) return null;
     let file = installLocation;
@@ -54,12 +57,22 @@ function listedVersion(installLocation: string | null | undefined, pluginName: s
     if (typeof source === 'string')
     {
         const dir = path.resolve(root, pluginRoot, source);
-        try { const version = JSON.parse(fs.readFileSync(path.join(dir, PLUGIN_MANIFEST), 'utf8')).version; if (version) return String(version); } catch { /* the entry's own */ }
+        try { const version = JSON.parse(fs.readFileSync(path.join(dir, PLUGIN_MANIFEST), 'utf8')).version; if (version) return { version: String(version) }; } catch { /* the entry's own */ }
     }
-    return entry['version'] ? String(entry['version']) : null;
+    if (entry['version']) return { version: String(entry['version']) };
+    return githubSourceOf(source);
 }
 
-export function pluginOffers(context: UpdateCtx, out: UpdateCheck): void
+// A GitHub source's repo and the ref its files are read at: the sha beats the ref (the marketplace docs), and neither
+// means the default branch. null for any other source.
+function githubSourceOf(source: unknown): Listed | null
+{
+    if (!isRecord(source) || source['source'] !== GITHUB_SOURCE || typeof source['repo'] !== 'string') return null;
+    const pick = [source['sha'], source['ref']].find((value): value is string => typeof value === 'string' && value !== '');
+    return { github: { repo: source['repo'], ref: pick ?? DEFAULT_REF } };
+}
+
+export async function pluginOffers(context: UpdateCtx, out: UpdateCheck): Promise<void>
 {
     const refreshed = new Map<string, string | null>();
     const listUnread = (context.inventory.unreadable || []).some((unreadable) => unreadable.scope === MARKETPLACE_LIST_UNREAD.scope);
@@ -77,9 +90,10 @@ export function pluginOffers(context: UpdateCtx, out: UpdateCheck): void
             if (note) out.notes.push(note);
         }
         const market = context.inventory.marketplaces.find((marketplace) => marketplace.name === plugin.marketplace);
-        const to = listedVersion(market && market.installLocation, plugin.plugin);
+        const listed = listedVersion(market && market.installLocation, plugin.plugin);
         const base: Omit<PluginOffer, 'to'> = { kind: 'plugin', id: `plugin:${plugin.id}~${plugin.scope}`, plugin: plugin.id, scope: plugin.scope, from: plugin.version || null, group: plugin.rowId ? 'catalog' : 'other', label: `${plugin.id} (${plugin.scope})` };
         if (!market) { out.skipped.push(`${plugin.id} (${plugin.scope}): ${listUnread ? `the marketplace list could not be read (${MARKETPLACE_LIST_UNREAD.file})` : `its marketplace '${plugin.marketplace}' is not registered`}, so nothing to compare against`); continue; }
+        const to = listed && 'github' in listed ? await sourceVersion(context, listed.github, base.label, out) : listed ? listed.version : null;
         if (to === null) { out.unchecked.push({ ...base, to: null }); continue; }
         const comparison = compareVersions(plugin.version || '', to);
         const behind = comparison === null ? plugin.version !== to : comparison === -1;
@@ -87,3 +101,10 @@ export function pluginOffers(context: UpdateCtx, out: UpdateCheck): void
     }
 }
 
+
+// A GitHub source's version, from its own plugin.json; null, with a note naming the source and why, when it cannot be read.
+async function sourceVersion(context: UpdateCtx, github: { repo: string; ref: string }, label: string, out: UpdateCheck): Promise<string | null>
+{
+    try { return await context.registry.pluginVersionOf(github.repo, github.ref); }
+    catch (caught) { out.notes.push(`${label}: ${github.repo}@${github.ref}'s ${PLUGIN_MANIFEST} could not be read (${errorMessage(caught)})`); return null; }
+}

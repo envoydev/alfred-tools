@@ -15,6 +15,7 @@ export interface Env
     ComSpec?: string | undefined;
     ALFRED_TOOLS_NPM_URL?: string | undefined;
     ALFRED_TOOLS_PYPI_URL?: string | undefined;
+    ALFRED_TOOLS_GITHUB_RAW_URL?: string | undefined;
     PROCESSOR_ARCHITECTURE?: string | undefined;
     PROCESSOR_ARCHITEW6432?: string | undefined;
     PROCESSOR_IDENTIFIER?: string | undefined;

@@ -43,7 +43,7 @@ const key = () => `mx-${crypto.randomBytes(12).toString('hex')}`;
 const exists = (file: string) => fs.existsSync(file);
 // a machine with no runtimes and no Cursor on it, and a registry that answers nothing: only the rename's offers move
 const machine = noMachine({ nodeVersion: process.versions.node });
-const noRegistry = { versionsOf: async () => { throw new Error('no registry in this case'); } };
+const noRegistry = { versionsOf: async () => { throw new Error('no registry in this case'); }, pluginVersionOf: async () => { throw new Error('no registry in this case'); } };
 
 // a world whose plugin data folder is named as Claude Code names it (`<plugin>-<marketplace>`, A1), every project server approved
 function world(name: string)

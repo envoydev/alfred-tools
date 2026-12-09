@@ -46,14 +46,14 @@ export function makeCtx({ inventory: inventory, project, catalog = catalogLib.lo
     return {
         inventory: inventory, project, catalog, env, runCli, now, refresh, data,
         machine: machine || realMachine({ env, platform: inventory.os }),
-        registry: registry || { versionsOf: (registryKind, name) => registryLib.versionsOf(registryKind, name, { env }) },
+        registry: registry || { versionsOf: (registryKind, name) => registryLib.versionsOf(registryKind, name, { env }), pluginVersionOf: (repo, ref) => registryLib.pluginVersionOf(repo, ref, { env }) },
     };
 }
 
 export async function checkUpdates(context: UpdateCtx): Promise<UpdateCheck>
 {
     const out: UpdateCheck = { offers: [], unchecked: [], skipped: [], held: [], errors: [], notes: [], waiting: 0, outside: changedOutside(context.inventory, context.catalog), cursorOffers: [] };
-    pluginOffers(context, out);
+    await pluginOffers(context, out);
     await mcpOffers(context, out);
     await cursorPinOffers(context, out);
     helperOffers(context, out);

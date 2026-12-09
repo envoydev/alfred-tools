@@ -20,7 +20,11 @@ export const NOW = Date.parse('2026-10-27T12:00:00Z');
 export const ago = (days: number) => NOW - days * DAY;
 
 // a fake registry: { 'pypi:serena-agent': [{ version, time }] }
-export const fakeRegistry = (table: Record<string, Release[]>) => ({ versionsOf: async (reg: string, name: string) => { const v = table[`${reg}:${name}`]; if (!v) throw new Error(`no such package ${name}`); return v; } });
+// `manifests` maps `<owner>/<repo>@<ref>` to the version its .claude-plugin/plugin.json holds
+export const fakeRegistry = (table: Record<string, Release[]>, manifests: Record<string, string> = {}) => ({
+    versionsOf: async (reg: string, name: string) => { const v = table[`${reg}:${name}`]; if (!v) throw new Error(`no such package ${name}`); return v; },
+    pluginVersionOf: async (repo: string, ref: string) => { const v = manifests[`${repo}@${ref}`]; if (!v) throw new Error(`${repo}@${ref} answered HTTP 404`); return v; },
+});
 // a machine with no runtimes on it
 export const noLsp = noMachine({ nodeVersion: process.versions.node });
 

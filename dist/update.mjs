@@ -522,6 +522,10 @@ var isFixesFile = (value) => isRecord(value) && isRowList(value["fixes"]);
 var TOOLS_FILE = "tools.json";
 var RESERVED_FILE = "reserved-names.json";
 var FIXES_FILE = "fixes.json";
+var GITHUB_RAW_BASE = "https://raw.githubusercontent.com";
+var DEFAULT_REF = "HEAD";
+var GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
+var GITHUB_REF = /^[\w./-]+$/;
 
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path2.join(pluginRoot(), "catalog");
@@ -2981,10 +2985,26 @@ var STABLE = { npm: /^\d+\.\d+\.\d+$/, pypi: /^\d+(\.\d+)*$/ };
 var isRegistry = (registry) => Object.hasOwn(STABLE, registry);
 var npmBase = (env) => (env.ALFRED_TOOLS_NPM_URL || "https://registry.npmjs.org").replace(/\/$/, "");
 var pypiBase = (env) => (env.ALFRED_TOOLS_PYPI_URL || "https://pypi.org/pypi").replace(/\/$/, "");
+var githubRawBase = (env) => (env.ALFRED_TOOLS_GITHUB_RAW_URL || GITHUB_RAW_BASE).replace(/\/$/, "");
 async function getJson(url, fetchFn) {
   const response = await fetchFn(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(3e4) });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
   return response.json();
+}
+async function pluginVersionOf(repo, ref, { env = process.env, fetchFn = fetch } = {}) {
+  if (!GITHUB_REPO.test(repo) || !GITHUB_REF.test(ref) || ref.split("/").includes("..")) throw new Error(`'${repo}' at '${ref}' is not a GitHub repo and ref`);
+  const url = `${githubRawBase(env)}/${repo}/${ref}/${PLUGIN_MANIFEST}`;
+  const response = await fetchFn(url, { signal: AbortSignal.timeout(3e4) });
+  if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
+  let manifest;
+  try {
+    manifest = JSON.parse(await response.text());
+  } catch {
+    throw new Error(`${url} is not JSON`);
+  }
+  const version = isRecord(manifest) ? manifest["version"] : void 0;
+  if (typeof version !== "string" || !version) throw new Error(`${url} names no version`);
+  return version;
 }
 async function versionsOf(registry, name, { env = process.env, fetchFn = fetch } = {}) {
   if (registry === "npm") {
@@ -3790,6 +3810,17 @@ function changedOutside(inventory, catalog) {
 // scripts/update/offers-plugins.ts
 import fs15 from "node:fs";
 import path18 from "node:path";
+
+// scripts/update/constants.ts
+var EXIT_CODE = { ok: 0, failed: 1, usage: 2, noCli: 3 };
+var SWITCHES = { "--check": "check", "--questions": "questions", "--json": "json", "--no-refresh": "no-refresh" };
+var VALUED = { "--apply": "apply", "--project": "project", "--tmp": "tmp", "--data": "data" };
+var INPUT_FLAG = "--input";
+var MAX_HEADER_LENGTH = 12;
+var MAX_NAMED_OFFERS = 4;
+var GITHUB_SOURCE = "github";
+
+// scripts/update/offers-plugins.ts
 function bumpEntry(entry, packageName, to, cutoff) {
   const from = pinnedVersion(entry, packageName);
   if (!from) return null;
@@ -3833,13 +3864,19 @@ function listedVersion(installLocation, pluginName) {
     const dir = path18.resolve(root2, pluginRoot2, source);
     try {
       const version = JSON.parse(fs15.readFileSync(path18.join(dir, PLUGIN_MANIFEST), "utf8")).version;
-      if (version) return String(version);
+      if (version) return { version: String(version) };
     } catch {
     }
   }
-  return entry["version"] ? String(entry["version"]) : null;
+  if (entry["version"]) return { version: String(entry["version"]) };
+  return githubSourceOf(source);
 }
-function pluginOffers(context, out) {
+function githubSourceOf(source) {
+  if (!isRecord(source) || source["source"] !== GITHUB_SOURCE || typeof source["repo"] !== "string") return null;
+  const pick = [source["sha"], source["ref"]].find((value) => typeof value === "string" && value !== "");
+  return { github: { repo: source["repo"], ref: pick ?? DEFAULT_REF } };
+}
+async function pluginOffers(context, out) {
   const refreshed = /* @__PURE__ */ new Map();
   const listUnread = (context.inventory.unreadable || []).some((unreadable) => unreadable.scope === MARKETPLACE_LIST_UNREAD.scope);
   for (const plugin of context.inventory.plugins) {
@@ -3853,12 +3890,13 @@ function pluginOffers(context, out) {
       if (note) out.notes.push(note);
     }
     const market = context.inventory.marketplaces.find((marketplace) => marketplace.name === plugin.marketplace);
-    const to = listedVersion(market && market.installLocation, plugin.plugin);
+    const listed = listedVersion(market && market.installLocation, plugin.plugin);
     const base = { kind: "plugin", id: `plugin:${plugin.id}~${plugin.scope}`, plugin: plugin.id, scope: plugin.scope, from: plugin.version || null, group: plugin.rowId ? "catalog" : "other", label: `${plugin.id} (${plugin.scope})` };
     if (!market) {
       out.skipped.push(`${plugin.id} (${plugin.scope}): ${listUnread ? `the marketplace list could not be read (${MARKETPLACE_LIST_UNREAD.file})` : `its marketplace '${plugin.marketplace}' is not registered`}, so nothing to compare against`);
       continue;
     }
+    const to = listed && "github" in listed ? await sourceVersion(context, listed.github, base.label, out) : listed ? listed.version : null;
     if (to === null) {
       out.unchecked.push({ ...base, to: null });
       continue;
@@ -3866,6 +3904,14 @@ function pluginOffers(context, out) {
     const comparison = compareVersions(plugin.version || "", to);
     const behind2 = comparison === null ? plugin.version !== to : comparison === -1;
     if (behind2) out.offers.push({ ...base, to });
+  }
+}
+async function sourceVersion(context, github, label, out) {
+  try {
+    return await context.registry.pluginVersionOf(github.repo, github.ref);
+  } catch (caught) {
+    out.notes.push(`${label}: ${github.repo}@${github.ref}'s ${PLUGIN_MANIFEST} could not be read (${errorMessage(caught)})`);
+    return null;
   }
 }
 
@@ -7960,12 +8006,12 @@ function makeCtx2({ inventory, project, catalog = load(), env = process.env, mac
     refresh,
     data,
     machine: machine || realMachine({ env, platform: inventory.os }),
-    registry: registry || { versionsOf: (registryKind, name) => versionsOf(registryKind, name, { env }) }
+    registry: registry || { versionsOf: (registryKind, name) => versionsOf(registryKind, name, { env }), pluginVersionOf: (repo, ref) => pluginVersionOf(repo, ref, { env }) }
   };
 }
 async function checkUpdates(context) {
   const out = { offers: [], unchecked: [], skipped: [], held: [], errors: [], notes: [], waiting: 0, outside: changedOutside(context.inventory, context.catalog), cursorOffers: [] };
-  pluginOffers(context, out);
+  await pluginOffers(context, out);
   await mcpOffers(context, out);
   await cursorPinOffers(context, out);
   helperOffers(context, out);
@@ -8048,14 +8094,6 @@ function renderUpdates(out) {
   else if (!behind(out)) lines.push("", "alfred-tools: nothing behind among what could be checked");
   return lines.join("\n").replace(/^\n/, "");
 }
-
-// scripts/update/constants.ts
-var EXIT_CODE = { ok: 0, failed: 1, usage: 2, noCli: 3 };
-var SWITCHES = { "--check": "check", "--questions": "questions", "--json": "json", "--no-refresh": "no-refresh" };
-var VALUED = { "--apply": "apply", "--project": "project", "--tmp": "tmp", "--data": "data" };
-var INPUT_FLAG = "--input";
-var MAX_HEADER_LENGTH = 12;
-var MAX_NAMED_OFFERS = 4;
 
 // scripts/update/asks.ts
 function questions(out) {
