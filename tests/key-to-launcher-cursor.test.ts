@@ -12,7 +12,7 @@ import { readAccount } from '../scripts/core/account.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { RestoreBlocked, keyToLauncherCursorSteps } from '../scripts/fix/key-to-launcher.ts';
-import { world, readJson, writeJson, present } from './helpers.ts';
+import { world, writeJson, present, readCursor, readMcpsList, serverOf, listedOf, argsOf, envOf } from './helpers.ts';
 import { ctxOf, localEntry, logged, ptRoot as projectRoot, put, shownOf } from './fix-helpers.ts';
 import { run, installPlain } from './update-helpers.ts';
 import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf, firstFinding } from './launcher-helpers.ts';
@@ -21,7 +21,7 @@ import type { World } from './types.ts';
 
 const cursorFile = (w: World): string => path.join(w.home, '.cursor', 'mcp.json');
 const listFile = (w: World): string => path.join(globalRoot(w), 'mcps.json');
-const listed = (w: World, name = 'github') => readJson(listFile(w)).servers.find((server: { name: string }) => server.name === name);
+const listed = (w: World, name = 'github') => listedOf(readMcpsList(listFile(w)), name);
 
 // `name` at user scope in the plain form for both apps, then Claude Code's copy dropped: the list entry is Cursor's alone
 function cursorOnlyServer(w: World, name: string, keyName: string, plain: ServerEntry, key: string): void
@@ -33,7 +33,7 @@ function cursorOnlyServer(w: World, name: string, keyName: string, plain: Server
     const result = applyFixes(ctxOf(w), ['none'], { tmp: tmpOf(w), log: out.log, input: { [`drift:claude:${name}~user`]: 'drop' } });
     assert.strictEqual(result.failed, null, out.text());
     assert.deepStrictEqual(listed(w, name).clients, ['cursor'], 'the list entry is for Cursor alone');
-    assert.ok(JSON.stringify(readJson(cursorFile(w)).mcpServers[name]).includes(key), "Cursor's copy holds the key before the move");
+    assert.ok(JSON.stringify(readCursor(cursorFile(w)).mcpServers[name]).includes(key), "Cursor's copy holds the key before the move");
 }
 const cursorOnlyGithub = (w: World, key: string): void => cursorOnlyServer(w, 'github', GITHUB_KEY, plainGithub(key), key);
 
@@ -51,7 +51,7 @@ test("a server kept for Cursor alone moves to the launcher: the list entry and C
         assert.ok(!shownOf(detectAll(ctxOf(w))).includes(key), 'no value shown');
         const out = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
-        assert.ok(launcherParts(readJson(cursorFile(w)).mcpServers.github), "Cursor's copy is the launcher");
+        assert.ok(launcherParts(serverOf(readCursor(cursorFile(w)).mcpServers, 'github')), "Cursor's copy is the launcher");
         assert.ok(launcherParts(listed(w).entry), 'the list entry is the launcher');
         assert.deepStrictEqual(listed(w).clients, ['cursor'], 'still for Cursor alone');
         assert.strictEqual(readAccount(w.env, w.project).user['github'], undefined, 'no Claude Code registration added');
@@ -95,8 +95,8 @@ test("a server kept for Cursor alone is blocked when Cursor's copy holds a key t
     {
         const [key, other] = [keyValue(), keyValue()];
         cursorOnlyGithub(w, key);
-        const doc = readJson(cursorFile(w));
-        doc.mcpServers.github.env[GITHUB_KEY] = other;
+        const doc = readCursor(cursorFile(w));
+        envOf(serverOf(doc.mcpServers, 'github'))[GITHUB_KEY] = other;
         writeJson(cursorFile(w), doc);
         const finding = firstFinding(w);
         assert.ok(finding && finding.blocked, 'blocked');
@@ -133,14 +133,14 @@ test("a server kept for Cursor alone waits while a client-drift is open on Curso
     try
     {
         cursorOnlyGithub(w, keyValue());
-        const doc = readJson(cursorFile(w));
-        doc.mcpServers.github.args.push('--read-only');
+        const doc = readCursor(cursorFile(w));
+        argsOf(serverOf(doc.mcpServers, 'github')).push('--read-only');
         writeJson(cursorFile(w), doc);
         const out = logged();
         const result = applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log });
         assert.deepStrictEqual(result.skipped.map((skipped) => skipped.id), ['key-to-launcher']);
         assert.match(out.text(), /skipped key-to-launcher on .*github.*client-drift/);
-        assert.deepStrictEqual(readJson(cursorFile(w)).mcpServers.github.args.slice(-1), ['--read-only'], "the hand edit in Cursor's copy is kept");
+        assert.deepStrictEqual(argsOf(serverOf(readCursor(cursorFile(w)).mcpServers, 'github')).slice(-1), ['--read-only'], "the hand edit in Cursor's copy is kept");
     }
     finally { w.clean(); }
 });
@@ -157,7 +157,7 @@ test("update offers the Cursor-only move under 'New ways to pass data' and appli
         assert.ok(!check.text.includes(key));
         const applied = await run(w, ['--apply', 'upgrade:key-to-launcher:github~user', '--no-refresh']);
         assert.strictEqual(applied.code, 0, applied.text);
-        assert.ok(launcherParts(readJson(cursorFile(w)).mcpServers.github), "Cursor's copy is the launcher");
+        assert.ok(launcherParts(serverOf(readCursor(cursorFile(w)).mcpServers, 'github')), "Cursor's copy is the launcher");
         assert.ok(launcherParts(listed(w).entry), 'the list entry is the launcher');
         assert.ok(!applied.text.includes(key));
         assert.deepStrictEqual(filesShowing(w, key), [], 'no file but .mcps-secrets holds the key');
@@ -182,9 +182,8 @@ test("a Cursor file the writer refuses blocks the move before anything is writte
         }, /^github: .*mcp\.json is a symbolic link .* - then run fix again$/],
         ['a copy in a shape Cursor does not read', (w) =>
         {
-            const doc = readJson(cursorFile(w));
-            doc.mcpServers.github.args = 'not-a-list';
-            writeJson(cursorFile(w), doc);
+            const doc = readCursor(cursorFile(w));
+            writeJson(cursorFile(w), { ...doc, mcpServers: { ...doc.mcpServers, github: { ...serverOf(doc.mcpServers, 'github'), args: 'not-a-list' } } });
         }, /^github: its copy in .*mcp\.json is not in the shape Cursor reads .* - then run fix again$/],
     ];
     for (const [label, spoil, text] of cases)
@@ -254,7 +253,7 @@ test("the move for sentry (npx route) and for context7 local with a former --api
             assert.ok(finding && !finding.blocked, `${name}: found, not blocked: ${finding?.blocked}`);
             const out = logged();
             assert.strictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
-            check(readJson(cursorFile(w)).mcpServers[name]);
+            check(serverOf(readCursor(cursorFile(w)).mcpServers, name));
             check(listed(w, name).entry);
             assert.deepStrictEqual(filesShowing(w, key), [], `${name}: no file but .mcps-secrets holds the key`);
             assert.deepStrictEqual(found(w), [], `${name}: a second detect finds nothing`);
@@ -270,15 +269,15 @@ test("a stale cursorEntry on the list entry is gone after the move, so Cursor ge
     {
         const key = keyValue();
         cursorOnlyGithub(w, key);
-        const doc = readJson(listFile(w));
-        const server = doc.servers.find((candidate: { name: string }) => candidate.name === 'github');
+        const doc = readMcpsList(listFile(w));
+        const server = listedOf(doc, 'github');
         // the plain form again, as the entry holds it: no drift, but a stale copy the writer would prefer to the launcher
         server.cursorEntry = JSON.parse(JSON.stringify(server.entry));
         writeJson(listFile(w), doc);
         const out = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
         assert.strictEqual(listed(w).cursorEntry, undefined, 'no cursorEntry left on the list entry');
-        assert.ok(launcherParts(readJson(cursorFile(w)).mcpServers.github), "Cursor's copy is the launcher, not the stale copy");
+        assert.ok(launcherParts(serverOf(readCursor(cursorFile(w)).mcpServers, 'github')), "Cursor's copy is the launcher, not the stale copy");
     }
     finally { w.clean(); }
 });
@@ -289,8 +288,8 @@ test("the wait line names the answers the open drift accepts: a missing Cursor c
     try
     {
         cursorOnlyGithub(w, keyValue());
-        const doc = readJson(cursorFile(w));
-        delete doc.mcpServers.github;
+        const doc = readCursor(cursorFile(w));
+        delete doc.mcpServers['github'];
         writeJson(cursorFile(w), doc);
         const out = logged();
         const result = applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log });

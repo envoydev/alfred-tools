@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { world, writeJson, readJson, accountKey, tempOf, files, helperCmd, pointProcessTemp } from './helpers.ts';
+import { world, writeJson, readJson, tempOf, files, helperCmd, pointProcessTemp, present, firstListed, readCursor, readMcpJson, readMcpsList, readRootsMap, readFetchJob, serverOf, localServersOf, listedOf, envOf, readAccountDoc } from './helpers.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply, REFUSED, refusedLine } from '../scripts/apply/run.ts';
@@ -24,6 +24,7 @@ import { retireHelper } from '../scripts/apply/retire-helper.ts';
 import { trackedState } from '../scripts/apply/git-tracked.ts';
 import { rootIgnoreLines, rootIgnore, denyRead, listWrite, serenaConfigInit, moveRootFile } from '../scripts/apply/file-steps.ts';
 import { readList } from '../scripts/mcps-list/mcps-list.ts';
+import { isRecord } from '../scripts/core/shapes.ts';
 import * as cursorMcp from '../scripts/cursor/cursor-mcp.ts';
 import type { World } from './types.ts';
 import { mcpJson, runSteps, stepCtx } from './apply-helpers.ts';
@@ -43,7 +44,7 @@ function walk(w: World, answers: Answers, { fail, planOpts = {} }: { fail?: stri
     const report = apply(p, { env, tmp: path.join(w.dir, 'tmp'), log: (...a) => lines.push(a.join(' ')) });
     return { inv, p, report, lines, text: lines.join('\n'), env };
 }
-const accountDoc = (w: World) => readJson(account.accountFile(w.env));
+const accountDoc = (w: World) => readAccountDoc(account.accountFile(w.env));
 
 test('an apply from a subfolder reads back where the CLI wrote (M4)', () => {
     const w = world();
@@ -59,8 +60,8 @@ test('an apply from a subfolder reads back where the CLI wrote (M4)', () => {
         const lines: string[] = [];
         const report = apply(p, { env, tmp: path.join(w.dir, 'tmp'), log: (...a) => lines.push(a.join(' ')) });
         assert.strictEqual(report.failed, null, lines.join('\n'));
-        assert.deepStrictEqual(Object.keys(accountDoc(w).projects[accountKey(w.project)].mcpServers), ['serena'], 'local scope: keyed on the repo root');
-        assert.deepStrictEqual(Object.keys(readJson(path.join(sub, '.mcp.json')).mcpServers), ['context7'], "project scope: the subfolder's own .mcp.json");
+        assert.deepStrictEqual(Object.keys(localServersOf(accountDoc(w), w.project)), ['serena'], 'local scope: keyed on the repo root');
+        assert.deepStrictEqual(Object.keys(readMcpJson(path.join(sub, '.mcp.json')).mcpServers), ['context7'], "project scope: the subfolder's own .mcp.json");
         assert.ok(!fs.existsSync(path.join(w.project, '.mcp.json')));
         assert.deepStrictEqual(report.readback.map((r) => r.found), [true, true], 'both read back');
     }
@@ -75,12 +76,12 @@ test('a fresh install writes through the CLI at each scope, and every add is rea
         assert.deepStrictEqual(r.p.errors, []);
         assert.strictEqual(r.report.failed, null, r.text);
         // local: the account file's project entry; user: the top level; project: .mcp.json
-        const proj = accountDoc(w).projects[accountKey(w.project)].mcpServers;
+        const proj = localServersOf(accountDoc(w), w.project);
         assert.deepStrictEqual(Object.keys(proj), ['serena']);
-        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers), ['playwright-chrome']);
+        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers ?? {}), ['playwright-chrome']);
         assert.deepStrictEqual(mcpJson(w), { mcpServers: { context7: { type: 'http', url: 'https://mcp.context7.com/mcp', alwaysLoad: false } } });
         // in the project root, absolute at local scope (serena on Windows too, the throwaway path being space-free)
-        assert.ok(proj.serena.env.SERENA_HOME.startsWith(w.project), 'an absolute path at local scope');
+        assert.ok(present(envOf(serverOf(proj, 'serena')).SERENA_HOME).startsWith(w.project), 'an absolute path at local scope');
         // the argv the CLI saw
         const adds = w.calls().filter((a) => a[1] === 'add-json');
         assert.deepStrictEqual(adds.map((a) => [a[2], a[4], a[5]]), [['serena', '-s', 'local'], ['playwright-chrome', '-s', 'user'], ['context7', '-s', 'project']]);
@@ -92,7 +93,7 @@ test('a fresh install writes through the CLI at each scope, and every add is rea
         // each root got its .gitignore first (R13): the project root for serena, the global root for playwright-chrome
         for (const root of [path.join(w.project, '.alfred-tools'), path.join(w.home, '.alfred-tools')]) assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), GITIGNORE, root);
         assert.match(r.text, /Fetch next, in the background \(a first download can take minutes\): .*fetch\.json/);
-        const job = readJson(r.report.fetchFile!);
+        const job = readFetchJob(r.report.fetchFile!);
         assert.deepStrictEqual(job.fetch.map((s: { name: string }) => s.name), ['serena', 'playwright-chrome']);
         assert.deepStrictEqual(job.check, ['serena', 'playwright-chrome', 'context7'], 'every server written, the hosted one too');
         assert.match(r.text, /Restart Claude Code/);
@@ -141,8 +142,8 @@ test('a step that throws is a failed step: the list takes Cursor off the entry i
         assert.ok(r.report.failed, r.text);
         assert.strictEqual(r.report.failed.op, 'cursor-write');
         assert.match(r.text, /FAILED/);
-        const list = readJson(path.join(w.project, '.alfred-tools', 'mcps.json'));
-        assert.deepStrictEqual(list.servers.find((s: { name: string }) => s.name === 'serena').clients, ['claude'], 'Cursor taken off the entry');
+        const list = readMcpsList(path.join(w.project, '.alfred-tools', 'mcps.json'));
+        assert.deepStrictEqual(listedOf(list, 'serena').clients, ['claude'], 'Cursor taken off the entry');
     }
     finally { w.clean(); }
 });
@@ -159,7 +160,7 @@ test('a failure mid-apply stops there, leaves the earlier steps in place and nam
         assert.match(r.text, /Not run: 4 mcp-add, 5 list-write/);
         // the list holds what was applied before the stop, and nothing after it
         assert.match(r.text, /^ {3}list: wrote .*mcps\.json \(1 server\)$/m);
-        assert.deepStrictEqual(readJson(path.join(w.project, '.alfred-tools', 'mcps.json')).servers.map((s: { name: string }) => s.name), ['context7']);
+        assert.deepStrictEqual(readMcpsList(path.join(w.project, '.alfred-tools', 'mcps.json')).servers.map((s: { name: string }) => s.name), ['context7']);
         assert.ok(!w.calls().some((a) => a.includes('atlassian') && a[1] === 'add-json'), 'nothing after the failure ran');
     }
     finally { w.clean(); }
@@ -171,7 +172,7 @@ test('the fetch file holds only what was written: a failed add hands nothing of 
     {
         const r = walk(w, { picks: { serena: { scope: 'local' }, 'playwright-chrome': { scope: 'local' } } }, { fail: 'add-json playwright-chrome' });
         assert.strictEqual(r.report.failed!.op, 'mcp-add');
-        const job = readJson(r.report.fetchFile!);
+        const job = readFetchJob(r.report.fetchFile!);
         assert.deepStrictEqual([job.fetch.map((s: { name: string }) => s.name), job.check], [['serena'], ['serena']]);
         // nothing written at all: no fetch file
         const none = walk(w, { picks: { 'playwright-firefox': { scope: 'local' } } }, { fail: 'add-json playwright-firefox' });
@@ -188,17 +189,18 @@ test('a same-name rewrite saves the old JSON first and re-adds it when the add f
     {
         // the data in the project root, so the move to the global root (under the home) is the add that fails
         walk(w, { picks: { 'playwright-chrome': { scope: 'user', location: { side: 'project' } } } });
-        const old = accountDoc(w).mcpServers['playwright-chrome'];
+        const old = serverOf(accountDoc(w).mcpServers, 'playwright-chrome');
         // the home as the add-json argument spells it: a Windows path's backslashes are escaped in the JSON
         const r = walk(w, { change: { 'mcp:playwright-chrome~user': { location: { side: 'account' } } } }, { fail: JSON.stringify(w.home).slice(1, -1) });
         // every add-json carrying the new location (under the account home) fails; the old one is under the project and succeeds
         assert.ok(r.report.failed, r.text);
         assert.strictEqual(r.report.failed.op, 'mcp-replace');
         assert.match(r.report.failed.detail, /the old entry was re-added/);
-        assert.deepStrictEqual(accountDoc(w).mcpServers['playwright-chrome'], old, 'the server is back as it was');
+        assert.deepStrictEqual(serverOf(accountDoc(w).mcpServers, 'playwright-chrome'), old, 'the server is back as it was');
         const rollback = readJson(path.join(w.dir, 'tmp', 'rollback.json'));
-        assert.deepStrictEqual(rollback.entry, old);
-        assert.deepStrictEqual([rollback.name, rollback.scope], ['playwright-chrome', 'user']);
+        assert.ok(isRecord(rollback), 'rollback.json holds an object');
+        assert.deepStrictEqual(rollback['entry'], old);
+        assert.deepStrictEqual([rollback['name'], rollback['scope']], ['playwright-chrome', 'user']);
     }
     finally { w.clean(); }
 });
@@ -208,11 +210,11 @@ test('when the re-add also fails the report prints the line that restores it by 
     try
     {
         walk(w, { picks: { appium: { scope: 'user', location: { side: 'project' } } } });
-        const old = accountDoc(w).mcpServers['appium-mcp'];
+        const old = serverOf(accountDoc(w).mcpServers, 'appium-mcp');
         const r = walk(w, { change: { 'mcp:appium-mcp~user': { location: { side: 'account' } } } }, { fail: 'add-json appium-mcp' });
         assert.match(r.report.failed!.detail, /RESTORE BY HAND: claude mcp add-json appium-mcp '/);
         assert.ok(r.report.failed!.detail.includes(JSON.stringify(old).slice(0, 40)));
-        assert.strictEqual(accountDoc(w).mcpServers['appium-mcp'], undefined);
+        assert.strictEqual(accountDoc(w).mcpServers?.['appium-mcp'], undefined);
     }
     finally { w.clean(); }
 });
@@ -225,13 +227,13 @@ test('a rename adds the new name first, reads it back, then removes the old one;
         const calls0 = w.calls().length;
         const ok = walk(w, { change: { 'mcp:serena~user': { name: 'shop-serena' } } });
         assert.strictEqual(ok.report.failed, null, ok.text);
-        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers), ['shop-serena']);
+        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers ?? {}), ['shop-serena']);
         const order = w.calls().slice(calls0).filter((a) => a[0] === 'mcp').map((a) => `${a[1]} ${a[2]}`);
         assert.deepStrictEqual(order.slice(0, 2), ['add-json shop-serena', 'remove serena']);
         // a failed add leaves 'shop-serena' alone
         const bad = walk(w, { change: { 'mcp:shop-serena~user': { name: 'other-serena' } } }, { fail: 'add-json other-serena' });
         assert.ok(bad.report.failed);
-        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers), ['shop-serena']);
+        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers ?? {}), ['shop-serena']);
         assert.ok(!w.calls().some((a) => a[1] === 'remove' && a[2] === 'shop-serena'));
     }
     finally { w.clean(); }
@@ -245,7 +247,7 @@ test('a scope move re-reads the paths for the new scope and removes the old scop
         const r = walk(w, { change: { 'mcp:context7~project': { scope: 'user' } } });
         assert.strictEqual(r.report.failed, null, r.text);
         assert.deepStrictEqual(mcpJson(w).mcpServers, {});
-        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers), ['context7']);
+        assert.deepStrictEqual(Object.keys(accountDoc(w).mcpServers ?? {}), ['context7']);
     }
     finally { w.clean(); }
 });
@@ -330,10 +332,10 @@ test('no token value reaches any file the install wrote', () => {
             for (const [name, value] of Object.entries(tokens)) assert.ok(!body.includes(value), `${name} value found in ${path.relative(w.dir, f)}`);
         }
         // a hosted key is read by mcp-headers.js when Claude Code connects: the committed entry names the helper, no key
-        assert.deepStrictEqual(mcpJson(w).mcpServers.github, { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helperCmd(path.join(w.project, '.alfred-tools', 'mcp-headers.js'), 'GITHUB_PERSONAL_ACCESS_TOKEN', 'Bearer') });
-        const sentry = accountDoc(w).mcpServers.sentry;
+        assert.deepStrictEqual(serverOf(mcpJson(w).mcpServers, 'github'), { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helperCmd(path.join(w.project, '.alfred-tools', 'mcp-headers.js'), 'GITHUB_PERSONAL_ACCESS_TOKEN', 'Bearer') });
+        const sentry = serverOf(accountDoc(w).mcpServers, 'sentry');
         assert.strictEqual(launcherParts(sentry)?.keyName, 'SENTRY_ACCESS_TOKEN', 'the launcher names the key and holds none');
-        assert.strictEqual(sentry.env.SENTRY_AUTH_TOKEN, undefined, 'a key in the shell is never written in: the launcher reads .mcps-secrets only');
+        assert.strictEqual(envOf(sentry)['SENTRY_AUTH_TOKEN'], undefined, 'a key in the shell is never written in: the launcher reads .mcps-secrets only');
     }
     finally { w.clean(); }
 });
@@ -351,7 +353,7 @@ test('the CLI form applies a written plan and exits 1 on a failure', () => {
         assert.match(bad.stdout, /FAILED/);
         const ok = spawnSync(process.execPath, [script, path.join(w.dir, 'plan.json'), '--tmp', path.join(w.dir, 'tmp')], { encoding: 'utf8', env: w.env });
         assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
-        assert.strictEqual(mcpJson(w).mcpServers.atlassian.url, 'https://mcp.atlassian.com/v2/mcp');
+        assert.strictEqual(serverOf(mcpJson(w).mcpServers, 'atlassian').url, 'https://mcp.atlassian.com/v2/mcp');
         const withErrors = { ...p, errors: ['x'] };
         fs.writeFileSync(path.join(w.dir, 'bad.json'), JSON.stringify(withErrors));
         assert.strictEqual(spawnSync(process.execPath, [script, path.join(w.dir, 'bad.json')], { encoding: 'utf8', env: w.env }).status, 1);
@@ -403,7 +405,7 @@ test('a configure move and an in-place replace of an entry with live values writ
         register(w, 'sentry-live', sentry);
         // appium with a key the user added to its env; a location change rewrites it in place
         walk(w, { picks: { appium: { scope: 'user', location: { side: 'project' } } } });
-        const appium = accountDoc(w).mcpServers['appium-mcp'];
+        const appium = serverOf(accountDoc(w).mcpServers, 'appium-mcp');
         cli.runClaude(['mcp', 'remove', 'appium-mcp', '-s', 'user'], { cwd: w.project, env: w.env });
         register(w, 'appium-mcp', { ...appium, env: { ...appium.env, APPIUM_API_KEY: key } }, 'user');
         const r = keptWalk(w, { change: { 'mcp:sentry-live~local': { name: 'sentry-moved' }, 'mcp:appium-mcp~user': { location: { side: 'account' } } } });
@@ -412,12 +414,12 @@ test('a configure move and an in-place replace of an entry with live values writ
         const planText = JSON.stringify(r.p);
         assert.ok(planText.includes(MARKER) && !planText.includes(token) && !planText.includes(key), 'the plan carries the marker');
         assert.strictEqual(r.report.failed, null, r.text);
-        const local = accountDoc(w).projects[accountKey(w.project)].mcpServers;
+        const local = localServersOf(accountDoc(w), w.project);
         assert.deepStrictEqual(local['sentry-moved'], sentry, 'the real value at the target');
         assert.strictEqual(local['sentry-live'], undefined);
-        const moved = accountDoc(w).mcpServers['appium-mcp'];
-        assert.strictEqual(moved.env.APPIUM_API_KEY, key, 'the in-place rewrite keeps the real key');
-        assert.notDeepStrictEqual(moved.env.SCREENSHOTS_DIR, appium.env.SCREENSHOTS_DIR, 'the location changed');
+        const moved = serverOf(accountDoc(w).mcpServers, 'appium-mcp');
+        assert.strictEqual(moved.env?.['APPIUM_API_KEY'], key, 'the in-place rewrite keeps the real key');
+        assert.notDeepStrictEqual(moved.env?.['SCREENSHOTS_DIR'], appium.env?.['SCREENSHOTS_DIR'], 'the location changed');
         const tmp = files(path.join(w.dir, 'tmp'));
         assert.ok(tmp.some((f) => f.endsWith('rollback.json')), 'the replace saved its rollback file');
         for (const f of tmp) for (const v of [token, key]) assert.ok(!fs.readFileSync(f, 'utf8').includes(v), `a live value in ${path.basename(f)}`);
@@ -604,11 +606,11 @@ test('a stdio key at local scope starts through the launcher and is written nowh
         const r = walk(w, { picks: { sentry: { route: 'local', scope: 'local' }, github: { route: 'remote', scope: 'project' } } });
         assert.deepStrictEqual(r.p.errors, []);
         assert.strictEqual(r.report.failed, null, r.text);
-        const sentry = accountDoc(w).projects[accountKey(w.project)].mcpServers.sentry;
+        const sentry = serverOf(localServersOf(accountDoc(w), w.project), 'sentry');
         assert.deepStrictEqual([launcherParts(sentry)?.envVar, launcherParts(sentry)?.keyName], [SA, S], 'the launcher names the variable and the key');
-        assert.strictEqual(sentry.env[SA], undefined, 'no key value in the registration');
+        assert.strictEqual(envOf(sentry)[SA], undefined, 'no key value in the registration');
         onlyIn(w, s, [path.join(w.project, '.alfred-tools', '.mcps-secrets')]);
-        assert.deepStrictEqual(mcpJson(w).mcpServers.github, { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helperCmd(path.join(w.project, '.alfred-tools', 'mcp-headers.js'), G, 'Bearer') }, 'the project file names the helper by absolute path');
+        assert.deepStrictEqual(serverOf(mcpJson(w).mcpServers, 'github'), { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helperCmd(path.join(w.project, '.alfred-tools', 'mcp-headers.js'), G, 'Bearer') }, 'the project file names the helper by absolute path');
         assert.ok(!r.text.includes(`${S} for 'sentry' (local) from `), 'the apply writes no key in');
         noValueIn(w, r, [s, g]);
     }
@@ -624,9 +626,9 @@ test('a configure move local -> project of a github remote re-adds its helper wi
         const r = keptWalk(w, { change: { 'mcp:github~local': { scope: 'project' } } });
         assert.deepStrictEqual(r.p.errors, []);
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.deepStrictEqual(mcpJson(w).mcpServers.github, { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helper(path.join(w.project, '.alfred-tools', 'mcp-headers.js')) });
+        assert.deepStrictEqual(serverOf(mcpJson(w).mcpServers, 'github'), { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helper(path.join(w.project, '.alfred-tools', 'mcp-headers.js')) });
         assert.ok(!fs.readFileSync(path.join(w.project, '.mcp.json'), 'utf8').includes('${'));
-        assert.strictEqual((accountDoc(w).projects[accountKey(w.project)].mcpServers || {}).github, undefined, 'the local one is gone');
+        assert.strictEqual((localServersOf(accountDoc(w), w.project) || {})['github'], undefined, 'the local one is gone');
         // a 0.1.x registration holding the key in its header: never carried into the committed file (fix moves it first)
         const g = `g-${hex(12)}`;
         register(w, 'gh-old', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: `Bearer ${g}` } });
@@ -653,7 +655,7 @@ test('a configure move to project scope is refused while the entry holds a crede
         assert.match(r.p.errors[2]!, /gitlab: 'gitlab' holds a credential in url, which the committed \.mcp\.json must not carry - keep it at local scope, or take it out of url first/);
         assert.ok(!r.p.errors.some((e) => /\$\{VAR\}/.test(e)), 'a key never becomes a ${VAR} in the committed file');
         assert.ok(!fs.existsSync(path.join(w.project, '.mcp.json')) || ![k, x, u].some((v) => fs.readFileSync(path.join(w.project, '.mcp.json'), 'utf8').includes(v)));
-        const local = accountDoc(w).projects[accountKey(w.project)].mcpServers;
+        const local = localServersOf(accountDoc(w), w.project);
         assert.deepStrictEqual(Object.keys(local).sort(), ['context7', 'ctx-x', 'gitlab'], 'each stays where it is');
         noValueIn(w, r, [k, x, u]);
     }
@@ -667,7 +669,7 @@ test('a configure move local -> user points the helper into the global root and 
         register(w, 'github', { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: `node ${path.join(w.project, '.alfred-tools', 'mcp-headers.js')} ACME_GITHUB_TOKEN Bearer` });
         const r = keptWalk(w, { change: { 'mcp:github~local': { scope: 'user' } } });
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.deepStrictEqual(accountDoc(w).mcpServers.github, { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helperCmd(path.join(w.home, '.alfred-tools', 'mcp-headers.js'), 'ACME_GITHUB_TOKEN', 'Bearer') });
+        assert.deepStrictEqual(serverOf(accountDoc(w).mcpServers, 'github'), { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headersHelper: helperCmd(path.join(w.home, '.alfred-tools', 'mcp-headers.js'), 'ACME_GITHUB_TOKEN', 'Bearer') });
         assert.deepStrictEqual(r.p.keys.map((k) => [k.variable, k.scope, k.files[0]]), [['ACME_GITHUB_TOKEN', 'user', path.join(w.home, '.alfred-tools', '.mcps-secrets')]]);
     }
     finally { w.clean(); }
@@ -698,9 +700,9 @@ test('a missing key writes the launcher and the name, never a value or a ${VAR},
         const r = walk(w, { picks: { sentry: { route: 'local', scope: 'local' } } });
         const file = path.join(w.project, '.alfred-tools', '.mcps-secrets');
         assert.strictEqual(r.report.failed, null, r.text);
-        const sentry = accountDoc(w).projects[accountKey(w.project)].mcpServers.sentry;
+        const sentry = serverOf(localServersOf(accountDoc(w), w.project), 'sentry');
         assert.strictEqual(launcherParts(sentry)?.keyName, S);
-        assert.strictEqual(sentry.env[SA], undefined);
+        assert.strictEqual(envOf(sentry)[SA], undefined);
         assert.ok(fs.readFileSync(file, 'utf8').includes(`${S}=`), 'the name is in the file, empty');
         assert.ok(r.p.notes.some((n) => n.startsWith(`sentry: fill ${S} in ${file}; the launcher reads it each time the server starts`)), r.p.notes.join('\n'));
     }
@@ -719,12 +721,12 @@ test('a configure of a filled global registration reads only the global root\'s 
         register(w, 'sentry', { command: 'npx', args: ['-y', '@sentry/mcp-server@0.42.0'], env: { [S]: live } }, 'user');
         const r = keptWalk(w, { change: { 'mcp:sentry~user': { name: 'sentry-2' } } });
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.strictEqual(accountDoc(w).mcpServers['sentry-2'].env[S], live, "this project's files never swap the key of a server for every project");
+        assert.strictEqual(envOf(serverOf(accountDoc(w).mcpServers, 'sentry-2'))[S], live, "this project's files never swap the key of a server for every project");
         assert.match(r.text, /SENTRY_ACCESS_TOKEN for 'sentry-2' \(user\) is in none of .* - the key it holds is kept/);
         mcps(path.join(w.home, '.alfred-tools'), { [S]: home });
         const h = keptWalk(w, { change: { 'mcp:sentry-2~user': { name: 'sentry' } } });
         assert.strictEqual(h.report.failed, null, h.text);
-        assert.strictEqual(accountDoc(w).mcpServers.sentry.env[S], home, 'the global root\'s file changes it');
+        assert.strictEqual(envOf(serverOf(accountDoc(w).mcpServers, 'sentry'))[S], home, 'the global root\'s file changes it');
         noValueIn(w, h, [live, other, home]);
     }
     finally { w.clean(); }
@@ -769,8 +771,8 @@ test('unfilled at install, filled later, the launcher reads the key with no conf
         const first = walk(w, { picks: { github: { route: 'local', scope: 'local' } }, keyNames: { github: 'ACME_GITHUB_TOKEN' } });
         assert.strictEqual(first.report.failed, null, first.text);
         const file = path.join(w.project, '.alfred-tools', '.mcps-secrets');
-        const added = accountDoc(w).projects[accountKey(w.project)].mcpServers.github;
-        assert.deepStrictEqual([launcherParts(added)?.envVar, launcherParts(added)?.keyName, added.env[G]], [G, 'ACME_GITHUB_TOKEN', undefined]);
+        const added = serverOf(localServersOf(accountDoc(w), w.project), 'github');
+        assert.deepStrictEqual([launcherParts(added)?.envVar, launcherParts(added)?.keyName, envOf(added)[G]], [G, 'ACME_GITHUB_TOKEN', undefined]);
         assert.ok(first.p.notes.some((n) => n.startsWith(`github: fill ACME_GITHUB_TOKEN in ${file}; the launcher reads it each time the server starts`)), first.p.notes.join('\n'));
         const value = `acme-${hex(12)}`;
         mcps(path.dirname(file), { ACME_GITHUB_TOKEN: value });
@@ -792,15 +794,15 @@ test('the launcher names the chosen key and holds no value; an unfilled name giv
         mcps(path.dirname(file), { ACME_SENTRY_TOKEN: s });
         const r = walk(w, { picks: { sentry: { route: 'local', scope: 'local' } }, keyNames: { sentry: 'ACME_SENTRY_TOKEN' } });
         assert.strictEqual(r.report.failed, null, r.text);
-        const sentry = accountDoc(w).projects[accountKey(w.project)].mcpServers.sentry;
-        assert.deepStrictEqual([launcherParts(sentry)?.envVar, launcherParts(sentry)?.keyName, sentry.env[SA]], [SA, 'ACME_SENTRY_TOKEN', undefined]);
+        const sentry = serverOf(localServersOf(accountDoc(w), w.project), 'sentry');
+        assert.deepStrictEqual([launcherParts(sentry)?.envVar, launcherParts(sentry)?.keyName, envOf(sentry)[SA]], [SA, 'ACME_SENTRY_TOKEN', undefined]);
         noValueIn(w, r, [s]);
         onlyIn(w, s, [file]);
         // not filled: the launcher and the note, at global scope from the global root's file
         const u = walk(w, { picks: { github: { route: 'local', scope: 'user' } } });
         assert.strictEqual(u.report.failed, null, u.text);
-        const github = accountDoc(w).mcpServers.github;
-        assert.deepStrictEqual([launcherParts(github)?.keyName, github.env[G]], [G, undefined]);
+        const github = serverOf(accountDoc(w).mcpServers, 'github');
+        assert.deepStrictEqual([launcherParts(github)?.keyName, envOf(github)[G]], [G, undefined]);
         assert.ok(u.p.notes.some((n) => n.startsWith(`github: fill ${G} in ${path.join(w.home, '.alfred-tools', '.mcps-secrets')}; the launcher reads it`)), u.p.notes.join('\n'));
         assert.ok(!JSON.stringify(accountDoc(w)).includes(`\${${G}}`) && !JSON.stringify(accountDoc(w)).includes(`\${${S}}`), 'never a ${VAR}');
     }
@@ -817,19 +819,19 @@ test('a replace or a move keeps the stdio key the registration holds when the ch
         const r = keptWalk(w, { change: { 'mcp:github~local': {} }, settings: { 'mcp:github~local': { GITHUB_TOOLSETS: 'repos' } } });
         assert.deepStrictEqual(r.p.steps.filter((s) => s.op.startsWith('mcp-')).map((s) => s.op), ['mcp-replace']);
         assert.strictEqual(r.report.failed, null, r.text);
-        let e = accountDoc(w).projects[accountKey(w.project)].mcpServers.github;
-        assert.deepStrictEqual([e.env[G], e.env.GITHUB_TOOLSETS], [old, 'repos']);
+        const e = serverOf(localServersOf(accountDoc(w), w.project), 'github');
+        assert.deepStrictEqual([e.env?.[G], e.env?.['GITHUB_TOOLSETS']], [old, 'repos']);
         assert.ok(r.text.includes(`${G} for 'github' (local) is in none of ${file}`) && r.text.includes(`the key it holds is kept; fill ${G} in ${file} to replace it`), r.text);
         const m = keptWalk(w, { change: { 'mcp:github~local': { name: 'gh2' } } });
         assert.strictEqual(m.report.failed, null, m.text);
-        e = accountDoc(w).projects[accountKey(w.project)].mcpServers;
-        assert.deepStrictEqual([e.gh2.env[G], e.github], [old, undefined]);
+        const renamed = localServersOf(accountDoc(w), w.project);
+        assert.deepStrictEqual([envOf(serverOf(renamed, 'gh2'))[G], renamed['github']], [old, undefined]);
         for (const x of [r, m]) noValueIn(w, x, [old]);
         // a ${VAR} is no value: never carried to local or global scope
         register(w, 'gh-var', { ...DOCKER, env: { [G]: `\${${G}}` } }, 'project');
         const v = keptWalk(w, { change: { 'mcp:gh-var~project': { scope: 'user' } } });
         assert.strictEqual(v.report.failed, null, v.text);
-        assert.strictEqual(accountDoc(w).mcpServers['gh-var'].env[G], '');
+        assert.strictEqual(envOf(serverOf(accountDoc(w).mcpServers, 'gh-var'))[G], '');
     }
     finally { w.clean(); }
 });
@@ -977,9 +979,9 @@ test('record-root: the entry written, a second project beside it, the key normal
         let r = runSteps(w, [{ op: 'record-root', family: 'project', project: `${w.project}${path.sep}.${path.sep}`, root: r1 }], { data });
         assert.strictEqual(r.report.failed, null, r.text);
         const file = path.join(data, 'roots.json');
-        assert.deepStrictEqual(readJson(file), { version: 1, global: null, projects: { [roots.mapKey(w.project)]: r1 } });
+        assert.deepStrictEqual(readRootsMap(file), { version: 1, global: null, projects: { [roots.mapKey(w.project)]: r1 } });
         runSteps(w, [{ op: 'record-root', family: 'project', project: other, root: path.join(other, '.alfred-tools') }, { op: 'record-root', family: 'global', project: other, root: path.join(w.home, 'keys') }], { data });
-        assert.deepStrictEqual(readJson(file), { version: 1, global: path.join(w.home, 'keys'), projects: { [roots.mapKey(w.project)]: r1, [roots.mapKey(other)]: path.join(other, '.alfred-tools') } });
+        assert.deepStrictEqual(readRootsMap(file), { version: 1, global: path.join(w.home, 'keys'), projects: { [roots.mapKey(w.project)]: r1, [roots.mapKey(other)]: path.join(other, '.alfred-tools') } });
         // without --data (R8): ok, with the note
         r = runSteps(w, [{ op: 'record-root', family: 'project', project: w.project, root: r1 }]);
         assert.strictEqual(r.report.failed, null);
@@ -1002,14 +1004,14 @@ test('list-write keeps the own entries record-clean kept: those live still has, 
         const live = { servers: { 'mcp:a~local': { pkg: 'x' }, 'mcp:b~user': { pkg: 'z' }, 'mcp:moved~local': { pkg: 'new' }, 'plugin-mcp:p@m/s': { host: 'h' } }, connectors: null };
         let r = runSteps(w, [{ op: 'list-write', file, family: 'project', upserts: [], drops: [], own: { entries: [a, gone, moved, 'junk', plug, conn, b], keep: [], live: live } }]);
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.deepStrictEqual(readJson(file), { version: 1, servers: [], own: [a, conn] }, 'gone, moved, junk, add and manage dropped; the connector kept with no list');
+        assert.deepStrictEqual(readMcpsList(file), { version: 1, servers: [], own: [a, conn] }, 'gone, moved, junk, add and manage dropped; the connector kept with no list');
         // a run that passed the connectors drops one it lacks (R14)
         runSteps(w, [{ op: 'list-write', file, family: 'project', upserts: [], drops: [], own: { entries: [a, conn], keep: [], live: { ...live, connectors: ['Linear'] } } }]);
-        assert.deepStrictEqual(readJson(file).own.map(roots.recordKey), ['mcp:a~local']);
+        assert.deepStrictEqual(readMcpsList(file).own.map(roots.recordKey), ['mcp:a~local']);
         // keep is written as it is, before the entries; a key in both takes the entries one
         const x = { name: 'x', scope: 'project', fingerprint: { pkg: 'q' }, choice: 'own' };
         runSteps(w, [{ op: 'list-write', file, family: 'project', upserts: [], drops: [], own: { entries: [a], keep: [x, { ...a, fingerprint: { pkg: 'stale' } }], live: live } }]);
-        assert.deepStrictEqual(readJson(file).own, [x, a]);
+        assert.deepStrictEqual(readMcpsList(file).own, [x, a]);
         assert.deepStrictEqual([roots.recordKey(a), roots.recordKey(plug), roots.recordKey(conn), roots.recordKey({ x: 1 } as unknown as RecordEntry)], ['mcp:a~local', 'plugin-mcp:p@m/s', 'connector:Notion', null]);
     }
     finally { w.clean(); }
@@ -1048,7 +1050,7 @@ test('list-write writes own entries only, deletes an empty list, and never touch
         fs.rmSync(file);
         r = runSteps(w, [{ op: 'list-write', file, family: 'project', upserts: [], drops: [], own: { entries: [own, manage], keep: [], live: live } }]);
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.deepStrictEqual(readJson(file), { version: 1, servers: [], own: [own] });
+        assert.deepStrictEqual(readMcpsList(file), { version: 1, servers: [], own: [own] });
     }
     finally { w.clean(); }
 });
@@ -1066,7 +1068,7 @@ test('a failed order step warns and the apply still succeeds, its list written',
             { op: 'order-mcp-json', file: mcp, own: [] },
         ]);
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.deepStrictEqual(readJson(file).own, [own]);
+        assert.deepStrictEqual(readMcpsList(file).own, [own]);
         assert.match(r.text, /2\. ok +warning: .*\.mcp\.json.* left as it is - \/alfred-tools:fix \(mcp-order\) orders it/);
         assert.strictEqual(fs.readFileSync(mcp, 'utf8'), '{ "mcpServers": { "a": { "command": "a" }, } }');
     }
@@ -1083,7 +1085,7 @@ test("list-write keeps another project's own entry that live does not list (Ruli
         writeJson(file, { version: 1, servers: [], own: [x, y] });
         const r = runSteps(w, [{ op: 'list-write', file, family: 'project', upserts: [], drops: [], own: { entries: [], keep: [x], live: { servers: {}, connectors: null } } }]);
         assert.strictEqual(r.report.failed, null, r.text);
-        assert.deepStrictEqual(readJson(file), { version: 1, servers: [], own: [x] });
+        assert.deepStrictEqual(readMcpsList(file), { version: 1, servers: [], own: [x] });
     }
     finally { w.clean(); }
 });
@@ -1124,7 +1126,7 @@ test('list-write and record-root: a newer version is left as it is, an unreadabl
         fs.writeFileSync(file, '{oops');
         r = runSteps(w, [{ op: 'list-write', file, family: 'project', upserts: [], drops: [], own: { entries: [b], keep: [], live: live } }]);
         assert.strictEqual(fs.readFileSync(`${file}.bak`, 'utf8'), '{oops');
-        assert.deepStrictEqual(readJson(file), { version: 1, servers: [], own: [b] });
+        assert.deepStrictEqual(readMcpsList(file), { version: 1, servers: [], own: [b] });
         assert.match(r.text, /the old file kept as .*mcps\.json\.bak/);
         // the same answers again: nothing written
         const before = fs.statSync(file).mtimeMs;
@@ -1147,7 +1149,7 @@ test('list-write and record-root: a newer version is left as it is, an unreadabl
         fs.writeFileSync(map, 'nope');
         runSteps(w, [{ op: 'record-root', family: 'project', project: w.project, root }], { data });
         assert.strictEqual(fs.readFileSync(`${map}.bak`, 'utf8'), 'nope');
-        assert.strictEqual(Object.values(readJson(map).projects)[0], root);
+        assert.strictEqual(Object.values(readRootsMap(map).projects)[0], root);
         fs.utimesSync(map, new Date(0), new Date(0));
         r = runSteps(w, [{ op: 'record-root', family: 'project', project: w.project, root }], { data });
         assert.match(r.text, /already names the project root .* - left as it is/);
@@ -1187,8 +1189,8 @@ test('a re-run after a failed add writes no file again', () => {
         const second = apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: (...a) => lines.push(a.join(' ')), data });
         assert.strictEqual(second.failed, null, lines.join('\n'));
         assert.deepStrictEqual(snap(), before, 'byte-identical and untouched');
-        assert.ok(accountDoc(w).projects[accountKey(w.project)].mcpServers.github.headersHelper.endsWith(`mcp-headers.js ${G} Bearer`));
-        assert.deepStrictEqual(readJson(path.join(data, 'roots.json')).projects, { [mapKey(w.project)]: root });
+        assert.ok(present(serverOf(localServersOf(accountDoc(w), w.project), 'github').headersHelper).endsWith(`mcp-headers.js ${G} Bearer`));
+        assert.deepStrictEqual(readRootsMap(path.join(data, 'roots.json')).projects, { [mapKey(w.project)]: root });
     }
     finally { w.clean(); }
 });
@@ -1206,7 +1208,7 @@ test('sonarqube: helper 6 and the key names are written before the registration 
         assert.strictEqual(r.failed, null, lines.join('\n'));
         assert.ok(fs.readFileSync(path.join(root, 'mcp-headers.js'), 'utf8').startsWith(`// alfred-tools mcp-headers ${HV}\n`));
         assert.deepStrictEqual(fs.readFileSync(path.join(root, '.mcps-secrets'), 'utf8').split('\n').filter((line) => line && !line.startsWith('#')), ['SONARQUBE_TOKEN=', 'SONARQUBE_ORG='], 'names only, empty');
-        const helper = accountDoc(w).projects[accountKey(w.project)].mcpServers.sonarqube.headersHelper as string;
+        const helper = serverOf(localServersOf(accountDoc(w), w.project), 'sonarqube').headersHelper as string;
         assert.ok(helper.endsWith('mcp-headers.js SONARQUBE_TOKEN Bearer --header SONARQUBE_ORG=SONARQUBE_ORG --header SONARQUBE_READ_ONLY:true'), helper);
     }
     finally { w.clean(); }
@@ -1448,8 +1450,8 @@ test('cursor-write runs after the registration steps and before order-mcp-json',
         assert.strictEqual(r.report.failed, null, r.text);
         const at = (re: RegExp) => r.text.split('\n').findIndex((l) => re.test(l));
         assert.ok(at(/added 'a'/) < at(/wrote .*\.cursor.mcp\.json/) && at(/wrote .*\.cursor.mcp\.json/) < at(/\.mcp\.json: not there/), r.text);
-        assert.deepStrictEqual(readJson(cursorFile).mcpServers.a, memEntry('mcp-memory-service'));
-        assert.deepStrictEqual(readJson(file).servers[0].clients, ['claude', 'cursor'], 'the cursor-write applied: cursor stays');
+        assert.deepStrictEqual(serverOf(readCursor(cursorFile).mcpServers, 'a'), memEntry('mcp-memory-service'));
+        assert.deepStrictEqual(firstListed(readMcpsList(file)).clients, ['claude', 'cursor'], 'the cursor-write applied: cursor stays');
     }
     finally { w.clean(); }
 });

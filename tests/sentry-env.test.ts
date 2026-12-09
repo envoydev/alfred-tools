@@ -7,7 +7,7 @@ import { load } from '../scripts/catalog/catalog.ts';
 import { readAccount } from '../scripts/core/account.ts';
 import { pinnedVersion } from '../scripts/fix/common.ts';
 import * as fixFunctions from '../scripts/fix/fix-functions.ts';
-import { world, readJson, put } from './helpers.ts';
+import { world, put, readCursor, serverOf, envOf } from './helpers.ts';
 import type { World } from './types.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { reg, ctxFor, detect, shownOf, ctxOf, logged } from './fix-helpers.ts';
@@ -69,7 +69,7 @@ test('update moving sentry local to 0.49.0 passes SENTRY_AUTH_TOKEN in the same 
             writeSecrets(w);
             installPlain(w, 'sentry', 'user', plainSentry('0.42.0', 'SENTRY_ACCESS_TOKEN'), catalog060());
             const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
-            assert.ok('SENTRY_ACCESS_TOKEN' in readJson(cursorFile).mcpServers.sentry.env, 'the 0.6.0 shape in Cursor before the update');
+            assert.ok('SENTRY_ACCESS_TOKEN' in envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry')), 'the 0.6.0 shape in Cursor before the update');
             const a = await run(w, ['--apply', 'mcp:sentry~user', '--no-refresh'], { registry: fakeRegistry({ 'npm:@sentry/mcp-server': [{ version: to, time: ago(30) }] }) });
             assert.strictEqual(a.code, 0, a.text);
             assert.ok(!a.text.includes('test-key-not-real'));
@@ -77,7 +77,7 @@ test('update moving sentry local to 0.49.0 passes SENTRY_AUTH_TOKEN in the same 
             assert.strictEqual(pinnedVersion(entry, '@sentry/mcp-server'), to);
             assert.deepStrictEqual(sentryNames(entry.env), [name], to);
             assert.strictEqual(entry.env![name], 'test-key-not-real', to);
-            assert.deepStrictEqual(sentryNames(readJson(cursorFile).mcpServers.sentry.env), [name], `${to}: Cursor's copy follows`);
+            assert.deepStrictEqual(sentryNames(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))), [name], `${to}: Cursor's copy follows`);
         }
         finally { w.clean(); }
     }
@@ -92,7 +92,7 @@ test('sentry-auth-env renames SENTRY_ACCESS_TOKEN in the registration and in Cur
         // a 0.49.0 pin still passing the old name, in Claude Code and Cursor: what an alfred-tools before 0.7.0 left after a pin move by hand
         installPlain(w, 'sentry', 'user', plainSentry('0.49.0', 'SENTRY_ACCESS_TOKEN'), catalog060('0.49.0'));
         const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
-        assert.ok('SENTRY_ACCESS_TOKEN' in readJson(cursorFile).mcpServers.sentry.env, 'the old name in Cursor before the fix');
+        assert.ok('SENTRY_ACCESS_TOKEN' in envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry')), 'the old name in Cursor before the fix');
         const found = detectAll(ctxOf(w)).found.filter((f) => f.id === 'sentry-auth-env');
         assert.deepStrictEqual(found.map((f) => [f.name, f.scope]), [['sentry', 'user']]);
         assert.ok(!shownOf(detectAll(ctxOf(w))).includes('test-key-not-real'));
@@ -101,8 +101,8 @@ test('sentry-auth-env renames SENTRY_ACCESS_TOKEN in the registration and in Cur
         const entry = readAccount(w.env, w.project).user['sentry']!;
         assert.deepStrictEqual(sentryNames(entry.env), ['SENTRY_AUTH_TOKEN']);
         assert.strictEqual(entry.env!['SENTRY_AUTH_TOKEN'], 'test-key-not-real');
-        assert.deepStrictEqual(sentryNames(readJson(cursorFile).mcpServers.sentry.env), ['SENTRY_AUTH_TOKEN'], 'Cursor\'s copy follows');
-        assert.strictEqual(readJson(cursorFile).mcpServers.sentry.env.SENTRY_AUTH_TOKEN, 'test-key-not-real');
+        assert.deepStrictEqual(sentryNames(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))), ['SENTRY_AUTH_TOKEN'], 'Cursor\'s copy follows');
+        assert.strictEqual(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))['SENTRY_AUTH_TOKEN'], 'test-key-not-real');
         assert.ok(!out.text().includes('test-key-not-real'));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'sentry-auth-env'), []);
     }

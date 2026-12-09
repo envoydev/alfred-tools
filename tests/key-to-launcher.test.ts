@@ -13,7 +13,7 @@ import { accountFile, readAccount } from '../scripts/core/account.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { pinnedVersion } from '../scripts/fix/common.ts';
-import { world, readJson, writeJson, files } from './helpers.ts';
+import { world, writeJson, files, readCursor, readMcpsList, readRootsMap, serverOf, listedOf, envOf } from './helpers.ts';
 import { reg, ctxFor, ctxOf, gitInit, localEntry, logged, ptRoot as projectRoot, put, seed, shownOf } from './fix-helpers.ts';
 import { run, fakeRegistry, ago, installPlain, localReg } from './update-helpers.ts';
 import { GITHUB_KEY, driftedGithub, filesShowing, found, globalRoot, keyValue, plainGithub, secrets, tmpOf, firstFinding } from './launcher-helpers.ts';
@@ -172,12 +172,12 @@ test("Cursor's copy and the list entry move with it", () =>
         installPlain(w, 'github', 'user', plainGithub(key));
         const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
         const listFile = path.join(globalRoot(w), 'mcps.json');
-        assert.ok(readJson(cursorFile).mcpServers.github.env[GITHUB_KEY] === key, 'the plain copy holds the key before');
+        assert.ok(envOf(serverOf(readCursor(cursorFile).mcpServers, 'github'))[GITHUB_KEY] === key, 'the plain copy holds the key before');
         const out = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['key-to-launcher'], { tmp: tmpOf(w), log: out.log }).failed, null, out.text());
         assert.ok(launcherParts(readAccount(w.env, w.project).user['github']), 'Claude Code');
-        assert.ok(launcherParts(readJson(cursorFile).mcpServers.github), "Cursor's copy");
-        assert.ok(launcherParts(readJson(listFile).servers.find((server: { name: string }) => server.name === 'github').entry), 'the list entry');
+        assert.ok(launcherParts(serverOf(readCursor(cursorFile).mcpServers, 'github')), "Cursor's copy");
+        assert.ok(launcherParts(listedOf(readMcpsList(listFile), 'github').entry), 'the list entry');
         assert.deepStrictEqual(filesShowing(w, key), [], 'no file but .mcps-secrets holds the key');
     }
     finally { w.clean(); }
@@ -221,8 +221,8 @@ test("blocked when Cursor's copy holds a key that differs from the file's, namin
         secrets(globalRoot(w), { [GITHUB_KEY]: key });
         installPlain(w, 'github', 'user', plainGithub(key));
         const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
-        const doc = readJson(cursorFile);
-        doc.mcpServers.github.env[GITHUB_KEY] = other;
+        const doc = readCursor(cursorFile);
+        envOf(serverOf(doc.mcpServers, 'github'))[GITHUB_KEY] = other;
         writeJson(cursorFile, doc);
         const finding = firstFinding(w);
         assert.ok(finding && finding.blocked, 'blocked');
@@ -251,8 +251,8 @@ test('restore to the launcher writes the helper and the bridge, and the list ent
         assert.ok(launcherParts(localEntry(w, 'github')), 'the registration is a launcher');
         for (const file of ['mcp-bridge.js', 'mcp-headers.js']) assert.ok(fs.existsSync(path.join(projectRoot(w), file)), `${file} written`);
         assert.strictEqual(roots.shippedState('bridge', path.join(projectRoot(w), 'mcp-bridge.js')).state, 'same');
-        const listed = readJson(path.join(projectRoot(w), 'mcps.json')).servers.find((server: { name: string }) => server.name === 'github');
-        assert.ok(launcherParts(listed.entry), 'the list entry is the launcher form');
+        const listed = listedOf(readMcpsList(path.join(projectRoot(w), 'mcps.json')), 'github');
+        assert.ok(launcherParts(listed?.entry), 'the list entry is the launcher form');
         assert.deepStrictEqual(afterRestore(w), []);
         assert.deepStrictEqual(filesShowing(w, key), [], 'no file but .mcps-secrets holds the key');
     }
@@ -298,7 +298,7 @@ test('restore into a root not yet recorded records it', () =>
         const result = applyFixes(ctxOf(w, { data }), ['none'], { tmp: tmpOf(w), log: out.log, input: { 'drift:claude:github~local': 'restore' } });
         assert.strictEqual(result.failed, null, out.text());
         assert.ok(launcherParts(localEntry(w, 'github')), 'the registration is a launcher');
-        assert.strictEqual(readJson(path.join(data, 'roots.json')).projects[roots.mapKey(w.project)], projectRoot(w), 'the root is recorded');
+        assert.strictEqual(readRootsMap(path.join(data, 'roots.json')).projects[roots.mapKey(w.project)], projectRoot(w), 'the root is recorded');
     }
     finally { w.clean(); }
 });

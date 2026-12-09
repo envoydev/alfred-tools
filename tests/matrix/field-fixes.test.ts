@@ -32,7 +32,7 @@ import type { ServerEntry } from '../../scripts/core/types.ts';
 import { Harness } from '../harness.ts';
 import type { HarnessRun } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
-import { readJson } from '../helpers.ts';
+import { readMcpJson, readMcpsList, serverOf, argsOf, envOf } from '../helpers.ts';
 import { approveProjectServers, skipAll, trust, fill } from './matrix-helpers.ts';
 
 const T = { skip: skipAll, timeout: 900000 };
@@ -43,7 +43,7 @@ const G = 'GITHUB_PERSONAL_ACCESS_TOKEN';
 const KEY = `mx-${crypto.randomBytes(12).toString('hex')}`;
 const ok = (r: HarnessRun) => { assert.deepStrictEqual(r.plan.errors, [], r.rendered); assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`); };
 const catalog = catalogLib.load();
-const servers = (dir: string) => readJson(path.join(dir, '.mcp.json')).mcpServers;
+const servers = (dir: string) => readMcpJson(path.join(dir, '.mcp.json')).mcpServers;
 const arg = (e: ServerEntry, flag: string) => e.args![e.args!.indexOf(flag) + 1];
 const style = process.platform === 'win32' ? 'win32' : 'posix';
 // a world: a throwaway home and account, every project server approved
@@ -61,8 +61,8 @@ test('X1 - gitlab at project scope with a key: the helper named by its absolute 
     const r = h.run(dir, { picks: { gitlab: { scope: 'project', token: true } } });
     ok(r);
     const root = path.join(dir, '.alfred-tools');
-    const e = servers(dir).gitlab;
-    assert.strictEqual(e.headersHelper, `node ${shellArg(path.join(root, roots.FILES.helper), style)} GITLAB_TOKEN Bearer`);
+    const e = servers(dir)['gitlab'];
+    assert.strictEqual(e?.headersHelper, `node ${shellArg(path.join(root, roots.FILES.helper), style)} GITLAB_TOKEN Bearer`);
     assert.ok(fs.existsSync(path.join(root, roots.FILES.helper)), 'the helper is in the root');
     assert.match(r.rendered, /^Key: gitlab \(project scope\) - GITLAB_TOKEN;/m);
     assert.match(fs.readFileSync(path.join(root, roots.FILES.secrets), 'utf8'), /^GITLAB_TOKEN=$/m, 'the name, empty, for the user to fill');
@@ -75,9 +75,9 @@ test('X2 - playwright-chrome and serena at project scope: their data folders abs
     ok(h.run(dir, { picks: { 'playwright-chrome': { scope: 'project' }, serena: { scope: 'project' } } }));
     const root = path.join(dir, '.alfred-tools');
     const s = servers(dir);
-    assert.strictEqual(arg(s['playwright-chrome'], '--user-data-dir'), path.join(root, 'playwright-chrome'));
-    assert.strictEqual(arg(s['playwright-chrome'], '--output-dir'), path.join(root, 'playwright-chrome', 'output'));
-    assert.strictEqual(s.serena.env.SERENA_HOME, path.join(root, 'serena'));
+    assert.strictEqual(arg(serverOf(s, 'playwright-chrome'), '--user-data-dir'), path.join(root, 'playwright-chrome'));
+    assert.strictEqual(arg(serverOf(s, 'playwright-chrome'), '--output-dir'), path.join(root, 'playwright-chrome', 'output'));
+    assert.strictEqual(envOf(serverOf(s, 'serena')).SERENA_HOME, path.join(root, 'serena'));
 });
 
 test('X3 - every MCP row for this OS, added in reverse at project scope beside a user\'s own server: .mcp.json in catalog.order', T, () =>
@@ -85,7 +85,7 @@ test('X3 - every MCP row for this OS, added in reverse at project scope beside a
     const h = world('x3');
     const dir = h.project('p');
     assert.strictEqual(h.claude(dir, ['mcp', 'add-json', 'mine', JSON.stringify({ command: 'my-server' }), '-s', 'project']).status, 0);
-    const mine = servers(dir).mine;
+    const mine = servers(dir)['mine'];
     const rows = catalog.order.filter((id) => catalog.byId.get(id)!.os.includes(process.platform));
     for (const id of [...rows].reverse())
     {
@@ -93,7 +93,7 @@ test('X3 - every MCP row for this OS, added in reverse at project scope beside a
         ok(r);
     }
     assert.deepStrictEqual(Object.keys(servers(dir)), [...rows.map((id) => catalog.byId.get(id)!.name), 'mine']);
-    assert.deepStrictEqual(servers(dir).mine, mine, 'the user\'s entry is left as it was');
+    assert.deepStrictEqual(servers(dir)['mine'], mine, 'the user\'s entry is left as it was');
 });
 
 test('X4 - fix on a 0.2.0 project file: relative paths and helper written absolute, the order fixed, the pins and the cut-off kept', T, () =>
@@ -109,7 +109,7 @@ test('X4 - fix on a 0.2.0 project file: relative paths and helper written absolu
     for (const [name, entry] of [['playwright-chrome', pw], ['serena', serena], ['context7', c7]] as [string, ServerEntry][])
         assert.strictEqual(h.claude(dir, ['mcp', 'add-json', name, JSON.stringify(entry), '-s', 'project']).status, 0);
     const before = servers(dir);
-    const cutoff = arg(before.serena, '--exclude-newer');
+    const cutoff = arg(serverOf(before, 'serena'), '--exclude-newer');
     const lines: string[] = [];
     const fctx = makeCtx({ inventory: h.inventory(dir), env: h.env, data: h.data });
     const found = detectAll(fctx).found.map((f) => f.id);
@@ -119,13 +119,13 @@ test('X4 - fix on a 0.2.0 project file: relative paths and helper written absolu
     const after = servers(dir);
     const root = path.join(dir, '.alfred-tools');
     assert.deepStrictEqual(Object.keys(after), ['context7', 'serena', 'playwright-chrome'], 'in catalog order');
-    assert.strictEqual(arg(after['playwright-chrome'], '--user-data-dir'), path.join(root, 'playwright-chrome'));
-    assert.strictEqual(arg(after['playwright-chrome'], '--output-dir'), path.join(root, 'playwright-chrome', 'output'));
-    assert.ok(after['playwright-chrome'].args.includes('@playwright/mcp@0.0.70'), 'the pin as seeded');
-    assert.strictEqual(after.serena.env.SERENA_HOME, path.join(root, 'serena'));
-    assert.strictEqual(arg(after.serena, '--exclude-newer'), cutoff, 'the cut-off as seeded');
-    assert.deepStrictEqual(after.serena.args, before.serena.args, 'serena\'s args as seeded');
-    assert.strictEqual(after.context7.headersHelper, `node ${shellArg(path.join(root, roots.FILES.helper), style)} CONTEXT7_API_KEY Bearer`);
+    assert.strictEqual(arg(serverOf(after, 'playwright-chrome'), '--user-data-dir'), path.join(root, 'playwright-chrome'));
+    assert.strictEqual(arg(serverOf(after, 'playwright-chrome'), '--output-dir'), path.join(root, 'playwright-chrome', 'output'));
+    assert.ok(argsOf(serverOf(after, 'playwright-chrome')).includes('@playwright/mcp@0.0.70'), 'the pin as seeded');
+    assert.strictEqual(envOf(serverOf(after, 'serena')).SERENA_HOME, path.join(root, 'serena'));
+    assert.strictEqual(arg(serverOf(after, 'serena'), '--exclude-newer'), cutoff, 'the cut-off as seeded');
+    assert.deepStrictEqual(argsOf(serverOf(after, 'serena')), argsOf(serverOf(before, 'serena')), 'serena\'s args as seeded');
+    assert.strictEqual(serverOf(after, 'context7').headersHelper, `node ${shellArg(path.join(root, roots.FILES.helper), style)} CONTEXT7_API_KEY Bearer`);
     const left = detectAll(makeCtx({ inventory: h.inventory(dir), env: h.env, data: h.data })).found.map((f) => f.id);
     assert.ok(!left.includes('project-relative-path') && !left.includes('mcp-order'), left.join(', '));
 });
@@ -145,7 +145,7 @@ test('X5 - a 0.2.0 record of managed servers: the install plan drops them from t
     const clean = r.plan.steps.find((x): x is ListWriteStep => x.op === 'list-write' && x.file === list);
     assert.ok(clean && clean.own, r.rendered);
     assert.deepStrictEqual([clean.own.entries, clean.own.keep], [[], []]);
-    assert.deepStrictEqual(readJson(list).own, [], 'no managed server in own');
+    assert.deepStrictEqual(readMcpsList(list).own, [], 'no managed server in own');
 });
 
 test('X6 - configure answered \'Leave it on its own\': one own entry in the family root\'s list; update and fix list it as not checked', T, async () =>
@@ -155,7 +155,7 @@ test('X6 - configure answered \'Leave it on its own\': one own entry in the fami
     ok(h.run(dir, { picks: { context7: { scope: 'project', token: false } } }));
     ok(h.run(dir, { existing: { 'mcp:context7~project': 'own' } }));
     const list = path.join(dir, '.alfred-tools', roots.FILES.list);
-    assert.deepStrictEqual(readJson(list).own.map((e: { name: string; scope: string; choice: string }) => [e.name, e.scope, e.choice]), [['context7', 'project', 'own']]);
+    assert.deepStrictEqual(readMcpsList(list).own.map((e) => [e.name, e.scope, e.choice]), [['context7', 'project', 'own']]);
     assert.ok(!fs.existsSync(path.join(h.home, '.alfred-tools', roots.FILES.list)), 'no list in the global root');
     const inv = h.inventory(dir);
     const d = detectAll(makeCtx({ inventory: inv, env: h.env, data: h.data }));

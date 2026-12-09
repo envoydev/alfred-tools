@@ -12,7 +12,7 @@ import { plan } from '../scripts/plan/plan.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
 import { apply } from '../scripts/apply/run.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
-import { world, readJson, files, present } from './helpers.ts';
+import { world, files, present, readCursor, readMcpsList, serverOf, listedOf, envOf } from './helpers.ts';
 import { MAC, inventoryFor, planOptions, pickOne, addStep } from './plan-helpers.ts';
 import { detect, ctxOf, ptRoot as projectRoot, put } from './fix-helpers.ts';
 import { installPlain } from './update-helpers.ts';
@@ -57,8 +57,8 @@ test('install writes the launcher for github, sentry and context7 local at Local
             assert.ok(!JSON.stringify(p).includes(value), `${rowId} ${scope}: no key value in the plan`);
             // the list holds the launcher as its entry
             const listFile = path.join(scope === 'local' ? projectRoot(w) : globalRoot(w), 'mcps.json');
-            const listed = readJson(listFile).servers.find((server: { name: string }) => server.name === nameOf(rowId));
-            assert.deepStrictEqual(listed.entry, registration, `${rowId} ${scope}: the list's entry is the launcher`);
+            const listed = listedOf(readMcpsList(listFile), nameOf(rowId));
+            assert.deepStrictEqual(listed?.entry, registration, `${rowId} ${scope}: the list's entry is the launcher`);
         }
         finally { w.clean(); }
     }
@@ -109,7 +109,7 @@ test("a server kept in its plain form keeps its key in Cursor's copy", () =>
         fillKeys(w, value);
         installPlain(w, 'sentry', 'user', { command: 'npx', args: ['-y', '@sentry/mcp-server@0.49.0'], env: { npm_config_before: '2026-11-19T23:59:59Z', SENTRY_AUTH_TOKEN: value } });
         const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
-        assert.strictEqual(readJson(cursorFile).mcpServers.sentry.env.SENTRY_AUTH_TOKEN, value, 'the plain copy holds the key');
+        assert.strictEqual(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))['SENTRY_AUTH_TOKEN'], value, 'the plain copy holds the key');
         // a rename keeps the plain form: the Cursor copy is written again with the key, the residual of 'no key in a file'
         const p = plan(inventory.buildInventory({ project: w.project, env: w.env }), { change: { 'mcp:sentry~user': { name: 'sentry-2', clients: ['claude', 'cursor'] } } }, { home: w.home, env: w.env });
         assert.deepStrictEqual(p.errors, []);
@@ -117,7 +117,7 @@ test("a server kept in its plain form keeps its key in Cursor's copy", () =>
         assert.ok(step && 'entry' in step, 'a move or replace step with its entry');
         assert.strictEqual(launcherParts(step.entry), null, 'a plain entry that holds its key stays plain');
         assert.strictEqual(apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
-        assert.strictEqual(readJson(cursorFile).mcpServers['sentry-2'].env.SENTRY_AUTH_TOKEN, value);
+        assert.strictEqual(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry-2'))['SENTRY_AUTH_TOKEN'], value);
         assert.strictEqual(account.readAccount(w.env, w.project).user['sentry-2']?.env?.['SENTRY_AUTH_TOKEN'], value);
     }
     finally { w.clean(); }
@@ -157,8 +157,8 @@ test('a launcher at Local with Cursor picked writes no .cursor/mcp.json entry an
         const p = installBoth(w, { picks: { github: { route: 'local', scope: 'local', token: true } } });
         assert.ok(p.notes.includes(NEW_CURSOR_NOTE), p.notes.join('\n'));
         const cursorFile = path.join(w.project, '.cursor', 'mcp.json');
-        assert.ok(!fs.existsSync(cursorFile) || !readJson(cursorFile).mcpServers?.github, 'no github entry in the project file');
-        assert.deepStrictEqual(readJson(path.join(projectRoot(w), 'mcps.json')).servers.find((server: { name: string }) => server.name === 'github').clients, ['claude']);
+        assert.ok(!fs.existsSync(cursorFile) || !readCursor(cursorFile).mcpServers?.['github'], 'no github entry in the project file');
+        assert.deepStrictEqual(listedOf(readMcpsList(path.join(projectRoot(w), 'mcps.json')), 'github').clients, ['claude']);
     }
     finally { w.clean(); }
 });
@@ -172,10 +172,10 @@ test("a launcher at Global writes Cursor's launcher copy to ~/.cursor/mcp.json",
         fillKeys(w, value);
         installBoth(w, { picks: { github: { route: 'local', scope: 'user', token: true } } });
         const registration = account.readAccount(w.env, w.project).user['github'];
-        const listed = readJson(path.join(globalRoot(w), 'mcps.json')).servers.find((server: { name: string }) => server.name === 'github');
-        const copy = readJson(path.join(w.home, '.cursor', 'mcp.json')).mcpServers.github;
+        const listed = listedOf(readMcpsList(path.join(globalRoot(w), 'mcps.json')), 'github');
+        const copy = serverOf(readCursor(path.join(w.home, '.cursor', 'mcp.json')).mcpServers, 'github');
         assert.notStrictEqual(launcherParts(copy), null, 'Cursor starts the launcher too');
-        assert.deepStrictEqual(copy, listed.entry);
+        assert.deepStrictEqual(copy, listed?.entry);
         assert.deepStrictEqual(copy, registration);
         assert.ok(!JSON.stringify(copy).includes(value));
     }

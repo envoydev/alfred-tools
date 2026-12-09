@@ -24,8 +24,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { ServerEntry } from '../../scripts/core/types.ts';
 import * as fake from '../fake-mcp-http.ts';
-import { readJson, withKeychainStub } from '../helpers.ts';
+import { withKeychainStub, readAccountDoc, readMcpJson } from '../helpers.ts';
 
 const FAKE = ['probe', 'fake', 'value', '123'].join('-');
 const EXPECTED = `Bearer ${FAKE}`;
@@ -100,7 +101,7 @@ async function main()
     const acctFile = path.join(account, '.claude.json');
     writeJson(acctFile, { projects: { [proj]: { hasTrustDialogAccepted: true } } });
     writeJson(path.join(account, 'settings.json'), { enableAllProjectMcpServers: true });
-    const setTrust = (dir: string, on: boolean) => { const doc = readJson(acctFile); doc.projects = doc.projects || {}; doc.projects[dir] = { ...(doc.projects[dir] || {}), hasTrustDialogAccepted: on }; writeJson(acctFile, doc); };
+    const setTrust = (dir: string, on: boolean) => { const doc = readAccountDoc(acctFile); doc.projects = doc.projects ?? {}; doc.projects[dir] = { ...doc.projects[dir], hasTrustDialogAccepted: on }; writeJson(acctFile, doc); };
 
     const { server, port, seen } = await fake.stub({ expected: EXPECTED });
     const url = (p: string) => `http://127.0.0.1:${port}/${p}`;
@@ -124,11 +125,11 @@ async function main()
             if (res.status !== 0) console.log(`add ${r.name} -s ${r.scope}: exit ${res.status} - ${res.out.split('\n')[0]}`);
         }
         // stored: read back what the CLI wrote
-        const doc = readJson(acctFile);
-        const local = ((doc.projects || {})[proj] || {}).mcpServers || {};
+        const doc = readAccountDoc(acctFile);
+        const local = doc.projects?.[proj]?.mcpServers ?? {};
         const mcpFile = path.join(proj, '.mcp.json');
-        const shared = fs.existsSync(mcpFile) ? readJson(mcpFile).mcpServers || {} : {};
-        const stored: Record<string, { headersHelper?: string } | undefined> = { project: shared['hh-project'], local: local['hh-local'], user: (doc.mcpServers || {})['hh-user'] };
+        const shared = fs.existsSync(mcpFile) ? readMcpJson(mcpFile).mcpServers : {};
+        const stored: Record<string, ServerEntry | undefined> = { project: shared['hh-project'], local: local['hh-local'], user: (doc.mcpServers ?? {})['hh-user'] };
         for (const s of ['project', 'local', 'user'])
         {
             const want = regs.find((r) => r.name === `hh-${s}`)!.entry.headersHelper;

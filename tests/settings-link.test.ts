@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { readJson, writeJson } from './helpers.ts';
+import { readSettings, writeJson } from './helpers.ts';
 import { denyRead, settingsEnv } from '../scripts/apply/file-steps.ts';
 
 const POSIX_ONLY = { skip: process.platform === 'win32' ? 'a symbolic link needs a privilege the Windows runner may lack' : false };
@@ -30,7 +30,7 @@ test('settingsEnv writes through a linked settings.json and keeps the link', POS
     {
         assert.strictEqual(settingsEnv(link, { MCP_TIMEOUT: '90000' }).ok, true);
         assert.strictEqual(fs.lstatSync(link).isSymbolicLink(), true);
-        assert.deepStrictEqual(readJson(real), { theme: 'dark', env: { MCP_TIMEOUT: '90000' } });
+        assert.deepStrictEqual(readSettings(real), { theme: 'dark', env: { MCP_TIMEOUT: '90000' } });
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -42,7 +42,7 @@ test('denyRead writes through a linked settings.json and keeps the link', POSIX_
     {
         assert.strictEqual(denyRead(link, [RULE]).ok, true);
         assert.strictEqual(fs.lstatSync(link).isSymbolicLink(), true);
-        assert.deepStrictEqual(readJson(real), { theme: 'dark', permissions: { deny: [RULE] } });
+        assert.deepStrictEqual(readSettings(real), { theme: 'dark', permissions: { deny: [RULE] } });
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

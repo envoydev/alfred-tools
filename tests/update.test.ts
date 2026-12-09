@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { world, writeJson, readJson, tempOf, helperCmd, pointProcessTemp } from './helpers.ts';
+import { world, writeJson, present, tempOf, helperCmd, pointProcessTemp, readCursor, readMcpJson, readMcpsList, readSettings, readDeclined, readFetchJob, serverOf, listedOf, readAccountDoc, argsOf, envOf, localServersOf, stepNamed } from './helpers.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
@@ -395,7 +395,7 @@ test('a declined id and scope lands in retired-declined.json and the next update
         // 'Pick which' with the typescript-lsp offer picked: claude-hud, shown and left unpicked, is passed as declined
         const a = await run(w, ['--apply', `upgrade:retired-plugin:${TSL}~project`, '--input', `retired-declined=${HUD}~user`, '--no-refresh', '--data', data]);
         assert.strictEqual(a.code, 0, a.text);
-        assert.deepStrictEqual(readJson(path.join(data, 'retired-declined.json')).declined, [{ id: HUD, scope: 'user' }]);
+        assert.deepStrictEqual(readDeclined(path.join(data, 'retired-declined.json')).declined, [{ id: HUD, scope: 'user' }]);
         const c = await run(w, ['--check', '--json', '--no-refresh', '--data', data]);
         const out: UpdateCheck = JSON.parse(c.text);
         assert.ok(!out.offers.some((o) => o.fix === 'retired-plugin'), 'not offered again');
@@ -432,7 +432,7 @@ test('where alfred-code is set up, All of them keeps the retired plugins out, na
         const a = await run(w, ['--apply', 'all', '--input', `retired-declined=${HUD}~user`, '--no-refresh', '--data', data]);
         assert.match(a.text, /claude-hud@claude-hud kept - alfred-code installs it; fix lists it/);
         assert.ok(!w.calls().some((x) => x[0] === 'plugin' && x[1] === 'uninstall'));
-        assert.deepStrictEqual(readJson(path.join(data, 'retired-declined.json')).declined, [{ id: HUD, scope: 'user' }]);
+        assert.deepStrictEqual(readDeclined(path.join(data, 'retired-declined.json')).declined, [{ id: HUD, scope: 'user' }]);
     }
     finally { w.clean(); }
 });
@@ -776,23 +776,23 @@ test('update offers the new ways to pass data that fix knows - a 0.1.x key heade
         const a = await run(w, ['--apply', 'upgrade:project-relative-path:memory~project,mcp:memory~project,upgrade:key-to-helper:github~local', '--tmp', tmp], { registry });
         assert.strictEqual(a.code, 0, a.text);
         assert.ok(!a.text.includes(v), 'no key printed');
-        const doc = readJson(account.accountFile(w.env));
-        const local = (account.projectEntry(doc.projects, w.project)!.mcpServers as ServerMap & { github?: ServerEntry }).github!;
+        const doc = readAccountDoc(account.accountFile(w.env));
+        const local = serverOf(localServersOf(doc, w.project), 'github');
         assert.strictEqual(local.headers, undefined, 'the header is gone');
         assert.strictEqual(local.headersHelper, helperCmd(path.join(pt, 'mcp-headers.js'), 'ACME_GH', 'Bearer'));
         assert.ok(fs.existsSync(path.join(pt, 'mcp-headers.js')), 'the helper is written with it');
-        assert.deepStrictEqual(doc.mcpServers.github.headers, gh.headers, 'github (user) was not picked: left');
-        const mem = readJson(path.join(w.project, '.mcp.json')).mcpServers.memory;
-        assert.ok(mem.args.includes('mcp-memory-service[sqlite]==12.5.0'), JSON.stringify(mem));
-        assert.strictEqual(mem.env.MCP_MEMORY_SQLITE_PATH, path.join(pt, 'memory', 'memory.db'));
+        assert.deepStrictEqual(serverOf(doc.mcpServers, 'github').headers, gh.headers, 'github (user) was not picked: left');
+        const mem = serverOf(readMcpJson(path.join(w.project, '.mcp.json')).mcpServers, 'memory');
+        assert.ok(mem.args?.includes('mcp-memory-service[sqlite]==12.5.0'), JSON.stringify(mem));
+        assert.strictEqual(mem.env?.['MCP_MEMORY_SQLITE_PATH'], path.join(pt, 'memory', 'memory.db'));
         // one fetch file, one step per server, the last launch written
         assert.strictEqual((a.text.match(/Fetch next/g) || []).length, 1, a.text);
         // and one restart line, update's own after the fetch: neither the pin's apply nor the two fixes print one
         assert.strictEqual(a.text.split('\n').filter((line) => line.includes('Restart Claude Code')).length, 1, a.text);
         assert.match(a.text, /Restart Claude Code[^\n]*after the fetch reports/);
-        const job = readJson(path.join(tmp, 'fetch.json'));
-        assert.deepStrictEqual(job.fetch.map((s: { name: string }) => s.name), ['memory']);
-        assert.strictEqual(job.fetch[0].env.MCP_MEMORY_SQLITE_PATH, mem.env.MCP_MEMORY_SQLITE_PATH);
+        const job = readFetchJob(path.join(tmp, 'fetch.json'));
+        assert.deepStrictEqual(job.fetch.map((s) => s.name), ['memory']);
+        assert.strictEqual(present(job.fetch[0], 'the first fetch step').env['MCP_MEMORY_SQLITE_PATH'], mem.env?.['MCP_MEMORY_SQLITE_PATH']);
 
         const after = await run(w, ['--check', '--no-refresh'], { registry });
         assert.match(after.text, /\n {2}github \(user\) +key-to-helper: /);
@@ -819,7 +819,7 @@ test('update applies read-guard for another config dir and prints its own-plugin
         assert.strictEqual(check.code, 0, check.text);
         const a = await run(w, ['--apply', `upgrade:read-guard:${path.join(personal, 'settings.json')}`]);
         assert.strictEqual(a.code, 0, a.text);
-        assert.deepStrictEqual(readJson(path.join(personal, 'settings.json')), { theme: 'dark', permissions: { deny: [rule] } });
+        assert.deepStrictEqual(readSettings(path.join(personal, 'settings.json')), { theme: 'dark', permissions: { deny: [rule] } });
         assert.ok(a.text.split('\n').includes(`note: ${personal}: read guard added - it keeps its own plugin data, so an update there may offer a declined uninstall again`), a.text);
     }
     finally { w.clean(); }
@@ -867,19 +867,20 @@ test("'All of them' on a 0.2.0 .mcp.json - relative paths, out of order, a pin b
         const a = await run(w, ['--apply', 'all', '--tmp', tmp], { registry });
         assert.strictEqual(a.code, 0, a.text);
         assert.doesNotMatch(a.text, /^(CHECK|FAILED)/m, a.text);
-        const doc = readJson(path.join(w.project, '.mcp.json'));
+        const doc = readMcpJson(path.join(w.project, '.mcp.json'));
         assert.deepStrictEqual(Object.keys(doc.mcpServers), ['memory', 'playwright-chrome'], 'in the catalog order');
-        const pw = doc.mcpServers['playwright-chrome'];
-        assert.ok(pw.args.includes('@playwright/mcp@0.0.90'), JSON.stringify(pw));
-        assert.strictEqual(pw.args[pw.args.indexOf('--user-data-dir') + 1], path.join(w.project, '.alfred-tools', 'playwright-chrome'));
-        assert.strictEqual(doc.mcpServers.memory.env.MCP_MEMORY_SQLITE_PATH, path.join(w.project, '.alfred-tools', 'memory', 'memory.db'));
+        const pw = serverOf(doc.mcpServers, 'playwright-chrome');
+        const pwArgs = argsOf(pw);
+        assert.ok(pwArgs.includes('@playwright/mcp@0.0.90'), JSON.stringify(pw));
+        assert.strictEqual(pwArgs[pwArgs.indexOf('--user-data-dir') + 1], path.join(w.project, '.alfred-tools', 'playwright-chrome'));
+        assert.strictEqual(envOf(serverOf(doc.mcpServers, 'memory'))['MCP_MEMORY_SQLITE_PATH'], path.join(w.project, '.alfred-tools', 'memory', 'memory.db'));
         // no `claude mcp get` of the new pin before fetch.ts has downloaded it (fetch.ts says why)
         const calls = w.calls().slice(before);
         const newPin = calls.findIndex((x) => x[1] === 'add-json' && x[2] === 'playwright-chrome' && x[3].includes('@playwright/mcp@0.0.90'));
         assert.ok(newPin >= 0, JSON.stringify(calls));
         assert.ok(!calls.slice(newPin).some((x) => x[1] === 'get' && x[2] === 'playwright-chrome'), JSON.stringify(calls.slice(newPin)));
-        const job = readJson(path.join(tmp, 'fetch.json'));
-        assert.ok(job.fetch.find((s: { name: string }) => s.name === 'playwright-chrome').argv.join(' ').includes('@playwright/mcp@0.0.90'));
+        const job = readFetchJob(path.join(tmp, 'fetch.json'));
+        assert.ok(stepNamed(job, 'playwright-chrome').argv.join(' ').includes('@playwright/mcp@0.0.90'));
         const after = await run(w, ['--check', '--no-refresh'], { registry });
         assert.doesNotMatch(after.text, /New ways to pass data/, after.text);
     }
@@ -895,9 +896,9 @@ test('an upgrade picked for one registration never rewrites another of the same 
         const registry = fakeRegistry({ 'pypi:mcp-memory-service': [{ version: '12.1.1', time: ago(40) }] });
         const a = await run(w, ['--apply', 'upgrade:project-relative-path:memory~project'], { registry });
         assert.strictEqual(a.code, 0, a.text);
-        const doc = readJson(path.join(w.project, '.mcp.json'));
-        assert.strictEqual(doc.mcpServers.memory.env.MCP_MEMORY_SQLITE_PATH, path.join(w.project, '.alfred-tools', 'memory', 'memory.db'));
-        assert.strictEqual(doc.mcpServers['memory-work'].env.MCP_MEMORY_SQLITE_PATH, '.alfred-tools/memory/memory.db', 'not picked: left');
+        const doc = readMcpJson(path.join(w.project, '.mcp.json'));
+        assert.strictEqual(envOf(serverOf(doc.mcpServers, 'memory'))['MCP_MEMORY_SQLITE_PATH'], path.join(w.project, '.alfred-tools', 'memory', 'memory.db'));
+        assert.strictEqual(envOf(serverOf(doc.mcpServers, 'memory-work'))['MCP_MEMORY_SQLITE_PATH'], '.alfred-tools/memory/memory.db', 'not picked: left');
         const all = await run(w, ['--apply', 'all'], { registry });
         assert.strictEqual(all.code, 0, all.text);
         assert.doesNotMatch(all.text, /^CHECK/m, all.text);
@@ -916,7 +917,7 @@ test('one server pin-bumped at two scopes keeps a fetch step for each', async ()
         const tmp = fs.mkdtempSync(path.join(w.dir, 'alfred-tools-'));
         const a = await run(w, ['--apply', 'all', '--tmp', tmp], { registry });
         assert.strictEqual(a.code, 0, a.text);
-        assert.deepStrictEqual(readJson(path.join(tmp, 'fetch.json')).fetch.map((s: { name: string; scope: string }) => `${s.name}~${s.scope}`).sort(), ['memory~local', 'memory~user']);
+        assert.deepStrictEqual(readFetchJob(path.join(tmp, 'fetch.json')).fetch.map((s) => `${s.name}~${s.scope}`).sort(), ['memory~local', 'memory~user']);
     }
     finally { w.clean(); }
 });
@@ -935,17 +936,17 @@ test('a 0.4.x own server is skipped before list-import: update all leaves it byt
     {
         assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'context7', JSON.stringify(C7_PINNED), '-s', 'local'], { cwd: w.project, env: w.env }).status, 0);
         ownRecord(path.join(w.project, '.alfred-tools'));
-        const before = JSON.stringify((readAccount(w.env, w.project).local as ServerMap & { context7?: ServerEntry }).context7);
+        const before = JSON.stringify((readAccount(w.env, w.project)['local'] as ServerMap & { context7?: ServerEntry }).context7);
         const a = await run(w, ['--apply', 'all', '--no-refresh'], { registry: C7_AHEAD() });
         assert.doesNotMatch(a.text, /2\.0\.0 -> 9\.0\.0/, a.text);
-        assert.strictEqual(JSON.stringify((readAccount(w.env, w.project).local as ServerMap & { context7?: ServerEntry }).context7), before, 'byte-identical');
+        assert.strictEqual(JSON.stringify((readAccount(w.env, w.project)['local'] as ServerMap & { context7?: ServerEntry }).context7), before, 'byte-identical');
     }
     finally { w.clean(); }
 });
 
 // ---- 0.5.0: mcp-remote's pin in Cursor's bridge copy and in the shared sign-in form (spec D5) -------------------------
 const npmRemote = (...v: [string, number][]) => ({ 'npm:mcp-remote': v.map(([version, days]) => ({ version, time: ago(days) })) });
-const accountOf = (w: World) => readJson(accountFile(w.env));
+const accountOf = (w: World) => readAccountDoc(accountFile(w.env));
 
 function bothContext7(w: World)
 {
@@ -953,13 +954,13 @@ function bothContext7(w: World)
     const listFile = path.join(w.home, '.alfred-tools', 'mcps.json');
     const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
     // an env pair the user kept in Cursor's copy ('Keep the change in Cursor'): in the list and in the file alike
-    const list = readJson(listFile);
-    const s = list.servers.find((x: { name: string }) => x.name === 'context7');
+    const list = readMcpsList(listFile);
+    const s = listedOf(list, 'context7');
     assert.ok(s.cursorEntry, 'the install listed Cursor\'s bridge copy');
-    s.cursorEntry.env.MINE = '1';
+    envOf(s.cursorEntry)['MINE'] = '1';
     writeJson(listFile, list);
-    const doc = readJson(cursorFile);
-    doc.mcpServers.context7.env.MINE = '1';
+    const doc = readCursor(cursorFile);
+    envOf(serverOf(doc.mcpServers, 'context7'))['MINE'] = '1';
     writeJson(cursorFile, doc);
     return { listFile, cursorFile };
 }
@@ -970,18 +971,18 @@ test('update moves cursorEntry\'s mcp-remote pin from Cursor\'s copy as read', a
     try
     {
         const { listFile, cursorFile } = bothContext7(w);
-        const claudeBefore = JSON.stringify(accountOf(w).mcpServers.context7);
+        const claudeBefore = JSON.stringify(serverOf(accountOf(w).mcpServers, 'context7'));
         const reg = fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8]));
         const c = await run(w, ['--check', '--no-refresh'], { registry: reg });
         assert.match(c.text, /context7 \(user, Cursor\)\s+0\.17\.2 -> 0\.18\.0/);
         const a = await run(w, ['--apply', 'cursor-pin:context7~user'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        const copy = readJson(cursorFile).mcpServers.context7;
-        assert.strictEqual(copy.args[4], 'mcp-remote@0.18.0');
-        assert.strictEqual(copy.env.MINE, '1', 'the kept pair survives');
-        assert.strictEqual(copy.env.npm_config_before, '2026-10-27T23:59:59Z');
-        assert.deepStrictEqual(readJson(listFile).servers.find((x: { name: string }) => x.name === 'context7').cursorEntry, copy);
-        assert.strictEqual(JSON.stringify(accountOf(w).mcpServers.context7), claudeBefore, 'Claude Code\'s helper entry byte-identical');
+        const copy = serverOf(readCursor(cursorFile).mcpServers, 'context7');
+        assert.strictEqual(copy.args?.[4], 'mcp-remote@0.18.0');
+        assert.strictEqual(copy.env?.['MINE'], '1', 'the kept pair survives');
+        assert.strictEqual(copy.env?.npm_config_before, '2026-10-27T23:59:59Z');
+        assert.deepStrictEqual(listedOf(readMcpsList(listFile), 'context7').cursorEntry, copy);
+        assert.strictEqual(JSON.stringify(serverOf(accountOf(w).mcpServers, 'context7')), claudeBefore, 'Claude Code\'s helper entry byte-identical');
     }
     finally { w.clean(); }
 });
@@ -992,8 +993,8 @@ test('a drifted Cursor copy gets no cursor-pin offer and is named', async () =>
     try
     {
         const { cursorFile } = bothContext7(w);
-        const doc = readJson(cursorFile);
-        doc.mcpServers.context7.args.push('--extra');
+        const doc = readCursor(cursorFile);
+        argsOf(serverOf(doc.mcpServers, 'context7')).push('--extra');
         writeJson(cursorFile, doc);
         const c = await run(w, ['--check', '--no-refresh'], { registry: fakeRegistry(npmRemote(['0.16.0', 60], ['0.18.0', 8])) });
         assert.doesNotMatch(c.text, /cursor-pin|\(user, Cursor\)\s+0\.17\.2/);
@@ -1013,9 +1014,9 @@ test('update moves the shared form\'s mcp-remote pin in Claude Code', async () =
         assert.match(c.text, /atlassian \(user\)\s+0\.17\.2 -> 0\.18\.0/);
         const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        const e = accountOf(w).mcpServers.atlassian;
-        assert.ok(e.args.includes('mcp-remote@0.18.0'), JSON.stringify(e));
-        assert.strictEqual(e.env.MCP_REMOTE_CONFIG_DIR, path.join(w.home, '.alfred-tools'));
+        const e = serverOf(accountOf(w).mcpServers, 'atlassian');
+        assert.ok(e.args?.includes('mcp-remote@0.18.0'), JSON.stringify(e));
+        assert.strictEqual(e.env?.['MCP_REMOTE_CONFIG_DIR'], path.join(w.home, '.alfred-tools'));
     }
     finally { w.clean(); }
 });
@@ -1065,7 +1066,7 @@ test('the context file offer finds a copy per home', async () => {
 
 // ---- 0.5.0: every pin move reaches the list and Cursor; update offers Cursor once per root (spec D1, D9) ------------
 const projectCursor = (w: World) => path.join(w.project, '.cursor', 'mcp.json');
-const cursorCopy = (w: World, name: string, file = projectCursor(w)) => readJson(file).mcpServers[name];
+const cursorCopy = (w: World, name: string, file = projectCursor(w)) => serverOf(readCursor(file).mcpServers, name);
 const serenaPin = (e: ServerEntry) => pinnedVersion(e, 'serena-agent');
 
 test('a registration whose pin is newer than its list entry is updated from the registration, never downgraded', async () =>
@@ -1100,10 +1101,11 @@ test('a Claude registration with a hand-added arg has its pin moved by update, k
         const reg = fakeRegistry(pypiSerena(['2.1.0', 60], ['2.2.0', 20]));
         const a = await run(w, ['--apply', 'mcp:serena~local'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        for (const [where, entry] of [['Claude Code', localReg(w, 'serena').entry], ['the list', listEntryOf(w, 'serena').entry], ['Cursor', cursorCopy(w, 'serena')]])
+        const copies: [string, ServerEntry][] = [['Claude Code', localReg(w, 'serena').entry], ['the list', listEntryOf(w, 'serena').entry], ['Cursor', cursorCopy(w, 'serena')]];
+        for (const [where, entry] of copies)
         {
             assert.strictEqual(serenaPin(entry), '2.2.0', where);
-            assert.ok(entry.args.includes('--my-flag'), `${where} keeps the hand-added arg`);
+            assert.ok(argsOf(entry).includes('--my-flag'), `${where} keeps the hand-added arg`);
         }
     }
     finally { w.clean(); }
@@ -1119,8 +1121,8 @@ test('update moves the shared sign-in form\'s mcp-remote pin, and the list and t
         const a = await run(w, ['--apply', 'mcp:atlassian~user'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
         const has = (e: ServerEntry) => e.args!.includes('mcp-remote@0.18.0');
-        assert.ok(has(accountOf(w).mcpServers.atlassian), 'Claude Code');
-        assert.ok(has(readJson(path.join(w.home, '.alfred-tools', 'mcps.json')).servers.find((x: { name: string }) => x.name === 'atlassian').entry), 'the list');
+        assert.ok(has(serverOf(accountOf(w).mcpServers, 'atlassian')), 'Claude Code');
+        assert.ok(has(listedOf(readMcpsList(path.join(w.home, '.alfred-tools', 'mcps.json')), 'atlassian').entry), 'the list');
         assert.ok(has(cursorCopy(w, 'atlassian', path.join(w.home, '.cursor', 'mcp.json'))), 'Cursor');
     }
     finally { w.clean(); }
@@ -1177,9 +1179,9 @@ test('update neither re-adds a missing copy nor rewrites a drifted Cursor copy',
         install(w, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'local' }, memory: { scope: 'local' }, 'playwright-chrome': { scope: 'local' } } });
         // memory gone from Claude Code, playwright-chrome gone from Cursor, serena edited in Cursor
         cli.runClaude(['mcp', 'remove', 'memory', '-s', 'local'], { cwd: w.project, env: w.env });
-        const doc = readJson(projectCursor(w));
+        const doc = readCursor(projectCursor(w));
         delete doc.mcpServers['playwright-chrome'];
-        doc.mcpServers.serena.args.push('--extra');
+        argsOf(serverOf(doc.mcpServers, 'serena')).push('--extra');
         writeJson(projectCursor(w), doc);
         const reg = fakeRegistry(pypiSerena(['2.1.0', 60], ['2.2.0', 20]));
         const c = await run(w, ['--check', '--no-refresh'], { registry: reg });
@@ -1189,9 +1191,9 @@ test('update neither re-adds a missing copy nor rewrites a drifted Cursor copy',
         assert.match(a.text, /serena: Cursor's copy was changed by hand - left; run \/alfred-tools:fix/);
         assert.strictEqual(serenaPin(localReg(w, 'serena').entry), '2.2.0', 'Claude Code moves');
         const copy = cursorCopy(w, 'serena');
-        assert.ok(copy.args.includes('--extra') && serenaPin(copy) === '2.1.0', 'the drifted Cursor copy is left as it is');
+        assert.ok(argsOf(copy).includes('--extra') && serenaPin(copy) === '2.1.0', 'the drifted Cursor copy is left as it is');
         assert.strictEqual(findLocalReg(w, 'memory'), undefined, 'memory is not re-added in Claude Code');
-        assert.ok(!Object.hasOwn(readJson(projectCursor(w)).mcpServers, 'playwright-chrome'), 'playwright-chrome is not re-added in Cursor');
+        assert.ok(!Object.hasOwn(readCursor(projectCursor(w)).mcpServers, 'playwright-chrome'), 'playwright-chrome is not re-added in Cursor');
     }
     finally { w.clean(); }
 });
@@ -1220,11 +1222,11 @@ test('cursor-offer: two options, Set them up recommended and first; Not now is k
         const n = await run(w, ['--apply', 'none', '--input', `cursor-offer:${root}=declined`]);
         assert.strictEqual(n.code, 0, n.text);
         assert.ok(!n.text.includes('Read back:') && !n.text.includes('Restart Claude Code'), `'Not now' changes no server: nothing to read back or restart\n${n.text}`);
-        assert.strictEqual(readJson(projectList(w)).cursorOffer, 'declined');
+        assert.strictEqual(readMcpsList(projectList(w)).cursorOffer, 'declined');
         assert.deepStrictEqual(JSON.parse((await run(w, ['--questions', '--no-refresh'])).text).cursorOffers, []);
         assert.ok(!fs.existsSync(projectCursor(w)));
         // Set them up: configure's apps change for each entry
-        const doc = readJson(projectList(w));
+        const doc = readMcpsList(projectList(w));
         delete doc.cursorOffer;
         writeJson(projectList(w), doc);
         const s = await run(w, ['--apply', 'none', '--input', `cursor-offer:${root}=set`]);
@@ -1313,8 +1315,8 @@ test('accepting it prints the plan notes, hands its fetch on and states each mov
         const tmp = fs.mkdtempSync(path.join(w.dir, 'alfred-tools-'));
         // the guards the plan adds print their own lines: the install's are taken out first, so the plan builds them again
         const settingsFile = path.join(w.env.CLAUDE_CONFIG_DIR!, 'settings.json');
-        const settingsDoc = fs.existsSync(settingsFile) ? readJson(settingsFile) : {};
-        if (settingsDoc.env) delete settingsDoc.env.MCP_TIMEOUT;
+        const settingsDoc = fs.existsSync(settingsFile) ? readSettings(settingsFile) : {};
+        if (settingsDoc.env) delete settingsDoc.env['MCP_TIMEOUT'];
         if (settingsDoc.permissions) delete settingsDoc.permissions.deny;
         writeJson(settingsFile, settingsDoc);
         const a = await run(w, ['--apply', 'none', '--tmp', tmp, '--input', `cursor-offer:${root}=set`]);
@@ -1324,10 +1326,10 @@ test('accepting it prints the plan notes, hands its fetch on and states each mov
         assert.match(a.text, /note {3}atlassian: sign in once more/);
         assert.ok(a.text.includes(`atlassian: now the shared sign-in in ${path.join(root, 'mcp-remote-v1')}/ (Cursor added) - sign-in not done yet`), a.text);
         assert.ok(!a.text.includes('serena: now the shared sign-in'), 'a server that does not move is not stated');
-        const job = readJson(path.join(tmp, 'fetch.json'));
-        const launch = (name: string) => job.fetch.find((s: { name: string }) => s.name === name).argv.join(' ');
+        const job = readFetchJob(path.join(tmp, 'fetch.json'));
+        const launch = (name: string) => stepNamed(job, name).argv.join(' ');
         assert.ok(launch('atlassian').includes('mcp-remote@0.17.2'), launch('atlassian'));
-        assert.deepStrictEqual(job.fetch.map((s: { name: string }) => s.name), ['atlassian'], 'serena\'s launch is unchanged, so the cache already holds it');
+        assert.deepStrictEqual(job.fetch.map((s) => s.name), ['atlassian'], 'serena\'s launch is unchanged, so the cache already holds it');
     }
     finally { w.clean(); }
 });
@@ -1444,17 +1446,17 @@ test('update adopts my-sonarqube once, for both apps', async () =>
 
         const a = await run(w, ['--apply', ids.filter((id: string) => /^upgrade:(list-import|helper-foreign)/.test(id)).join(',')]);
         assert.strictEqual(a.code, 0, a.text);
-        const servers = readJson(path.join(w.project, '.mcp.json')).mcpServers;
+        const servers = readMcpJson(path.join(w.project, '.mcp.json')).mcpServers;
         const sonar = Object.entries(servers).filter(([, e]) => (e as ServerEntry).url === 'https://api.sonarcloud.io/mcp');
         assert.deepStrictEqual(sonar.map(([name]) => name), ['my-sonarqube'], 'one registration, under the name the user gave');
         assert.strictEqual((sonar[0]![1] as ServerEntry).headersHelper, `${helperCmd(path.join(pt, 'mcp-headers.js'), 'SONARQUBE_TOKEN', 'Bearer')} --header SONARQUBE_ORG=SONARQUBE_ORG`);
-        const listedEntries = readJson(path.join(pt, 'mcps.json')).servers.filter((s: { name: string }) => s.name === 'my-sonarqube');
+        const listedEntries = readMcpsList(path.join(pt, 'mcps.json')).servers.filter((s: { name: string }) => s.name === 'my-sonarqube');
         assert.strictEqual(listedEntries.length, 1, 'one list entry');
-        assert.deepStrictEqual(listedEntries[0].clients, ['claude', 'cursor']);
-        const copy = readJson(path.join(w.project, '.cursor', 'mcp.json')).mcpServers['my-sonarqube'];
-        const sonarCopies = Object.values(readJson(path.join(w.project, '.cursor', 'mcp.json')).mcpServers).filter((e) => JSON.stringify(e).includes('api.sonarcloud.io'));
+        assert.deepStrictEqual(present(listedEntries[0], 'the list entry').clients, ['claude', 'cursor']);
+        const copy = serverOf(readCursor(path.join(w.project, '.cursor', 'mcp.json')).mcpServers, 'my-sonarqube');
+        const sonarCopies = Object.values(readCursor(path.join(w.project, '.cursor', 'mcp.json')).mcpServers).filter((e) => JSON.stringify(e).includes('api.sonarcloud.io'));
         assert.strictEqual(sonarCopies.length, 1, 'Cursor holds one entry with the sonarqube URL');
-        assert.ok(copy.args.includes(path.join(pt, 'mcp-bridge.js')) && copy.args.includes('SONARQUBE_ORG=SONARQUBE_ORG'), JSON.stringify(copy));
+        assert.ok(copy.args?.includes(path.join(pt, 'mcp-bridge.js')) && copy.args?.includes('SONARQUBE_ORG=SONARQUBE_ORG'), JSON.stringify(copy));
         assert.ok(fs.existsSync(path.join(pt, 'mcp-bridge.js')), 'the bridge the copy runs is written');
         assert.match(a.text, /mcp-headers-sonarqube\.js is no longer used/);
         assert.ok(!fs.existsSync(companion), 'the old companion file, in the root and named by nothing now, is removed');

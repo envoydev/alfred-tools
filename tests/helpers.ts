@@ -10,8 +10,11 @@ import { folderValue } from '../scripts/apply/serena-config.ts';
 import { fetchStep } from '../scripts/entries/names.ts';
 import { CURSOR_COMMANDS } from '../scripts/cursor/constants.ts';
 import { KEYCHAIN_STUB } from './dist-world.mjs';
-import type { ServerMap } from '../scripts/core/types.ts';
-import type { World } from './types.ts';
+import { isRecord, isTextList, isTextMap } from '../scripts/core/shapes.ts';
+import type { AccountFile, ServerEntry, ServerMap } from '../scripts/core/types.ts';
+import type { ListServer, McpsList, OldRecord } from '../scripts/mcps-list/types.ts';
+import type { RootsMap } from '../scripts/roots/types.ts';
+import type { CursorFile, DeclinedFile, FetchJob, McpJsonFile, SettingsFile, World } from './types.ts';
 
 // The value a test expects to be there: a missing one fails as an assertion that says what is missing, where a `!`
 // would let a TypeError name nothing.
@@ -107,7 +110,69 @@ export function withKeychainStub(dir: string, env: NodeJS.ProcessEnv): NodeJS.Pr
 }
 
 export const writeJson = (file: string, value: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`); };
-export const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+// A JSON file as parsed and not yet narrowed. A file kind the tests read often has a typed reader below; a site that
+// reads any other file narrows what it needs from this locally.
+export const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+// Each typed reader parses its file kind, checks the shape its type names and throws with the file's path when the
+// shape is wrong. A guard checks the keys a test indexes into: a server entry is checked to be an object, no further.
+const isServerMap = (value: unknown): value is ServerMap => isRecord(value) && Object.values(value).every(isRecord);
+const isRecordMap = (value: unknown): boolean => isRecord(value) && Object.values(value).every(isRecord);
+const isAccountFile = (value: unknown): value is AccountFile => isRecord(value) && (value['mcpServers'] === undefined || isServerMap(value['mcpServers'])) && (value['projects'] === undefined || isRecordMap(value['projects']));
+const isMcpJsonFile = (value: unknown): value is McpJsonFile => isRecord(value) && isServerMap(value['mcpServers']);
+const isCursorFile = (value: unknown): value is CursorFile => isRecord(value) && isServerMap(value['mcpServers']);
+const isMcpsList = (value: unknown): value is McpsList => isRecord(value) && typeof value['version'] === 'number'
+    && Array.isArray(value['servers']) && value['servers'].every((server) => isRecord(server) && typeof server['name'] === 'string' && typeof server['scope'] === 'string' && isTextList(server['clients']) && isRecord(server['entry']))
+    && Array.isArray(value['own']) && value['own'].every(isRecord) && (value['cursorOffer'] === undefined || value['cursorOffer'] === 'declined');
+const isOldRecord = (value: unknown): value is OldRecord => isRecord(value) && typeof value['version'] === 'number' && Array.isArray(value['servers']) && value['servers'].every(isRecord);
+const isRootsMap = (value: unknown): value is RootsMap => isRecord(value) && typeof value['version'] === 'number' && (value['global'] === null || typeof value['global'] === 'string') && isTextMap(value['projects']);
+const isSettingsFile = (value: unknown): value is SettingsFile => isRecord(value) && (value['env'] === undefined || isRecord(value['env']))
+    && (value['permissions'] === undefined || (isRecord(value['permissions']) && (value['permissions']['deny'] === undefined || isTextList(value['permissions']['deny']))));
+const isDeclinedFile = (value: unknown): value is DeclinedFile => isRecord(value) && typeof value['version'] === 'number'
+    && Array.isArray(value['declined']) && value['declined'].every((item) => isRecord(item) && typeof item['id'] === 'string' && typeof item['scope'] === 'string');
+const isFetchJob = (value: unknown): value is FetchJob => isRecord(value) && typeof value['version'] === 'number' && typeof value['project'] === 'string'
+    && Array.isArray(value['fetch']) && value['fetch'].every(isRecord) && isTextList(value['check']);
+
+function readShaped<Doc>(file: string, isShape: (value: unknown) => value is Doc, kind: string): Doc
+{
+    const doc = readJson(file);
+    if (!isShape(doc)) throw new Error(`${file} is not ${kind}`);
+    return doc;
+}
+// the account file (.claude.json): its top-level mcpServers is absent until a user-scope server is added, and local and
+// project scope live under projects[...]
+export const readAccountDoc = (file: string): AccountFile => readShaped(file, isAccountFile, 'an account file');
+// a project's .mcp.json
+export const readMcpJson = (file: string): McpJsonFile => readShaped(file, isMcpJsonFile, 'a .mcp.json with an mcpServers object');
+// Cursor's mcp.json
+export const readCursor = (file: string): CursorFile => readShaped(file, isCursorFile, "a Cursor mcp.json with an mcpServers object");
+// a root's list, mcps.json
+export const readMcpsList = (file: string): McpsList => readShaped(file, isMcpsList, 'a list with servers and own arrays');
+// the 0.4.x record a root kept before the list
+export const readOldRecord = (file: string): OldRecord => readShaped(file, isOldRecord, 'a record with a servers array');
+// the roots map, roots.json
+export const readRootsMap = (file: string): RootsMap => readShaped(file, isRootsMap, 'a roots map');
+// a Claude Code settings.json
+export const readSettings = (file: string): SettingsFile => readShaped(file, isSettingsFile, 'a settings file');
+// retired-declined.json
+export const readDeclined = (file: string): DeclinedFile => readShaped(file, isDeclinedFile, 'a declined-offers file');
+// the fetch job a fix or an apply writes, fetch.json
+export const readFetchJob = (file: string): FetchJob => readShaped(file, isFetchJob, 'a fetch job');
+
+// The entry a file holds under a name, which the test expects it to have
+export const serverOf = (servers: ServerMap | undefined, name: string): ServerEntry => present(servers?.[name], `the server '${name}'`);
+// An entry's args, which the test expects it to have
+export const argsOf = (entry: ServerEntry): string[] => present(entry.args, 'the entry\'s args');
+// An entry's env, which the test expects it to have
+export const envOf = (entry: ServerEntry): NonNullable<ServerEntry['env']> => present(entry.env, 'the entry\'s env');
+// The servers an account file holds for a project at local scope, which the test expects it to have
+export const localServersOf = (account: AccountFile, project: string): ServerMap => present(account.projects?.[accountKey(project)]?.mcpServers, `the account's local servers for ${project}`);
+// The fetch job's step of that name, which the test expects it to have
+export const stepNamed = (job: FetchJob, name: string): FetchJob['fetch'][number] => present(job.fetch.find((step) => step.name === name), `the fetch job's step '${name}'`);
+// The list's first server, which the test expects it to have
+export const firstListed = (list: McpsList): ListServer => present(list.servers[0], 'the list\'s first server');
+// The list's server of that name and scope (any scope when none is given), which the test expects it to have
+export const listedOf = (list: McpsList, name: string, scope?: string): ListServer => present(list.servers.find((server) => server.name === name && (scope === undefined || server.scope === scope)), `the list's server '${name}'`);
 export const put = (file: string, text: string | Buffer) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 // whether process `pid` still runs: signal 0 checks and sends nothing
 export const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };

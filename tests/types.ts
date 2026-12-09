@@ -1,8 +1,18 @@
 // The shapes the test scaffolding shares: a throwaway world (helpers.ts), and the environment variables the tests and
 // their fakes read, named on Node's ProcessEnv so they are read as properties.
+import type { DeclinedFile, ServerMap } from '../scripts/core/types.ts';
+import type { CursorDoc } from '../scripts/cursor/types.ts';
+import type { McpJsonDoc, SettingsDoc } from '../scripts/inventory/types.ts';
+import type { FetchJob } from '../scripts/apply/types.ts';
 import type { world } from './helpers.ts';
 
 export type World = ReturnType<typeof world>;
+
+// The files the typed readers in helpers.ts return: the script's own type, with the keys a test indexes into required.
+export type McpJsonFile = McpJsonDoc & { mcpServers: ServerMap };
+export type CursorFile = CursorDoc & { mcpServers: ServerMap };
+export type SettingsFile = SettingsDoc & { env?: Record<string, unknown>; permissions?: { deny?: string[]; [key: string]: unknown } };
+export type { DeclinedFile, FetchJob };
 
 declare global
 {

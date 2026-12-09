@@ -18,7 +18,7 @@ import { makeCtx, detectAll, applyFixes, renderFixes } from '../scripts/fix/fix.
 import { declineIdOf } from '../scripts/fix/retired-server.ts';
 import { makeCtx as makeUpdateCtx, checkUpdates } from '../scripts/update/check.ts';
 import { applyUpdates } from '../scripts/update/apply.ts';
-import { world, writeJson, readJson, accountWith } from './helpers.ts';
+import { world, writeJson, accountWith, readCursor, readMcpsList } from './helpers.ts';
 import { noMachine, seed, ptRoot, localEntry, logged } from './fix-helpers.ts';
 import { fakeRegistry, NOW, noLsp, listEntryOf } from './update-helpers.ts';
 import type { UpgradeOffer } from '../scripts/update/types.ts';
@@ -102,7 +102,7 @@ test('a list that carries a note or comes from the 0.4.x record holds no server 
 });
 
 // an emptied list is removed by writeList, so a missing file holds no entry
-const listedNames = (file: string): string[] => (fs.existsSync(file) ? readJson(file).servers.map((server: { name: string }) => server.name) : []);
+const listedNames = (file: string): string[] => (fs.existsSync(file) ? readMcpsList(file).servers.map((server) => server.name) : []);
 const retiredCtx = (w: World, data: string | null = null, env = w.env, project = w.project) => makeCtx({ inventory: inventory.buildInventory({ project, env: w.env, catalog: RETIRED_CATALOG, data }), catalog: RETIRED_CATALOG, env, machine: noMachine(), data });
 
 test("retired-server offers a managed retired server for removal, never one off the list; removing it drops its list entry and Cursor's copy (spec D3)", () =>
@@ -125,7 +125,7 @@ test("retired-server offers a managed retired server for removal, never one off 
         assert.strictEqual(localEntry(w, 'old'), undefined);
         assert.ok(localEntry(w, 'mine'), "the user's own is left");
         assert.ok(!listedNames(path.join(ptRoot(w), 'mcps.json')).includes('old'));
-        assert.ok(!('old' in readJson(path.join(w.project, '.cursor', 'mcp.json')).mcpServers));
+        assert.ok(!('old' in readCursor(path.join(w.project, '.cursor', 'mcp.json')).mcpServers));
     }
     finally { w.clean(); }
 });
@@ -263,7 +263,7 @@ test("a failed retired-server removal leaves the registration, its list entry an
         assert.ok(res.failed, out.text());
         assert.ok(localEntry(w, 'old'), 'the registration is still there');
         assert.deepStrictEqual(listedNames(path.join(ptRoot(w), 'mcps.json')), ['old']);
-        assert.deepStrictEqual(readJson(path.join(w.project, '.cursor', 'mcp.json')).mcpServers, { old: OLD_TOOL });
+        assert.deepStrictEqual(readCursor(path.join(w.project, '.cursor', 'mcp.json')).mcpServers, { old: OLD_TOOL });
     }
     finally { w.clean(); }
 });

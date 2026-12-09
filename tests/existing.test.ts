@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { present, world, writeJson, readJson } from './helpers.ts';
+import { present, world, writeJson, readMcpsList } from './helpers.ts';
 import { load } from '../scripts/catalog/catalog.ts';
 import * as existing from '../scripts/inventory/existing.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
@@ -138,7 +138,7 @@ test('own round-trips: a server left on its own is listed in its family root\'s 
         const r = apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {}, data });
         assert.strictEqual(r.failed, null);
         assert.ok(!fs.existsSync(path.join(proot, 'mcps.json')), 'a managed server the plan did not write is not listed');
-        assert.deepStrictEqual(readJson(path.join(groot, 'mcps.json')), { version: 1, servers: [], own: [{ name: 'github', scope: 'user', fingerprint: 'url:api.githubcopilot.com/mcp', choice: 'own' }, { connector: 'Atlassian', choice: 'own' }] });
+        assert.deepStrictEqual(readMcpsList(path.join(groot, 'mcps.json')), { version: 1, servers: [], own: [{ name: 'github', scope: 'user', fingerprint: 'url:api.githubcopilot.com/mcp', choice: 'own' }, { connector: 'Atlassian', choice: 'own' }] });
         inv = inventory.buildInventory({ project: w.project, env: w.env, data });
         assert.deepStrictEqual(inv.registrations.map((x) => [x.name, x.choice]), [['c7', null], ['github', 'own']]);
         // the same plan again: nothing to write
@@ -147,7 +147,7 @@ test('own round-trips: a server left on its own is listed in its family root\'s 
         // handing github back removes its entry; the connector's stays
         const back = plan(inv, { existing: { 'mcp:github~user': 'manage' } }, { home: w.home, env: w.env, connectors: ['Atlassian'] });
         assert.strictEqual(apply(back, { env: w.env, tmp: path.join(w.dir, 'tmp2'), log: () => {}, data }).failed, null);
-        assert.deepStrictEqual(readJson(path.join(groot, 'mcps.json')).own, [{ connector: 'Atlassian', choice: 'own' }]);
+        assert.deepStrictEqual(readMcpsList(path.join(groot, 'mcps.json')).own, [{ connector: 'Atlassian', choice: 'own' }]);
         // a launch that changed since is no longer on its own
         assert.strictEqual(cli.runClaude(['mcp', 'remove', 'github', '-s', 'user'], { cwd: w.project, env: w.env }).status, 0);
         seed(w, 'github', 'user', { command: 'docker', args: ['run', '-i', '--rm', 'ghcr.io/github/github-mcp-server'] });

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { load } from '../scripts/catalog/catalog.ts';
-import { world, readJson } from './helpers.ts';
+import { world, readSettings } from './helpers.ts';
 import { runSteps } from './apply-helpers.ts';
 import { ctxFor, ctxOf, logged, put, reg, seed, settingsOf } from './fix-helpers.ts';
 import { fingerprintOf } from '../scripts/inventory/existing.ts';
@@ -54,7 +54,7 @@ test('settings-env adds only the names the file lacks, keeps every other key and
         fs.writeFileSync(file, '﻿' + JSON.stringify({ model: 'x', env: { FOO: '1' }, permissions: { deny: ['Bash(rm:*)'] }, z: 1 }, null, 2));
         const r = runSteps(w, [{ op: 'settings-env', file, env: SETTING, why: 'x' }]);
         assert.strictEqual(r.report.failed, null, r.text);
-        const doc = readJson(file);
+        const doc = readSettings(file);
         assert.deepStrictEqual(doc, { model: 'x', env: { FOO: '1', MCP_TIMEOUT: '90000' }, permissions: { deny: ['Bash(rm:*)'] }, z: 1 });
         assert.deepStrictEqual(Object.keys(doc), ['model', 'env', 'permissions', 'z']);
         // a second run changes nothing
@@ -66,12 +66,12 @@ test('settings-env adds only the names the file lacks, keeps every other key and
             fs.writeFileSync(file, JSON.stringify({ env: { MCP_TIMEOUT: mine } }));
             const kept = settingsEnv(file, SETTING);
             assert.deepStrictEqual([kept.ok, kept.unchanged], [true, true]);
-            assert.deepStrictEqual(readJson(file), { env: { MCP_TIMEOUT: mine } });
+            assert.deepStrictEqual(readSettings(file), { env: { MCP_TIMEOUT: mine } });
         }
         // an absent file and its folder are made
         const fresh = path.join(w.dir, 'account', 'fresh', 'settings.json');
         assert.strictEqual(settingsEnv(fresh, SETTING).ok, true);
-        assert.deepStrictEqual(readJson(fresh), { env: SETTING });
+        assert.deepStrictEqual(readSettings(fresh), { env: SETTING });
         assert.deepStrictEqual(fs.readdirSync(path.dirname(fresh)), ['settings.json'], 'no temporary file is left');
     }
     finally { w.clean(); }
@@ -310,7 +310,7 @@ test('start-timeout finds an npx-launched managed server and no setting, applies
         assert.strictEqual(list[0]!.found, `${settingsOf(w)} has no MCP_TIMEOUT - Claude Code gives a server 30 s to start, and npx asks the npm registry first, so a slow first network of the day fails it until /mcp Reconnect`);
         const { report, log } = runFix(w);
         assert.strictEqual(report.failed, null, log.text());
-        assert.deepStrictEqual(readJson(settingsOf(w)), { theme: 'dark', env: { FOO: '1', MCP_TIMEOUT: '90000' } });
+        assert.deepStrictEqual(readSettings(settingsOf(w)), { theme: 'dark', env: { FOO: '1', MCP_TIMEOUT: '90000' } });
         assert.deepStrictEqual(found(w), []);
     }
     finally { w.clean(); }
@@ -377,7 +377,7 @@ test('start-timeout counts a managed npx server inherited from a parent folder, 
         assert.deepStrictEqual(list.map((f) => f.name).sort(), [path.join(mine, 'settings.json'), path.join(work, 'settings.json')].sort());
         const { report, log } = runFix(w);
         assert.strictEqual(report.failed, null, log.text());
-        assert.deepStrictEqual(readJson(path.join(work, 'settings.json')), { env: SETTING });
+        assert.deepStrictEqual(readSettings(path.join(work, 'settings.json')), { env: SETTING });
         assert.deepStrictEqual(found(w), []);
     }
     finally { w.clean(); }
@@ -461,9 +461,9 @@ test('start-timeout gives another config dir with the plugin its own finding, an
         assert.deepStrictEqual(found(w).map((f) => f.name).sort(), [path.join(mine, 'settings.json'), path.join(personal, 'settings.json')].sort());
         const { report, log } = runFix(w);
         assert.strictEqual(report.failed, null, log.text());
-        assert.deepStrictEqual(readJson(path.join(mine, 'settings.json')), { env: SETTING });
-        assert.deepStrictEqual(readJson(path.join(personal, 'settings.json')), { theme: 'dark', env: SETTING });
-        assert.deepStrictEqual(readJson(path.join(stranger, 'settings.json')), {}, 'a dir without the plugin is left');
+        assert.deepStrictEqual(readSettings(path.join(mine, 'settings.json')), { env: SETTING });
+        assert.deepStrictEqual(readSettings(path.join(personal, 'settings.json')), { theme: 'dark', env: SETTING });
+        assert.deepStrictEqual(readSettings(path.join(stranger, 'settings.json')), {}, 'a dir without the plugin is left');
         assert.deepStrictEqual(found(w), []);
     }
     finally { w.clean(); }
@@ -486,7 +486,7 @@ test('start-timeout gives a profile without the plugin a finding when a managed 
         assert.deepStrictEqual(found(w).map((f) => f.name), [path.join(work, 'settings.json')]);
         const { report, log } = runFix(w);
         assert.strictEqual(report.failed, null, log.text());
-        assert.deepStrictEqual(readJson(path.join(work, 'settings.json')), { theme: 'dark', env: SETTING });
+        assert.deepStrictEqual(readSettings(path.join(work, 'settings.json')), { theme: 'dark', env: SETTING });
         assert.deepStrictEqual(found(w), []);
     }
     finally { w.clean(); }
@@ -506,7 +506,7 @@ test('update offers start-timeout under New ways to pass data and applies it', a
         assert.match(c.text, /New ways to pass data:[\s\S]*start-timeout: /);
         const a = await run(w, ['--apply', `upgrade:start-timeout:${settingsOf(w)}`, '--no-refresh'], { registry });
         assert.strictEqual(a.code, 0, a.text);
-        assert.strictEqual(readJson(settingsOf(w)).env.MCP_TIMEOUT, '90000');
+        assert.strictEqual(readSettings(settingsOf(w)).env?.['MCP_TIMEOUT'], '90000');
     }
     finally { w.clean(); }
 });

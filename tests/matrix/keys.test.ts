@@ -26,7 +26,7 @@ import * as fake from '../fake-mcp-http.ts';
 import { Harness } from '../harness.ts';
 import type { HarnessRun } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
-import { readJson } from '../helpers.ts';
+import { present, readMcpJson, readMcpsList, readRootsMap, serverOf, readAccountDoc } from '../helpers.ts';
 import { approveProjectServers, fill, skipAll, trust } from './matrix-helpers.ts';
 import { spawnSync } from 'node:child_process';
 const { stubCatalog } = fake;
@@ -51,10 +51,10 @@ async function world(name: string)
 // The registration as the CLI wrote it at its scope
 function written(h: Harness, dir: string, scope: string, name: string)
 {
-    if (scope === 'project') return { file: path.join(dir, '.mcp.json'), entry: readJson(path.join(dir, '.mcp.json')).mcpServers[name] };
+    if (scope === 'project') return { file: path.join(dir, '.mcp.json'), entry: serverOf(readMcpJson(path.join(dir, '.mcp.json')).mcpServers, name) };
     const file = account.accountFile(h.env);
-    const doc = readJson(file);
-    return { file, entry: scope === 'user' ? doc.mcpServers[name] : account.projectEntry(doc.projects, dir)!.mcpServers![name] };
+    const doc = readAccountDoc(file);
+    return { file, entry: serverOf(scope === 'user' ? doc.mcpServers : present(account.projectEntry(present(doc.projects, 'the account file\'s projects'), dir)?.mcpServers, `the local servers of ${dir}`), name) };
 }
 
 function helperOnly(w: ReturnType<typeof written>)
@@ -171,15 +171,15 @@ test('K5 - a server matching atlassian at global scope, recorded on its own: upd
     const dir = h.project('own');
     const entry = { type: 'http', url: 'https://mcp.atlassian.com/v2/mcp', headers: { 'X-Team': 'mine' } };
     assert.strictEqual(h.claude(dir, ['mcp', 'add-json', 'atl', JSON.stringify(entry), '-s', 'user']).status, 0);
-    const before = () => JSON.stringify(readJson(account.accountFile(h.env)).mcpServers.atl);
+    const before = () => JSON.stringify(serverOf(readAccountDoc(account.accountFile(h.env)).mcpServers, 'atl'));
     const was = before();
     const inv0 = h.inventory(dir);
     assert.ok(inv0.registrations.some((r) => r.name === 'atl' && r.rowId === 'atlassian' && r.scope === 'user'), 'matched to the atlassian row');
     const r = h.run(dir, { existing: { 'mcp:atl~user': 'own' } });
     ok(r);
-    const list = readJson(path.join(h.home, '.alfred-tools', roots.FILES.list));
-    assert.deepStrictEqual(list.own.map((e: { name: string; scope: string; choice: string }) => [e.name, e.scope, e.choice]), [['atl', 'user', 'own']], 'in the global root\'s list');
-    assert.strictEqual(readJson(path.join(h.data, roots.FILES.map)).global, path.join(h.home, '.alfred-tools'), 'the roots map names the global root');
+    const list = readMcpsList(path.join(h.home, '.alfred-tools', roots.FILES.list));
+    assert.deepStrictEqual(list.own.map((e) => [e.name, e.scope, e.choice]), [['atl', 'user', 'own']], 'in the global root\'s list');
+    assert.strictEqual(readRootsMap(path.join(h.data, roots.FILES.map)).global, path.join(h.home, '.alfred-tools'), 'the roots map names the global root');
 
     const inv = h.inventory(dir);
     assert.strictEqual(inv.registrations.find((x) => x.name === 'atl')!.choice, 'own', 'the inventory reads the record');

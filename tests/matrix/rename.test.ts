@@ -25,7 +25,7 @@ import type { McpsList } from '../../scripts/mcps-list/types.ts';
 import { Harness } from '../harness.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
 import { noMachine } from '../fix-helpers.ts';
-import { readJson } from '../helpers.ts';
+import { present, readCursor, readMcpJson, readMcpsList, readRootsMap, serverOf } from '../helpers.ts';
 import { approveProjectServers, skipAll, fill } from './matrix-helpers.ts';
 
 // Does `text` name `folder`? As written, with '/' (a helper path on Windows) or JSON-escaped (a stringified entry)
@@ -55,7 +55,7 @@ function world(name: string)
     return h;
 }
 
-const listOf = (root: string): McpsList | null => (exists(path.join(root, roots.FILES.list)) ? readJson(path.join(root, roots.FILES.list)) : null);
+const listOf = (root: string): McpsList | null => (exists(path.join(root, roots.FILES.list)) ? readMcpsList(path.join(root, roots.FILES.list)) : null);
 const back = (text: string) => text.split(NEW).join(OLD).split(kept.MARKER).join(kept.OLD_MARKER);
 const rewrite = (file: string) => { if (exists(file)) fs.writeFileSync(file, back(fs.readFileSync(file, 'utf8'))); };
 
@@ -77,7 +77,7 @@ function age(h: Harness, dir: string, { record }: { record: boolean })
         const list = path.join(root, roots.FILES.list);
         if (record)
         {
-            const doc = readJson(list) as McpsList;
+            const doc = readMcpsList(list);
             fs.writeFileSync(path.join(root, roots.FILES.record), back(JSON.stringify({ version: 1, servers: doc.servers.map((s) => ({ name: s.name, scope: s.scope, fingerprint: existing.fingerprintOf(s.entry, catalog), choice: 'manage' })) }, null, 2)));
             fs.rmSync(list);
             for (const folder of [root, path.join(root, 'serena')]) fs.rmSync(path.join(folder, roots.FILES.serenaContext), { force: true });
@@ -107,11 +107,11 @@ function seedPlainContext7(h: Harness, dir: string, value: string)
     const plain = { command: 'npx', args: ['-y', `${pinned!.name}@${pinned!.version}`], env: { npm_config_before: pinned!.cutoff, CONTEXT7_API_KEY: value } };
     assert.strictEqual(h.claude(dir, ['mcp', 'add-json', 'context7', JSON.stringify(plain), '-s', 'local']).status, 0, 'context7 seeded in the account');
     const cursorFile = path.join(dir, '.cursor', 'mcp.json');
-    const cursorDoc = readJson(cursorFile);
-    cursorDoc.mcpServers.context7 = plain;
+    const cursorDoc = readCursor(cursorFile);
+    cursorDoc.mcpServers['context7'] = plain;
     fs.writeFileSync(cursorFile, `${JSON.stringify(cursorDoc, null, 2)}\n`);
     const listFile = path.join(dir, NEW, roots.FILES.list);
-    const list = readJson(listFile) as McpsList;
+    const list = readMcpsList(listFile);
     list.servers.push({ name: 'context7', scope: 'local', row: 'context7', route: 'local', clients: ['claude', 'cursor'], entry: { ...plain, env: { ...plain.env, CONTEXT7_API_KEY: kept.MARKER } }, key: 'CONTEXT7_API_KEY' });
     fs.writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`);
 }
@@ -168,7 +168,7 @@ test('R1 - a 0.4.0 machine: one update moves both folders, imports the record in
     fill(path.join(dir, NEW, roots.FILES.secrets), 'GITLAB_TOKEN', gitlabKey);
     const servers = age(h, dir, { record: true });
     assert.deepStrictEqual(servers.map((s) => `${s.name}~${s.scope}`).sort(), ['gitlab~project', 'memory~project', 'sentry~user']);
-    assert.ok(readJson(path.join(dir, '.mcp.json')).mcpServers.gitlab.headersHelper.includes(OLD), 'the 0.4.0 registration names the old folder');
+    assert.ok(serverOf(readMcpJson(path.join(dir, '.mcp.json')).mcpServers, 'gitlab').headersHelper?.includes(OLD), 'the 0.4.0 registration names the old folder');
 
     await updateAll(h, dir);
     noOld(h, dir, 'R1');
@@ -180,12 +180,13 @@ test('R1 - a 0.4.0 machine: one update moves both folders, imports the record in
         assert.strictEqual(firstLine(path.join(root, roots.FILES.helper)), shippedLine('mcp-headers.js'));
     }
     assert.strictEqual(firstLine(path.join(h.home, NEW, roots.FILES.bridge)), shippedLine('mcp-bridge.js'));
-    const project = readJson(path.join(dir, '.mcp.json')).mcpServers;
-    assert.ok(namesFolder(project.gitlab.headersHelper, path.join(dir, NEW, roots.FILES.helper)), project.gitlab.headersHelper);
-    assert.ok(namesFolder(JSON.stringify(project.memory), path.join(dir, NEW, 'memory')), JSON.stringify(project.memory));
+    const project = readMcpJson(path.join(dir, '.mcp.json')).mcpServers;
+    const gitlabHelper = present(serverOf(project, 'gitlab').headersHelper, 'the registration\'s headersHelper');
+    assert.ok(namesFolder(gitlabHelper, path.join(dir, NEW, roots.FILES.helper)), gitlabHelper);
+    assert.ok(namesFolder(JSON.stringify(project['memory']), path.join(dir, NEW, 'memory')), JSON.stringify(project['memory']));
     const sentry = account.readRegistration('sentry', 'user', dir, h.env)!;
     assert.strictEqual(sentry.args![0], path.join(h.home, NEW, roots.FILES.bridge));
-    const map = readJson(path.join(h.data, roots.FILES.map));
+    const map = readRootsMap(path.join(h.data, roots.FILES.map));
     assert.strictEqual(map.global, path.join(h.home, NEW));
     assert.strictEqual(map.projects[roots.mapKey(dir)], path.join(dir, NEW));
     // the moved helper reads the moved key file: the key reaches the header (compared, never printed)
@@ -233,7 +234,7 @@ test('R2 - a pre-rename 0.5.0 machine: lists, Cursor\'s copies, the old kept mar
     assert.strictEqual(account7.command, 'node');
     assert.notStrictEqual(launcherParts(account7), null, `context7 is a launcher: ${JSON.stringify(account7.args)}`);
     assert.ok(account7.args!.includes('CONTEXT7_API_KEY=CONTEXT7_API_KEY?'), 'the launcher names the key');
-    const cursorC7 = readJson(path.join(dir, '.cursor', 'mcp.json')).mcpServers.context7;
+    const cursorC7 = serverOf(readCursor(path.join(dir, '.cursor', 'mcp.json')).mcpServers, 'context7');
     assert.deepStrictEqual(cursorC7, account7, 'Cursor\'s copy is the same launcher');
     const entry7 = lists.flatMap((l) => l.servers).find((s) => s.name === 'context7')!;
     assert.deepStrictEqual(entry7.entry, account7, 'the list entry is the launcher');
@@ -243,7 +244,7 @@ test('R2 - a pre-rename 0.5.0 machine: lists, Cursor\'s copies, the old kept mar
     assert.strictEqual(firstLine(path.join(dir, NEW, 'serena', roots.FILES.serenaContext)), shippedLine('serena-context.yml'));
     for (const root of [path.join(dir, NEW), path.join(h.home, NEW)].filter((root) => exists(path.join(root, roots.FILES.helper))))
         assert.strictEqual(firstLine(path.join(root, roots.FILES.helper)), shippedLine('mcp-headers.js'));
-    const cursorProject = readJson(path.join(dir, '.cursor', 'mcp.json')).mcpServers;
-    assert.ok(namesFolder(JSON.stringify(cursorProject.serena), path.join(dir, NEW)), JSON.stringify(cursorProject.serena));
+    const cursorProject = readCursor(path.join(dir, '.cursor', 'mcp.json')).mcpServers;
+    assert.ok(namesFolder(JSON.stringify(cursorProject['serena']), path.join(dir, NEW)), JSON.stringify(cursorProject['serena']));
     assert.deepStrictEqual(h.realUntouched().changed, [], 'the real home and account are untouched');
 });

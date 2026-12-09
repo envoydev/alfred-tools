@@ -2,14 +2,14 @@
 // and the context of one step run alone.
 import path from 'node:path';
 import { apply } from '../scripts/apply/run.ts';
-import { readJson } from './helpers.ts';
+import { readMcpJson } from './helpers.ts';
 import { load } from '../scripts/catalog/catalog.ts';
 import type { ApplyCtx, ApplyOptions, ApplyReport, RunCli } from '../scripts/apply/types.ts';
 import type { Env } from '../scripts/core/types.ts';
 import type { PlanStep } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
-export const mcpJson = (w: World) => readJson(path.join(w.project, '.mcp.json'));
+export const mcpJson = (w: World) => readMcpJson(path.join(w.project, '.mcp.json'));
 
 export function runSteps(w: World, list: unknown[], opts: ApplyOptions = {})
 {

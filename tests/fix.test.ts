@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
-import { world, readJson, helperCmd, writeJson, files, serenaFolderLine, tempOf, pointProcessTemp } from './helpers.ts';
+import { world, present, helperCmd, writeJson, files, serenaFolderLine, tempOf, pointProcessTemp, readCursor, readMcpJson, readMcpsList, readRootsMap, readSettings, readFetchJob, serverOf, argsOf, envOf, readAccountDoc, readOldRecord, firstListed } from './helpers.ts';
 import * as catalogLib from '../scripts/catalog/catalog.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { pythonRequest, pathFor } from '../scripts/entries/platform.ts';
@@ -41,7 +41,7 @@ import type { CatalogRoute, FixRow } from '../scripts/catalog/types.ts';
 import type { OwnEntry } from '../scripts/mcps-list/types.ts';
 import type { InvRegistration, PluginRow } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
-import type { Env, ServerEntry } from '../scripts/core/types.ts';
+import type { AccountFile, Env, ServerEntry } from '../scripts/core/types.ts';
 import type { Machine } from '../scripts/entries/types.ts';
 import type { Answers } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
@@ -517,8 +517,8 @@ test('apply: npx-cache-entry removes the folder and hands the package to fetch.t
         assert.deepStrictEqual(res.applied.map((f) => f.id), ['npx-cache-entry']);
         assert.strictEqual(res.steps, 0, 'no registration is rewritten');
         assert.ok(res.fetchFile && fs.existsSync(res.fetchFile), text);
-        const job = readJson(res.fetchFile);
-        assert.deepStrictEqual(job.fetch.map((s: { name: string; scope: string; what: string }) => [s.name, s.scope, s.what]), [['playwright-chrome', 'user', spec]]);
+        const job = readFetchJob(res.fetchFile);
+        assert.deepStrictEqual(job.fetch.map((s) => [s.name, s.scope, s.what]), [['playwright-chrome', 'user', spec]]);
         assert.deepStrictEqual(job.check, ['playwright-chrome']);
         assert.match(text, /Fetch next, in the background/);
         assert.match(text, /fixed +npx-cache-entry on playwright-chrome/);
@@ -1232,8 +1232,8 @@ test('CLI: --detect and --questions print; --apply applies; bad arguments exit 2
             assert.strictEqual(runFixCommand(bad, { env: w.env, out, machine: noMachine() }), 2, JSON.stringify(bad));
             assert.match(text, /^fix: /);
         }
-        const missing = readJson(account.accountFile(w.env));
-        assert.ok(missing.mcpServers.serena, 'the registration is still there after all of it');
+        const missing = readAccountDoc(account.accountFile(w.env));
+        assert.ok(missing.mcpServers?.['serena'], 'the registration is still there after all of it');
     }
     finally { w.clean(); }
 });
@@ -1775,7 +1775,7 @@ test('mcp-order: found when out of order, not found when in order or when a serv
         assert.match(f.found, /mine, c7, gh .*gh, c7, mine/);
         const r = F.mcpOrderFix(f, ctxIn(w, w.project));
         assert.deepStrictEqual([r.ok, r.restart], [true, false], r.detail);
-        assert.deepStrictEqual(Object.keys(readJson(file).mcpServers), ['gh', 'c7', 'mine']);
+        assert.deepStrictEqual(Object.keys(readMcpJson(file).mcpServers), ['gh', 'c7', 'mine']);
         assert.deepStrictEqual(F.mcpOrderDetect(ctxIn(w, w.project)), [], 'read back: in order');
         // gh left on its own sits with the user's servers: in order where it is
         const record = path.join(w.project, '.alfred-tools', 'preferred-tools.json');
@@ -1964,7 +1964,7 @@ test('a 0.4.x own server is skipped before list-import: fix all leaves it byte-i
 });
 
 // ---- 0.5.0: list-import, and the file pass (spec D1, D9) ---------------------------------------------------------------
-const listAt = (root: string) => { const f = path.join(root, 'mcps.json'); return fs.existsSync(f) ? readJson(f) : null; };
+const listAt = (root: string) => readMcpsList(path.join(root, 'mcps.json'));
 const recordAt = (root: string, servers: unknown) => put(path.join(root, 'preferred-tools.json'), JSON.stringify({ version: 1, servers }));
 const OWN_X = { name: 'x', scope: 'local', fingerprint: 'pkg:x', choice: 'own' };
 
@@ -2008,7 +2008,7 @@ test('list-import into a family with no root writes its .gitignore first and rec
         const l = logged();
         assert.strictEqual(applyFixes(ctx, ['list-import'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
         assert.strictEqual(fs.readFileSync(path.join(groot, '.gitignore'), 'utf8'), rootsLib.GITIGNORE);
-        assert.strictEqual(readJson(path.join(data, 'roots.json')).global, groot);
+        assert.strictEqual(readRootsMap(path.join(data, 'roots.json')).global, groot);
         assert.deepStrictEqual(listAt(groot).servers.map((s: ListServer) => s.name), ['context7']);
     }
     finally { w.clean(); }
@@ -2026,7 +2026,7 @@ test('retire-record after a rollback keeps both backups and list-import finds no
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['list-import'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
         assert.strictEqual(fs.readFileSync(path.join(proot, 'preferred-tools.json.0.4.bak'), 'utf8'), 'the first backup\n');
-        assert.deepStrictEqual(readJson(path.join(proot, 'preferred-tools.json.0.4.bak.2')).servers, [OWN_X]);
+        assert.deepStrictEqual(readOldRecord(path.join(proot, 'preferred-tools.json.0.4.bak.2')).servers, [OWN_X]);
         assert.ok(!fs.existsSync(path.join(proot, 'preferred-tools.json')));
         assert.deepStrictEqual(ids(detectAll(ctxOf(w)).found.filter((f) => f.id === 'list-import')), []);
     }
@@ -2049,8 +2049,8 @@ test('the file pass runs after the registration pass, detects on what it wrote, 
         assert.deepStrictEqual(res.applied.map((f) => f.id).sort(), ['list-import', 'start-timeout', 'uvx-python']);
         const text = l.text();
         assert.ok(text.indexOf("'serena'") >= 0 && text.indexOf("'serena'") < text.indexOf('mcps.json'), text);
-        const [s] = listAt(path.join(w.project, '.alfred-tools')).servers;
-        assert.strictEqual(s.entry.args[0], '--python', 'the list holds the repaired entry');
+        const s = firstListed(listAt(path.join(w.project, '.alfred-tools')));
+        assert.strictEqual(argsOf(s.entry)[0], '--python', 'the list holds the repaired entry');
         assert.match(text, /fixed +list-import on .*mcps\.json/);
     }
     finally { w.clean(); }
@@ -2099,7 +2099,7 @@ test('read-guard finds a root with .mcps-secrets and no rule, applies deny-read,
         const l = logged();
         const res = applyFixes(ctxOf(w), ['read-guard'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.deepStrictEqual(readJson(settingsOf(w)), { permissions: { deny: ['Bash(rm:*)', 'Read(//**/.mcps-secrets)'] }, theme: 'dark' });
+        assert.deepStrictEqual(readSettings(settingsOf(w)), { permissions: { deny: ['Bash(rm:*)', 'Read(//**/.mcps-secrets)'] }, theme: 'dark' });
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'read-guard'), []);
         // the sign-in folder adds its own rule
         fs.mkdirSync(path.join(proot, 'mcp-remote-v1'));
@@ -2147,12 +2147,12 @@ test('read-guard finds every config dir with the plugin', () =>
         const l = logged();
         const res = applyFixes(ctxOf(w), ['read-guard'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
-        assert.deepStrictEqual(readJson(path.join(dirs['-personal']!, 'settings.json')), { theme: 'dark', permissions: { deny: ['Bash(rm:*)', SECRETS_RULE] } });
-        assert.deepStrictEqual(readJson(path.join(dirs['-old']!, 'settings.json')), { permissions: { deny: [SECRETS_RULE] } });
+        assert.deepStrictEqual(readSettings(path.join(dirs['-personal']!, 'settings.json')), { theme: 'dark', permissions: { deny: ['Bash(rm:*)', SECRETS_RULE] } });
+        assert.deepStrictEqual(readSettings(path.join(dirs['-old']!, 'settings.json')), { permissions: { deny: [SECRETS_RULE] } });
         // the others are as they were: no file for the dir with no record, '{}' for the broken one, the current one unchanged
         assert.ok(!fs.existsSync(path.join(dirs['-other']!, 'settings.json')));
-        assert.deepStrictEqual(readJson(path.join(dirs['-broken']!, 'settings.json')), {});
-        assert.deepStrictEqual(readJson(path.join(dirs['']!, 'settings.json')), { permissions: { deny: [SECRETS_RULE] } });
+        assert.deepStrictEqual(readSettings(path.join(dirs['-broken']!, 'settings.json')), {});
+        assert.deepStrictEqual(readSettings(path.join(dirs['']!, 'settings.json')), { permissions: { deny: [SECRETS_RULE] } });
         assert.ok(!fs.existsSync(path.join(w.home, '.claudeish', 'settings.json')));
         assert.deepStrictEqual(detectAll(ctxOf(w)).found.filter((f) => f.id === 'read-guard'), []);
         // update's summary says the dir and that it keeps its own plugin data
@@ -2171,7 +2171,7 @@ test('read-guard in another config dir with no settings file creates it with the
         const file = path.join(dirs['-old']!, 'settings.json');
         assert.ok(!fs.existsSync(file));
         assert.strictEqual(applyFixes(ctxOf(w), ['read-guard'], { tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
-        assert.deepStrictEqual(readJson(file), { permissions: { deny: [SECRETS_RULE] } });
+        assert.deepStrictEqual(readSettings(file), { permissions: { deny: [SECRETS_RULE] } });
     }
     finally { w.clean(); }
 });
@@ -2576,11 +2576,12 @@ test('a uvx-python repair on an entry with cursor ends with list-write and curso
         const e = noPython(localEntry(w, 'serena')!);
         cli.runClaude(['mcp', 'remove', 'serena', '-s', 'local'], { cwd: w.project, env: w.env });
         seed(w, 'serena', 'local', e);
-        const list = readJson(listFile);
-        list.servers[0].entry = noPython(list.servers[0].entry);
+        const list = readMcpsList(listFile);
+        const first = firstListed(list);
+        first.entry = noPython(first.entry);
         writeJson(listFile, list);
-        const doc = readJson(cursorFile);
-        doc.mcpServers.serena = noPython(doc.mcpServers.serena);
+        const doc = readCursor(cursorFile);
+        doc.mcpServers['serena'] = noPython(serverOf(doc.mcpServers, 'serena'));
         writeJson(cursorFile, doc);
         assert.deepStrictEqual(ids(detect(ctxOf(w), 'uvx-python').found), ['uvx-python']);
         const l = logged();
@@ -2591,8 +2592,8 @@ test('a uvx-python repair on an entry with cursor ends with list-write and curso
         const now = localEntry(w, 'serena');
         assert.ok(now!.args!.includes('--python'));
         const row = catalog.byId.get('serena');
-        assert.deepStrictEqual(readJson(listFile).servers[0].entry, kept.maskCredentials(now, row), 'the list holds the repaired registration');
-        assert.deepStrictEqual(readJson(cursorFile).mcpServers.serena, readJson(listFile).servers[0].entry, 'Cursor holds the list\'s entry');
+        assert.deepStrictEqual(firstListed(readMcpsList(listFile)).entry, kept.maskCredentials(now, row), 'the list holds the repaired registration');
+        assert.deepStrictEqual(serverOf(readCursor(cursorFile).mcpServers, 'serena'), firstListed(readMcpsList(listFile)).entry, 'Cursor holds the list\'s entry');
         assert.deepStrictEqual(detect(ctxOf(w), 'uvx-python').found, []);
     }
     finally { w.clean(); }
@@ -2608,24 +2609,24 @@ test('token-sync with a key changed in .mcps-secrets refills ~/.cursor/mcp.json 
         // the plain form of an alfred-tools before 0.7.0: a fresh install now writes the launcher, which holds no key to sync
         installPlain(w, 'sentry', 'user', { command: 'npx', args: ['-y', '@sentry/mcp-server@0.49.0'], env: { npm_config_before: '2026-11-19T23:59:59Z', [SA]: v1 } });
         const cursorFile = path.join(w.home, '.cursor', 'mcp.json');
-        assert.strictEqual(readJson(cursorFile).mcpServers.sentry.env[SA], v1, 'the plain copy holds the key in Cursor');
+        assert.strictEqual(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))[SA], v1, 'the plain copy holds the key in Cursor');
         secretsAt(homeRoot(w), { [SK]: v2 });
         const ts = () => detect(ctxOf(w), 'token-sync').found;
         assert.deepStrictEqual(ts().map((f) => [f.name, f.scope, Boolean(f.blocked)]), [['sentry', 'user', false]]);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['token-sync'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
         assert.strictEqual(userEntry(w, 'sentry')!.env![SA], v2);
-        assert.strictEqual(readJson(cursorFile).mcpServers.sentry.env[SA], v2, 'Cursor\'s copy refilled');
+        assert.strictEqual(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))[SA], v2, 'Cursor\'s copy refilled');
         assert.deepStrictEqual(ts(), []);
         // Cursor's copy alone behind: found, and refilled with no claude call
-        const doc = readJson(cursorFile);
-        doc.mcpServers.sentry.env[SA] = v1;
+        const doc = readCursor(cursorFile);
+        envOf(serverOf(doc.mcpServers, 'sentry'))[SA] = v1;
         writeJson(cursorFile, doc);
         const [f] = ts() as [Finding];
         assert.match(f.found, /Cursor's copy in .*mcp\.json holds a key/);
         const calls = w.calls().length;
         assert.strictEqual(applyFixes(ctxOf(w), ['token-sync'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.strictEqual(readJson(cursorFile).mcpServers.sentry.env[SA], v2);
+        assert.strictEqual(envOf(serverOf(readCursor(cursorFile).mcpServers, 'sentry'))[SA], v2);
         assert.strictEqual(w.calls().slice(calls).filter((a) => a[0] === 'mcp' && a[1] !== 'list' && a[1] !== 'get').length, 0, 'Claude Code is not touched');
         assert.deepStrictEqual(ts(), []);
         for (const v of [v1, v2]) assert.ok(!l.text().includes(v), 'no value printed');
@@ -2688,8 +2689,8 @@ function movedSerena(w: World, { registration = true, list = true, cursor = true
         cli.runClaude(['mcp', 'remove', 'serena', '-s', 'local'], { cwd: w.project, env: w.env });
         seed(w, 'serena', 'local', formerOf(e));
     }
-    if (list) { const doc = readJson(listFile); doc.servers[0].entry = formerOf(doc.servers[0].entry); writeJson(listFile, doc); }
-    if (cursor) { const doc = readJson(cursorFile); doc.mcpServers.serena = formerOf(doc.mcpServers.serena); writeJson(cursorFile, doc); }
+    if (list) { const doc = readMcpsList(listFile); const first = firstListed(doc); first.entry = formerOf(first.entry); writeJson(listFile, doc); }
+    if (cursor) { const doc = readCursor(cursorFile); doc.mcpServers['serena'] = formerOf(serverOf(doc.mcpServers, 'serena')); writeJson(cursorFile, doc); }
     return { listFile, cursorFile };
 }
 const namesFormer = (value: unknown) => JSON.stringify(value).includes('.preferred-tools');
@@ -2720,7 +2721,7 @@ test('root-repoint applied: one mcp-replace with the re-pointed entry; the Curso
         const res = applyFixes(ctxOf(w), ['root-repoint'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
         assert.strictEqual(res.failed, null, l.text());
         assert.strictEqual(w.writes().filter((a) => a[1] === 'add-json').length - 2, 1, 'one add-json after the install and the seed');
-        for (const [what, value] of [['registration', localEntry(w, 'serena')], ['list', readJson(listFile).servers[0]], ['cursor', readJson(cursorFile).mcpServers.serena]] as const)
+        for (const [what, value] of [['registration', localEntry(w, 'serena')], ['list', readMcpsList(listFile).servers[0]], ['cursor', serverOf(readCursor(cursorFile).mcpServers, 'serena')]] as const)
             assert.ok(!namesFormer(value) && JSON.stringify(value).includes('.alfred-tools'), `${what}: ${JSON.stringify(value)}`);
         assert.deepStrictEqual(detect(ctxOf(w), 'root-repoint').found, []);
     }
@@ -2739,7 +2740,7 @@ test('root-repoint with only the Cursor copy stale: no mcp-replace, the repair t
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['root-repoint'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
         assert.strictEqual(w.writes().length, calls, 'Claude Code is not touched');
-        assert.ok(!namesFormer(readJson(cursorFile).mcpServers.serena), l.text());
+        assert.ok(!namesFormer(serverOf(readCursor(cursorFile).mcpServers, 'serena')), l.text());
         assert.deepStrictEqual(detect(ctxOf(w), 'root-repoint').found, []);
     }
     finally { w.clean(); }
@@ -2755,7 +2756,7 @@ test('root-repoint with only the list entry stale: no mcp-replace, the list entr
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w), ['root-repoint'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
         assert.strictEqual(w.writes().length, calls, 'Claude Code is not touched');
-        assert.ok(!namesFormer(readJson(listFile).servers[0]), l.text());
+        assert.ok(!namesFormer(readMcpsList(listFile).servers[0]), l.text());
         assert.deepStrictEqual(detect(ctxOf(w), 'root-repoint').found, []);
     }
     finally { w.clean(); }
@@ -2767,8 +2768,8 @@ test('a Cursor copy changed by hand and naming the old root is advice, not a gat
     try
     {
         const { cursorFile } = movedSerena(w, { registration: false, list: false });
-        const doc = readJson(cursorFile);
-        doc.mcpServers.serena.args.push('--mine');
+        const doc = readCursor(cursorFile);
+        argsOf(serverOf(doc.mcpServers, 'serena')).push('--mine');
         writeJson(cursorFile, doc);
         const d = detect(ctxOf(w));
         const [f] = d.found.filter((x) => x.id === 'root-repoint') as [Finding];
@@ -2776,7 +2777,7 @@ test('a Cursor copy changed by hand and naming the old root is advice, not a gat
         assert.strictEqual(d.afterMove, undefined, 'nothing waits behind it');
         const l = logged();
         applyFixes(ctxOf(w), ['root-repoint'], { tmp: path.join(w.dir, 'tmp'), log: l.log });
-        assert.ok(readJson(cursorFile).mcpServers.serena.args.includes('--mine'), 'the hand edit is kept');
+        assert.ok(argsOf(serverOf(readCursor(cursorFile).mcpServers, 'serena')).includes('--mine'), 'the hand edit is kept');
     }
     finally { w.clean(); }
 });
@@ -3158,8 +3159,8 @@ test('the roots map carries over from the old data folder, re-pointed', () =>
         assert.deepStrictEqual(found.map((f) => [f.name, Boolean(f.blocked)]), [['project', false], ['data', false]]);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w, { data }), ['root-move'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.deepStrictEqual(readJson(path.join(data, 'roots.json')), mapOf({ [key]: ptRoot(w), other: '/elsewhere/keys' }));
-        assert.deepStrictEqual(readJson(path.join(former, 'roots.json')), mapOf({ [key]: formerRoot(w.project), other: '/elsewhere/keys' }), 'the old folder is never written');
+        assert.deepStrictEqual(readRootsMap(path.join(data, 'roots.json')), mapOf({ [key]: ptRoot(w), other: '/elsewhere/keys' }));
+        assert.deepStrictEqual(readRootsMap(path.join(former, 'roots.json')), mapOf({ [key]: formerRoot(w.project), other: '/elsewhere/keys' }), 'the old folder is never written');
         assert.deepStrictEqual(moveOf(w, { data }), []);
     }
     finally { w.clean(); }
@@ -3179,7 +3180,7 @@ test('an existing map is kept and re-pointed on a later move; no --data, no data
         assert.deepStrictEqual(moveOf(w).map((f) => f.name), ['project']);
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w, { data }), ['root-move'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.deepStrictEqual(readJson(path.join(data, 'roots.json')), mapOf({ [key]: ptRoot(w) }));
+        assert.deepStrictEqual(readRootsMap(path.join(data, 'roots.json')), mapOf({ [key]: ptRoot(w) }));
     }
     finally { w.clean(); }
 });
@@ -3197,7 +3198,7 @@ test('a data finding alone gates nothing; a data-only apply prints no RECHECK', 
         assert.ok(d.found.some((f) => f.id === 'root-move' && f.name === 'data') && d.found.some((f) => f.id === 'helper-missing'), JSON.stringify(ids(d.found)));
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w, { data }), ['root-move'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
-        assert.deepStrictEqual(readJson(path.join(data, 'roots.json')), mapOf({ old: '/x' }));
+        assert.deepStrictEqual(readRootsMap(path.join(data, 'roots.json')), mapOf({ old: '/x' }));
         assert.doesNotMatch(l.text(), /RECHECK/);
     }
     finally { w.clean(); }
@@ -3253,7 +3254,7 @@ test('helper-foreign is blocked when the key is empty', () =>
         const res = applyFixes(ctxOf(w), ['helper-foreign'], { log: lines.log });
         assert.deepStrictEqual(res.applied, []);
         assert.match(lines.text(), /skipped helper-foreign on my-sonarqube \(project\): fill SONARQUBE_TOKEN/);
-        assert.match(readJson(path.join(w.project, '.mcp.json')).mcpServers['my-sonarqube'].headersHelper, /mcp-headers-sonarqube\.js/, 'the registration is left as it is');
+        assert.match(present(serverOf(readMcpJson(path.join(w.project, '.mcp.json')).mcpServers, 'my-sonarqube').headersHelper), /mcp-headers-sonarqube\.js/, 'the registration is left as it is');
         // filled in, it is offered; a first argument that is not a name falls back to the row's own
         put(path.join(pt, '.mcps-secrets'), 'SONARQUBE_TOKEN=tok-123\n');
         assert.strictEqual((detect(ctxOf(w)).found.find((x) => x.id === 'helper-foreign') as Finding).blocked, undefined);
@@ -3314,14 +3315,15 @@ test('a mixed list adopts for Claude Code only and names the configure step', ()
         const lines = logged();
         const res = applyFixes(ctxOf(w), ['all'], { tmp: path.join(w.dir, 'tmp'), log: lines.log });
         assert.strictEqual(res.failed, null, lines.text());
-        const listed = readJson(path.join(pt, 'mcps.json')).servers.filter((s: { name: string }) => s.name === 'my-sonarqube');
+        const listed = readMcpsList(path.join(pt, 'mcps.json')).servers.filter((s: { name: string }) => s.name === 'my-sonarqube');
         assert.strictEqual(listed.length, 1);
-        assert.deepStrictEqual(listed[0].clients, ['claude']);
-        assert.strictEqual(listed[0].cursorEntry, undefined);
+        const [only] = listed;
+        assert.deepStrictEqual(present(only, 'the list entry').clients, ['claude']);
+        assert.strictEqual(only?.cursorEntry, undefined);
         assert.ok(!fs.existsSync(path.join(w.project, '.cursor', 'mcp.json')), 'Cursor gets nothing');
         assert.match(lines.text(), /my-sonarqube.*Claude Code only.*\/alfred-tools:configure.*Cursor/);
         assert.strictEqual(lines.lines.filter((line) => /Claude Code only/.test(line)).length, 1, 'the note is told once, though two findings carry it');
-        assert.match(readJson(path.join(w.project, '.mcp.json')).mcpServers['my-sonarqube'].headersHelper, /mcp-headers\.js SONARQUBE_TOKEN Bearer --header SONARQUBE_ORG=SONARQUBE_ORG$/);
+        assert.match(present(serverOf(readMcpJson(path.join(w.project, '.mcp.json')).mcpServers, 'my-sonarqube').headersHelper), /mcp-headers\.js SONARQUBE_TOKEN Bearer --header SONARQUBE_ORG=SONARQUBE_ORG$/);
     }
     finally { w.clean(); }
 });
@@ -3335,14 +3337,14 @@ test('a blocked helper-foreign leaves Cursor\'s foreign-form copy; once the key 
         const cursorFile = path.join(w.project, '.cursor', 'mcp.json');
         const first = applyFixes(ctxOf(w), ['list-import'], { tmp: path.join(w.dir, 'tmp'), log: () => {} });
         assert.strictEqual(first.failed, null);
-        assert.match(JSON.stringify(readJson(cursorFile).mcpServers['my-sonarqube']), /mcp-headers-sonarqube\.js/, 'listed for both apps, Cursor holds the entry as it is');
+        assert.match(JSON.stringify(serverOf(readCursor(cursorFile).mcpServers, 'my-sonarqube')), /mcp-headers-sonarqube\.js/, 'listed for both apps, Cursor holds the entry as it is');
         assert.ok((detect(ctxOf(w)).found.find((x) => x.id === 'helper-foreign') as Finding).blocked, 'no key: blocked');
         secretsAt(pt, { SONARQUBE_TOKEN: 'tok-123', SONARQUBE_ORG: 'acme' });
         const lines = logged();
         const second = applyFixes(ctxOf(w), ['helper-foreign'], { tmp: path.join(w.dir, 'tmp2'), log: lines.log });
         assert.strictEqual(second.failed, null, lines.text());
-        const copy = readJson(cursorFile).mcpServers['my-sonarqube'];
-        assert.ok(copy.args.includes(path.join(pt, 'mcp-bridge.js')) && copy.args.includes('SONARQUBE_ORG=SONARQUBE_ORG'), JSON.stringify(copy));
+        const copy = serverOf(readCursor(cursorFile).mcpServers, 'my-sonarqube');
+        assert.ok(copy.args?.includes(path.join(pt, 'mcp-bridge.js')) && copy.args?.includes('SONARQUBE_ORG=SONARQUBE_ORG'), JSON.stringify(copy));
         assert.strictEqual(copy.headersHelper, undefined);
         assert.ok(fs.existsSync(path.join(pt, 'mcp-bridge.js')));
     }
@@ -3360,7 +3362,7 @@ test('helper-foreign retires the old helper after the replace: removed from a ro
             const lines = logged();
             const res = applyFixes(ctxOf(w), ['helper-foreign'], { tmp: path.join(w.dir, 'tmp'), log: lines.log });
             assert.strictEqual(res.failed, null, lines.text());
-            assert.match(readJson(path.join(w.project, '.mcp.json')).mcpServers['my-sonarqube'].headersHelper, /mcp-headers\.js/, 'the registration runs the plugin\'s helper');
+            assert.match(present(serverOf(readMcpJson(path.join(w.project, '.mcp.json')).mcpServers, 'my-sonarqube').headersHelper), /mcp-headers\.js/, 'the registration runs the plugin\'s helper');
             if (outside)
             {
                 assert.ok(fs.existsSync(companion), 'a file outside the roots is left');
@@ -3430,8 +3432,8 @@ test('helper-foreign-file is found only when the apply would remove the file: a 
     {
         const { pt } = adoptRoot(w);
         const cases: [string, (file: string) => void][] = [
-            ['another project\'s .mcp.json', (file) => { const other = path.join(w.dir, 'other'); put(path.join(other, '.mcp.json'), JSON.stringify({ mcpServers: { x: { command: 'node', args: [file] } } })); const doc = fs.existsSync(account.accountFile(w.env)) ? readJson(account.accountFile(w.env)) : {}; writeJson(account.accountFile(w.env), { ...doc, projects: { ...(doc.projects || {}), [other]: {} } }); }],
-            ['the account file\'s local server', (file) => { const doc = fs.existsSync(account.accountFile(w.env)) ? readJson(account.accountFile(w.env)) : {}; writeJson(account.accountFile(w.env), { ...doc, projects: { ...(doc.projects || {}), [path.join(w.dir, 'elsewhere')]: { mcpServers: { y: { command: 'node', args: [file] } } } } }); }],
+            ['another project\'s .mcp.json', (file) => { const other = path.join(w.dir, 'other'); put(path.join(other, '.mcp.json'), JSON.stringify({ mcpServers: { x: { command: 'node', args: [file] } } })); const doc: AccountFile = fs.existsSync(account.accountFile(w.env)) ? readAccountDoc(account.accountFile(w.env)) : {}; writeJson(account.accountFile(w.env), { ...doc, projects: { ...(doc.projects || {}), [other]: {} } }); }],
+            ['the account file\'s local server', (file) => { const doc: AccountFile = fs.existsSync(account.accountFile(w.env)) ? readAccountDoc(account.accountFile(w.env)) : {}; writeJson(account.accountFile(w.env), { ...doc, projects: { ...(doc.projects || {}), [path.join(w.dir, 'elsewhere')]: { mcpServers: { y: { command: 'node', args: [file] } } } } }); }],
             ['the home Cursor file', (file) => put(path.join(w.home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { z: { command: 'node', args: [file] } } }))],
             ['git tracking', (file) => { gitInit(w.project); assert.strictEqual(spawnSync('git', ['-C', w.project, 'add', '-f', '--', file]).status, 0); }],
         ];

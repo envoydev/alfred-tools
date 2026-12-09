@@ -39,7 +39,7 @@ import type { HarnessRun } from '../harness.ts';
 import { buildAlfred } from '../probes/alfred-workspace.ts';
 import type { AlfredWorld } from '../probes/alfred-workspace.ts';
 import { keepWritten } from '../proof/matrix-keep.ts';
-import { readJson } from '../helpers.ts';
+import { present, readMcpJson, serverOf, argsOf, readAccountDoc } from '../helpers.ts';
 import { approveProjectServers, skipAll, trust, fill } from './matrix-helpers.ts';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-ws-')));
@@ -54,7 +54,7 @@ type LocalServers = ServerMap & { context7?: ServerEntry; sentry?: ServerEntry; 
 
 const sha = (f: string) => (fs.existsSync(f) ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : 'missing');
 const gitDir = (dir: string) => { fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(path.join(dir, '.git'))) spawnSync('git', ['init', '-q', dir]); return fs.realpathSync(dir); };
-const accountDoc = (h: Harness) => readJson(account.accountFile(h.env));
+const accountDoc = (h: Harness) => readAccountDoc(account.accountFile(h.env));
 const localOf = (h: Harness, dir: string): LocalServers => (account.readAccount(h.env, dir).local || {});
 const ok = (r: HarnessRun) => assert.strictEqual(r.report.failed, null, `${r.rendered}\n${r.text}`);
 const noErrors = (r: HarnessRun) => assert.deepStrictEqual(r.plan.errors, [], r.rendered);
@@ -192,10 +192,10 @@ test('W3 - a subfolder session: the project file and the local key land where Cl
     const r = h.run(src, { picks: { context7: { route: 'remote', scope: 'project' }, serena: { scope: 'local' } } });
     noErrors(r);
     ok(r);
-    assert.deepStrictEqual(Object.keys(readJson(path.join(src, '.mcp.json')).mcpServers), ['context7'], "project scope: the subfolder's own .mcp.json");
-    assert.deepStrictEqual(Object.keys(readJson(path.join(api, '.mcp.json')).mcpServers), ['atlassian'], "the root's file is not touched");
+    assert.deepStrictEqual(Object.keys(readMcpJson(path.join(src, '.mcp.json')).mcpServers), ['context7'], "project scope: the subfolder's own .mcp.json");
+    assert.deepStrictEqual(Object.keys(readMcpJson(path.join(api, '.mcp.json')).mcpServers), ['atlassian'], "the root's file is not touched");
     // the account file's own key for the repo root - on Windows the cwd as typed with `/` (D6)
-    assert.ok((account.projectEntry(accountDoc(h).projects, api)!.mcpServers as LocalServers).serena, 'local scope: keyed on the repo root');
+    assert.ok((account.projectEntry(present(accountDoc(h).projects, 'the account file\'s projects'), api)!.mcpServers as LocalServers).serena, 'local scope: keyed on the repo root');
     assert.deepStrictEqual(r.report.readback.map((x) => x.found), [true, true], 'both read back from the subfolder');
 });
 
@@ -250,7 +250,7 @@ test('W4 - keys without alfred-code: the root and its ignores, a stdio key behin
 
         // the move to project scope keeps the helper: the committed file holds no key and no ${VAR}
         run({ change: { 'mcp:github~local': { scope: 'project' } } });
-        helperOnly(readJson(path.join(api, '.mcp.json')).mcpServers.github, g);
+        helperOnly(serverOf(readMcpJson(path.join(api, '.mcp.json')).mcpServers, 'github'), g);
         assert.ok(!fs.readFileSync(path.join(api, '.mcp.json'), 'utf8').includes(g.split('-').pop()!));
         assert.strictEqual((await fake.authOnGet(s, api, 'github', h.env)).auth, 'expected', 'project scope: the helper sends the key');
 
@@ -282,7 +282,7 @@ test('W4 - keys without alfred-code: the root and its ignores, a stdio key behin
         assert.deepStrictEqual(found.map((f) => [f.name, f.scope, f.keyName, f.blocked || null]), [['github', 'project', G, null]]);
         res = applyFixes(ctx(), ['key-to-helper'], { tmp: path.join(h.root, 'tmp', 'fix'), log });
         assert.strictEqual(res.failed, null, lines.join('\n'));
-        helperOnly(readJson(path.join(api, '.mcp.json')).mcpServers.github, g);
+        helperOnly(serverOf(readMcpJson(path.join(api, '.mcp.json')).mcpServers, 'github'), g);
         assert.strictEqual((await fake.authOnGet(s, api, 'github', h.env)).auth, 'expected', 'moved: the stub sees the key');
 
         for (const v of [s1, s2, g]) assert.ok(![...texts, ...lines].join('\n').includes(v), 'no value printed');
@@ -357,7 +357,7 @@ test('W5 - a root\'s project-scope tool in alfred-code\'s folder, absolute: the 
     noErrors(r);
     ok(r);
     // 0.3.0 (spec F7): the project file names this machine's absolute folder in the root in use - alfred-code's here
-    const args = readJson(path.join(b.root!, '.mcp.json')).mcpServers['playwright-chrome'].args;
+    const args = argsOf(serverOf(readMcpJson(path.join(b.root!, '.mcp.json')).mcpServers, 'playwright-chrome'));
     assert.strictEqual(args[args.indexOf('--user-data-dir') + 1], path.join(b.root!, '.alfred', 'playwright-chrome'), "alfred-code's folder, absolute");
     assert.ok(h.inventory(b.child!).registrations.some((x) => x.scope === 'inherited' && x.name === 'playwright-chrome' && x.from === b.root!), 'the child lists it inherited');
 

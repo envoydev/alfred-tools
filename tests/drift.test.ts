@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { present, world, readJson, writeJson } from './helpers.ts';
+import { present, world, writeJson, readCursor, serverOf, readMcpsList, listedOf, argsOf, readAccountDoc } from './helpers.ts';
 import * as inventory from '../scripts/inventory/inventory.ts';
 import { makeCtx, detectAll, applyFixes, questions } from '../scripts/fix/fix.ts';
 import * as cli from '../scripts/core/claude-cli.ts';
@@ -40,21 +40,20 @@ const listFile = (w: World) => path.join(w.project, '.alfred-tools', 'mcps.json'
 const globalList = (w: World) => path.join(w.home, '.alfred-tools', 'mcps.json');
 const cursorFile = (w: World, dir = w.project) => path.join(dir, '.cursor', 'mcp.json');
 const globalCursor = (w: World) => path.join(w.home, '.cursor', 'mcp.json');
-const entryOf = (file: string, name: string) => readJson(file).servers.find((x: { name: string }) => x.name === name);
-const copyOf = (file: string, name: string) => readJson(file).mcpServers[name];
+const entryOf = (file: string, name: string) => listedOf(readMcpsList(file), name);
+const isListed = (file: string, name: string) => readMcpsList(file).servers.some((server) => server.name === name);
+const copyOf = (file: string, name: string) => serverOf(readCursor(file).mcpServers, name);
 const localReg = (w: World, name: string) => present(inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((r) => r.name === name && r.scope === 'local'), `a local registration named ${name}`);
 function reAdd(w: World, name: string, entry: ServerEntry, scope = 'local')
 {
     cli.runClaude(['mcp', 'remove', name, '-s', scope], { cwd: w.project, env: w.env });
     assert.strictEqual(cli.runClaude(['mcp', 'add-json', name, JSON.stringify(entry), '-s', scope], { cwd: w.project, env: w.env }).status, 0);
 }
-// a Cursor copy as the tests edit it
-type Copy = { args: string[]; env: Record<string, string> & { SENTRY_AUTH_TOKEN?: string; MINE?: string }; headers: Record<string, string>; timeout?: number };
-function editCursor(file: string, name: string, change: ((copy: Copy) => unknown) | null)
+function editCursor(file: string, name: string, change: ((copy: ServerEntry) => unknown) | null)
 {
-    const doc = readJson(file);
+    const doc = readCursor(file);
     if (change === null) delete doc.mcpServers[name];
-    else change(doc.mcpServers[name]);
+    else change(serverOf(doc.mcpServers, name));
     writeJson(file, doc);
 }
 const shape = (f: Finding) => [f.app, f.change, f.keyGuard, f.rowGone, f.inherited];
@@ -96,8 +95,8 @@ test('drift: Keep the change takes the edited entry into the list and the other 
         assert.deepStrictEqual(labels(q), ['Keep the change in Claude Code (Recommended)', 'Restore from the list']);
         const r = run(w, ['none'], { 'drift:claude:serena~local': 'keep' });
         assert.strictEqual(r.res.failed, null, r.text);
-        assert.ok(entryOf(listFile(w), 'serena').entry.args.includes('--mine'), 'the list takes Claude Code\'s copy');
-        assert.ok(copyOf(cursorFile(w), 'serena').args.includes('--mine'), 'and Cursor takes the list');
+        assert.ok(argsOf(entryOf(listFile(w), 'serena').entry).includes('--mine'), 'the list takes Claude Code\'s copy');
+        assert.ok(argsOf(copyOf(cursorFile(w), 'serena')).includes('--mine'), 'and Cursor takes the list');
         assert.deepStrictEqual(drifts(w), []);
     }
     finally { w.clean(); }
@@ -110,7 +109,7 @@ test('drift: Restore from the list gives the app the list\'s entry back', () =>
     {
         install(w, { picks: { serena: { scope: 'local' } } });
         const claudeBefore = JSON.stringify(localReg(w, 'serena').entry);
-        editCursor(cursorFile(w), 'serena', (s) => s.args.push('--extra'));
+        editCursor(cursorFile(w), 'serena', (s) => present(s.args).push('--extra'));
         assert.deepStrictEqual(drifts(w).map(shape), [['cursor', 'differs', false, false, null]]);
         const r = run(w, ['none'], { 'drift:cursor:serena~local': 'restore' });
         assert.strictEqual(r.res.failed, null, r.text);
@@ -149,7 +148,7 @@ function keyInRegistrationOnly(w: World)
     fs.writeFileSync(path.join(root, '.mcps-secrets'), 'SENTRY_ACCESS_TOKEN=\n');
     return value;
 }
-const sentryKey = (e: { env: Record<string, string> & { SENTRY_AUTH_TOKEN?: string } }) => e.env.SENTRY_AUTH_TOKEN;
+const sentryKey = (e: ServerEntry) => e.env?.['SENTRY_AUTH_TOKEN'];
 
 test('a stdio keyed copy restored in Cursor takes the value from the registration when the key files lack it', () =>
 {
@@ -173,14 +172,14 @@ test('a Cursor copy whose key field is empty where the list holds the key offers
     try
     {
         const value = keyInRegistrationOnly(w);
-        editCursor(globalCursor(w), 'sentry', (e) => { e.env.SENTRY_AUTH_TOKEN = ''; });
+        editCursor(globalCursor(w), 'sentry', (e) => { e.env = { ...e.env, SENTRY_AUTH_TOKEN: '' }; });
         const found = drifts(w);
         assert.deepStrictEqual(found.map((f) => [f.app, f.change, f.keyEmpty]), [['cursor', 'differs', true]]);
         const q = onlyQuestion(w);
         assert.deepStrictEqual(labels(q), ['Restore from the list (Recommended)', 'Leave Cursor\'s copy as it is']);
         const keep = run(w, ['none'], { 'drift:cursor:sentry~user': 'keep' });
         assert.match(keep.text, /its key field is empty, so Keep is not offered - answer restore or leave/);
-        assert.strictEqual(sentryKey(readJson(accountFile(w.env)).mcpServers.sentry), value, 'Claude Code keeps its key');
+        assert.strictEqual(sentryKey(serverOf(readAccountDoc(accountFile(w.env)).mcpServers, 'sentry')), value, 'Claude Code keeps its key');
         const r = run(w, ['none'], { 'drift:cursor:sentry~user': 'restore' });
         assert.strictEqual(r.res.failed, null, r.text);
         assert.strictEqual(sentryKey(copyOf(globalCursor(w), 'sentry')), value);
@@ -202,7 +201,7 @@ test('a kept edit that fails the fingerprint leaves the list', () =>
         assert.strictEqual(q.options[0]?.description, 'the list lets go of it - it is no longer the plugin\'s server');
         const r = run(w, ['none'], { 'drift:claude:serena~local': 'keep' });
         assert.strictEqual(r.res.failed, null, r.text);
-        assert.ok(!fs.existsSync(listFile(w)) || !entryOf(listFile(w), 'serena'), 'serena leaves the list');
+        assert.ok(!fs.existsSync(listFile(w)) || !isListed(listFile(w), 'serena'), 'serena leaves the list');
         assert.deepStrictEqual(localReg(w, 'serena').entry, mine, 'the registration is the user\'s own, untouched');
     }
     finally { w.clean(); }
@@ -252,7 +251,7 @@ test('a missing copy asks drift-missing, and its recommended answer takes the ap
         const r = run(w, ['none'], { 'drift:cursor:serena~local': 'drop' });
         assert.strictEqual(r.res.failed, null, r.text);
         assert.deepStrictEqual(entryOf(listFile(w), 'serena').clients, ['claude']);
-        assert.ok(!Object.hasOwn(readJson(cursorFile(w)).mcpServers, 'serena'));
+        assert.ok(!Object.hasOwn(readCursor(cursorFile(w)).mcpServers, 'serena'));
         assert.deepStrictEqual(drifts(w), []);
     }
     finally { w.clean(); }
@@ -269,16 +268,16 @@ test('Apply all found applies list-import and serena-base-modes and leaves every
         const home = present(localReg(w, 'serena').entry.env?.['SERENA_HOME'], 'serena\'s SERENA_HOME');
         fs.mkdirSync(home, { recursive: true });
         fs.writeFileSync(path.join(home, 'serena_config.yml'), 'base_modes:\n  - interactive\n  - editing\n');
-        editCursor(cursorFile(w), 'serena', (s) => s.args.push('--extra'));
+        editCursor(cursorFile(w), 'serena', (s) => present(s.args).push('--extra'));
         const d = detectAll(ctxOf(w));
         const q = questions(d);
         assert.ok(!JSON.stringify(q.choose).includes('client-drift') && !JSON.stringify(q.pick).includes('client-drift'), 'drift is in neither the choice nor the pick');
         assert.deepStrictEqual(q.drift.flat().map((x) => x.id), ['drift-cursor-serena~local']);
         const r = run(w, ['all']);
         assert.strictEqual(r.res.failed, null, r.text);
-        assert.ok(entryOf(listFile(w), 'memory'), 'list-import applied');
+        assert.ok(isListed(listFile(w), 'memory'), 'list-import applied');
         assert.match(fs.readFileSync(path.join(home, 'serena_config.yml'), 'utf8'), /^base_modes: \[\]$/m, 'serena-base-modes applied');
-        assert.ok(copyOf(cursorFile(w), 'serena').args.includes('--extra'), 'the drifted copy is left to its question');
+        assert.ok(argsOf(copyOf(cursorFile(w), 'serena')).includes('--extra'), 'the drifted copy is left to its question');
         assert.match(r.text, /skipped client-drift on serena \(local\): needs --input drift:cursor:serena~local=<answer>/);
     }
     finally { w.clean(); }
@@ -290,7 +289,7 @@ test('a drift entry with no --input drift: answer is skipped and reported', () =
     try
     {
         install(w, { picks: { serena: { scope: 'local' } } });
-        editCursor(cursorFile(w), 'serena', (s) => s.args.push('--extra'));
+        editCursor(cursorFile(w), 'serena', (s) => present(s.args).push('--extra'));
         const before = fs.readFileSync(cursorFile(w), 'utf8');
         const r = run(w, ['client-drift']);
         assert.strictEqual(r.res.failed, null, r.text);
@@ -308,14 +307,14 @@ test('both apps drifted: Claude Code\'s question first, its Keep skips Cursor\'s
         install(w, { picks: { serena: { scope: 'local' } } });
         const e = localReg(w, 'serena').entry;
         reAdd(w, 'serena', { ...e, args: [...(e.args ?? []), '--mine'] });
-        editCursor(cursorFile(w), 'serena', (s) => s.args.push('--extra'));
+        editCursor(cursorFile(w), 'serena', (s) => present(s.args).push('--extra'));
         const qs = driftQs(w);
         assert.deepStrictEqual(qs.map((x) => x.id), ['drift-claude-serena~local', 'drift-cursor-serena~local']);
         assert.deepStrictEqual(qs[1]?.askAfter, { id: 'drift-claude-serena~local', answers: ['restore', 'leave'] }, 'Cursor\'s is put only after a Restore or Leave in Claude Code');
         const r = run(w, ['none'], { 'drift:claude:serena~local': 'keep', 'drift:cursor:serena~local': 'restore' });
         assert.strictEqual(r.res.failed, null, r.text);
         const copy = copyOf(cursorFile(w), 'serena');
-        assert.ok(copy.args.includes('--mine') && !copy.args.includes('--extra'), 'Cursor takes Claude Code\'s kept copy through the list');
+        assert.ok(argsOf(copy).includes('--mine') && !argsOf(copy).includes('--extra'), 'Cursor takes Claude Code\'s kept copy through the list');
         assert.match(r.text, /client-drift on serena \(local\): Cursor's answer is not used - Claude Code's copy was kept, and Cursor takes it/);
         assert.deepStrictEqual(drifts(w), []);
     }
@@ -328,14 +327,14 @@ test('Keep the change in Cursor on a one-form entry ends with an mcp-replace', (
     try
     {
         install(w, { picks: { serena: { scope: 'local' } } });
-        editCursor(cursorFile(w), 'serena', (s) => s.args.push('--extra'));
+        editCursor(cursorFile(w), 'serena', (s) => present(s.args).push('--extra'));
         const calls = w.calls().length;
         const r = run(w, ['none'], { 'drift:cursor:serena~local': 'keep' });
         assert.strictEqual(r.res.failed, null, r.text);
         const writes = w.calls().slice(calls).filter((a) => a[0] === 'mcp' && ['add-json', 'remove'].includes(a[1])).map((a) => [a[1], a[2]]);
         assert.deepStrictEqual(writes, [['remove', 'serena'], ['add-json', 'serena']], 'Claude Code takes Cursor\'s copy');
         assert.ok((localReg(w, 'serena').entry.args ?? []).includes('--extra'));
-        assert.ok(entryOf(listFile(w), 'serena').entry.args.includes('--extra'));
+        assert.ok(argsOf(entryOf(listFile(w), 'serena').entry).includes('--extra'));
         assert.deepStrictEqual(drifts(w), []);
     }
     finally { w.clean(); }
@@ -347,14 +346,14 @@ test('Keep in Cursor on keyless hosted context7 keeps Claude Code\'s alwaysLoad 
     try
     {
         install(w, { picks: { context7: { route: 'remote', scope: 'user', token: false } } });
-        editCursor(globalCursor(w), 'context7', (s) => { s.timeout = 30000; });
+        editCursor(globalCursor(w), 'context7', (s) => { s['timeout'] = 30000; });
         assert.deepStrictEqual(drifts(w).map(shape), [['cursor', 'differs', false, false, null]]);
         const r = run(w, ['none'], { 'drift:cursor:context7~user': 'keep' });
         assert.strictEqual(r.res.failed, null, r.text);
         const reg = inventory.buildInventory({ project: w.project, env: w.env }).registrations.find((x) => x.name === 'context7');
         assert.deepStrictEqual([reg?.entry['timeout'], reg?.entry['alwaysLoad']], [30000, false], 'the kept change, and alwaysLoad still false');
         assert.strictEqual(entryOf(globalList(w), 'context7').entry['alwaysLoad'], false);
-        assert.strictEqual(copyOf(globalCursor(w), 'context7').alwaysLoad, undefined);
+        assert.strictEqual(copyOf(globalCursor(w), 'context7')['alwaysLoad'], undefined);
         assert.deepStrictEqual(drifts(w), []);
     }
     finally { w.clean(); }
@@ -369,13 +368,13 @@ test('two-form: Keep in Cursor changes cursorEntry only; Keep in Claude Code reb
         const listed = entryOf(globalList(w), 'context7');
         assert.ok(listed.cursorEntry, 'two forms');
         // Cursor's bridge copy edited: only cursorEntry moves, and Claude Code is not called
-        editCursor(globalCursor(w), 'context7', (s) => { s.env.MINE = '1'; });
+        editCursor(globalCursor(w), 'context7', (s) => { s.env = { ...s.env, MINE: '1' }; });
         assert.deepStrictEqual(drifts(w).map(shape), [['cursor', 'differs', false, false, null]]);
         const calls = w.calls().length;
         const r = run(w, ['none'], { 'drift:cursor:context7~user': 'keep' });
         assert.strictEqual(r.res.failed, null, r.text);
         const after = entryOf(globalList(w), 'context7');
-        assert.strictEqual(after.cursorEntry.env.MINE, '1');
+        assert.strictEqual(after.cursorEntry?.env?.['MINE'], '1');
         assert.deepStrictEqual(after.entry, listed.entry, 'entry unchanged');
         assert.strictEqual(w.calls().slice(calls).filter((a) => a[0] === 'mcp' && ['add-json', 'remove'].includes(a[1])).length, 0);
         // Claude Code's helper entry edited: entry moves, and cursorEntry is built again from it with its pin and pairs kept
@@ -386,8 +385,8 @@ test('two-form: Keep in Cursor changes cursorEntry only; Keep in Claude Code reb
         const r2 = run(w, ['none'], { 'drift:claude:context7~user': 'keep' });
         assert.strictEqual(r2.res.failed, null, r2.text);
         const last = entryOf(globalList(w), 'context7');
-        assert.strictEqual(last.entry.timeout, 60000);
-        assert.strictEqual(last.cursorEntry.env.MINE, '1', 'the bridge keeps the pair kept in Cursor');
+        assert.strictEqual(last.entry['timeout'], 60000);
+        assert.strictEqual(last.cursorEntry?.env?.['MINE'], '1', 'the bridge keeps the pair kept in Cursor');
         assert.deepStrictEqual(copyOf(globalCursor(w), 'context7'), last.cursorEntry);
         assert.deepStrictEqual(drifts(w), []);
     }
@@ -406,21 +405,21 @@ test('an inherited drifted copy asks Restore from <folder> or Leave, and Leave a
         rec(member, { parent: '..' });
         install(w, { picks: { memory: { scope: 'project' } } });
         assert.ok(copyOf(cursorFile(w, member), 'memory'), 'the member got the root\'s project server');
-        editCursor(cursorFile(w, member), 'memory', (s) => s.args.push('--extra'));
+        editCursor(cursorFile(w, member), 'memory', (s) => present(s.args).push('--extra'));
         assert.deepStrictEqual(drifts(w, member).map(shape), [['cursor', 'differs', false, false, w.project]]);
         const q = onlyQuestion(w, member);
         assert.deepStrictEqual(labels(q), [`Restore from ${w.project} (Recommended)`, 'Leave it as it is']);
         const l = run(w, ['none'], { 'drift:cursor:memory~project': 'leave' }, member);
         assert.strictEqual(l.res.failed, null, l.text);
-        assert.ok(copyOf(cursorFile(w, member), 'memory').args.includes('--extra'));
+        assert.ok(argsOf(copyOf(cursorFile(w, member), 'memory')).includes('--extra'));
         assert.strictEqual(drifts(w, member).length, 1, 'Leave is not recorded: the next run asks again');
         // Keep is not an answer for an inherited copy: the copy is the root's, so nothing changes
         const k = run(w, ['none'], { 'drift:cursor:memory~project': 'keep' }, member);
         assert.match(k.text, /'keep' is not an answer here - restore, leave/);
-        assert.ok(copyOf(cursorFile(w, member), 'memory').args.includes('--extra'), 'a refused Keep changes nothing');
+        assert.ok(argsOf(copyOf(cursorFile(w, member), 'memory')).includes('--extra'), 'a refused Keep changes nothing');
         const r = run(w, ['none'], { 'drift:cursor:memory~project': 'restore' }, member);
         assert.strictEqual(r.res.failed, null, r.text);
-        assert.ok(!copyOf(cursorFile(w, member), 'memory').args.includes('--extra'));
+        assert.ok(!argsOf(copyOf(cursorFile(w, member), 'memory')).includes('--extra'));
         assert.deepStrictEqual(drifts(w, member), []);
     }
     finally { w.clean(); }

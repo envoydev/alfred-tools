@@ -15,7 +15,7 @@ import { renderPlan } from '../scripts/plan/render.ts';
 import * as rootsLib from '../scripts/roots/roots.ts';
 import * as fixFunctions from '../scripts/fix/fix-functions.ts';
 import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
-import { world } from './helpers.ts';
+import { world, serverOf, argsOf } from './helpers.ts';
 import { MAC, inventoryFor, planOptions, pickOne, addStep, registrationOf, changeOf, OLD_ROOT, usedRoots, PROJECT_LIST_FILE } from './plan-helpers.ts';
 import { runSteps, mcpJson } from './apply-helpers.ts';
 import { reg as fixReg, ctxFor, detect, noMachine, seed, ctxOf, put, ptRoot, logged, gitInit, SERENA_OLD } from './fix-helpers.ts';
@@ -122,7 +122,7 @@ test('install macos-control with Shell off: the root file is written before the 
         assert.strictEqual(apply(p, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {} }).failed, null);
         const file = path.join(w.project, '.alfred-tools', 'macos-mcp.toml');
         assert.strictEqual(fs.readFileSync(file, 'utf8'), '[tools]\nexclude = ["Shell"]\n');
-        assert.deepStrictEqual(mcpJson(w).mcpServers['macos-desktop'].args.slice(-2), ['--config', file]);
+        assert.deepStrictEqual(argsOf(serverOf(mcpJson(w).mcpServers, 'macos-desktop')).slice(-2), ['--config', file]);
     }
     finally { w.clean(); }
 });
@@ -218,13 +218,13 @@ test('macos-config end to end: fix writes the missing root file once, the regist
         const file = path.join(ptRoot(w), 'macos-mcp.toml');
         const entry = { command: 'uvx', args: ['--python', '3.13', '--exclude-newer', '2026-11-10T23:59:59Z', '--from', 'macos-mcp==0.4.7', 'macos-mcp', 'serve', '--config', file], env: { ANONYMIZED_TELEMETRY: 'false' } };
         seed(w, 'macos-desktop', 'project', entry);
-        const before = mcpJson(w).mcpServers['macos-desktop'];
+        const before = serverOf(mcpJson(w).mcpServers, 'macos-desktop');
         const [f] = detectAll(ctxOf(w, real)).found.filter((x) => x.id === 'macos-config') as [Finding];
         assert.ok(f, 'found with the file missing');
         const l = logged();
         assert.strictEqual(applyFixes(ctxOf(w, real), ['macos-config'], { tmp: path.join(w.dir, 'tmp'), log: l.log }).failed, null, l.text());
         assert.strictEqual(fs.readFileSync(file, 'utf8'), '[tools]\nexclude = ["Shell"]\n');
-        assert.deepStrictEqual(mcpJson(w).mcpServers['macos-desktop'], before, 'the registration is as it was');
+        assert.deepStrictEqual(serverOf(mcpJson(w).mcpServers, 'macos-desktop'), before, 'the registration is as it was');
         assert.deepStrictEqual(detectAll(ctxOf(w, real)).found.filter((x) => x.id === 'macos-config'), []);
         // a file the user edited is never found, never rewritten
         fs.writeFileSync(file, '[tools]\nexclude = ["Shell", "App"]\n');
