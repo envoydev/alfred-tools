@@ -20,7 +20,7 @@ const URL_OF = 'https://mcp.atlassian.com/v1/mcp';
 const CUTOFF = '2026-11-11T23:59:59Z';
 const NAMED = [SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata];
 // the folder the named form points mcp-remote at: <root>/oauth (ruling 14)
-const homeOf = (root: string) => (root.includes('\\') ? `${root}\\oauth` : path.join(root, 'oauth'));
+const homeOf = (root: string) => (root.includes('\\') ? `${root}\\oauth` : path.posix.join(root, 'oauth'));
 // the named shared sign-in form for a root
 const entryAt = (root: string, url = URL_OF, launch: { command: string; args: string[] } = { command: 'npx', args: ['-y', 'mcp-remote@0.16.0', url, ...NAMED] }): ServerEntry =>
     ({ type: 'stdio', ...launch, env: { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: homeOf(root) } });

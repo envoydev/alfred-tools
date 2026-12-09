@@ -32,9 +32,11 @@ const globalList = (w: World) => path.join(globalRoot(w), 'mcps.json');
 const userCursor = (w: World) => path.join(w.home, '.cursor', 'mcp.json');
 const userEntryOrNull = (w: World, name: string) => readAccountDoc(accountFile(w.env)).mcpServers?.[name] ?? null;
 const userEntry = (w: World, name: string) => serverOf(readAccountDoc(accountFile(w.env)).mcpServers, name);
-const named = (url: string, root: string): ServerEntry => ({ type: 'stdio', command: 'npx', args: ['-y', pin, url, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata], env: { npm_config_before: mcpRemotePackage(catalog).cutoff, MCP_REMOTE_CONFIG_DIR: path.join(root, 'oauth') } });
+// npx runs through cmd /c on Windows, as every npx entry
+const launchOf = (args: string[]) => (process.platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...args] } : { command: 'npx', args });
+const named = (url: string, root: string): ServerEntry => ({ type: 'stdio', ...launchOf(['-y', pin, url, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata]), env: { npm_config_before: mcpRemotePackage(catalog).cutoff, MCP_REMOTE_CONFIG_DIR: path.join(root, 'oauth') } });
 // the form 0.5.0-0.12.x wrote: no client name, its sign-in in the root itself
-const unnamed = (url: string, root: string): ServerEntry => ({ type: 'stdio', command: 'npx', args: ['-y', pin, url], env: { npm_config_before: mcpRemotePackage(catalog).cutoff, MCP_REMOTE_CONFIG_DIR: root } });
+const unnamed = (url: string, root: string): ServerEntry => ({ type: 'stdio', ...launchOf(['-y', pin, url]), env: { npm_config_before: mcpRemotePackage(catalog).cutoff, MCP_REMOTE_CONFIG_DIR: root } });
 
 function install(w: World, answers: Answers)
 {
