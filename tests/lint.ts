@@ -8,8 +8,8 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { parseAskBlocks, problemsOf } from './ask-blocks.ts';
 import { sendsToOther, walkTexts } from './ask-texts.ts';
-import { ABBREVIATIONS, BRIDGE_FIRST_LINE, CALL, CATALOG_PATH, FIRST_CALL, HELPER_FIRST_LINE, INDEX_CALLBACKS, INDEX_LOOKUPS, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE,
-    ONE_LETTER_OK, PLUGIN_ROOT_CALL, READ_ONLY_FLAG, SERENA_FIRST_LINE, WRITES, isManualCommand } from './lint-rules.ts';
+import { ABBREVIATIONS, BRIDGE_FIRST_LINE, CATALOG_PATH, FIRST_CALL, HELPER_FIRST_LINE, OLD_ENTRY_CALL, OLD_NODE, ONE_LETTER_OK, PLUGIN_ROOT_CALL, SERENA_FIRST_LINE, WRITES,
+    dataCallProblems, isIndex, isManualCommand, localPathProblem } from './lint-rules.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const problems: string[] = [];
@@ -67,23 +67,12 @@ for (const file of textFiles)
     for (const block of parseAskBlocks(fs.readFileSync(file, 'utf8')))
         for (const p of problemsOf(block)) problems.push(`${path.relative(root, file)}: ${p}`);
 
-// Every call of a script that reads the roots map and the records carries the plugin's data folder (spec D2, D6), and a
-// read-only flag stays first, so the allowed-tools patterns (`--detect *`, `--questions *`, `--check *`) still match. A
-// call is a line of a code block or a backticked one in prose; the allowed-tools line itself is not a call.
-const DATA = '--data "${CLAUDE_PLUGIN_DATA}"';
+// Every call of a script that reads the roots map carries the data folder, a read-only flag first (dataCallProblems,
+// tests/lint-rules.ts).
 for (const file of textFiles)
-{
     fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
-        if (/^allowed-tools:/.test(line)) return;
-        for (const match of line.matchAll(CALL))
-        {
-            const at = `${path.relative(root, file)}:${i + 1}`;
-            if (!match[2]!.includes(DATA)) problems.push(`${at}: ${match[1]}.mjs call without ${DATA}`);
-            const readOnlyFlag = READ_ONLY_FLAG.exec(match[2]!);
-            if (readOnlyFlag && readOnlyFlag.index !== 0) problems.push(`${at}: ${match[1]}.mjs call - ${readOnlyFlag[0]} must be its first argument`);
-        }
+        for (const problem of dataCallProblems(line)) problems.push(`${path.relative(root, file)}:${i + 1}: ${problem}`);
     });
-}
 
 // After a compaction Claude Code re-attaches only the first 5,000 tokens of a command (docs/sources.md), so a longer one
 // loses its tail mid-run: 17,500 characters is 5,000 tokens at about 3.5 characters a token.
@@ -212,7 +201,7 @@ const SERENA_CONTEXT_SHA256: Record<number, string> = {
     }
 }
 
-// Public repo: no absolute local path and no home directory in anything shipped.
+// Public repo: no absolute local path and no home directory in anything shipped (localPathProblem, tests/lint-rules.ts).
 const scan = (rel: string): void => {
     const full = path.join(root, rel);
     for (const entry of fs.readdirSync(full, { withFileTypes: true }))
@@ -222,38 +211,14 @@ const scan = (rel: string): void => {
         if (entry.isDirectory()) { scan(file); continue; }
         if (!/\.(md|json|js|ts)$/.test(entry.name)) continue;
         if (file === path.join('tests', 'lint.ts')) continue;
-        const body = fs.readFileSync(path.join(root, file), 'utf8');
-        const match = body.match(LOCAL_PATH);
-        if (match && !file.startsWith('tests' + path.sep) && !file.startsWith('docs' + path.sep) && !file.startsWith('.claude' + path.sep)) problems.push(`${file}: absolute local path ${match[0]}`);
+        const problem = localPathProblem(file, fs.readFileSync(path.join(root, file), 'utf8'));
+        if (problem) problems.push(problem);
     }
 };
 scan('.');
 
 // Names that say what they hold (spec, Names): no one-letter binding or property in scripts/ but i, j, k and
-// _, and none of the abbreviations the plan names (ONE_LETTER_OK, ABBREVIATIONS, INDEX_LOOKUPS and INDEX_CALLBACKS are
-// tests/lint-rules.ts's).
-const calledName = (call: ts.Node): string | null => ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : null;
-const holdsLookup = (node: ts.Node): boolean => (calledName(node) !== null && INDEX_LOOKUPS.has(calledName(node)!)) || (ts.forEachChild(node, (child) => holdsLookup(child) || undefined) ?? false);
-function isIndex(node: ts.Node): boolean
-{
-    if (ts.isVariableDeclaration(node))
-        return (ts.isVariableDeclarationList(node.parent) && ts.isForStatement(node.parent.parent)) || (node.initializer !== undefined && holdsLookup(node.initializer));
-    if (ts.isParameter(node))
-    {
-        if (node.type && node.type.kind === ts.SyntaxKind.NumberKeyword) return true;
-        const callback = node.parent;
-        const call = callback.parent;
-        const at = INDEX_CALLBACKS[calledName(call) ?? ''];
-        return (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && at !== undefined && callback.parameters.indexOf(node) === at;
-    }
-    if (ts.isBindingElement(node))
-    {
-        const pattern = node.parent;
-        const loop = pattern.parent && pattern.parent.parent && pattern.parent.parent.parent;
-        return ts.isArrayBindingPattern(pattern) && pattern.elements.indexOf(node) === 0 && loop !== undefined && ts.isForOfStatement(loop) && calledName(loop.expression) === 'entries' && (loop.expression as ts.CallExpression).arguments.length === 0;
-    }
-    return false;
-}
+// _, and none of the abbreviations the plan names (ONE_LETTER_OK, ABBREVIATIONS and isIndex are tests/lint-rules.ts's).
 const scriptFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
     .flatMap((entry) => entry.isDirectory() ? scriptFiles(path.join(dir, entry.name)) : entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts') ? [path.join(dir, entry.name)] : []);
 for (const file of scriptFiles(path.join(root, 'scripts')))

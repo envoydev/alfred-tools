@@ -1,6 +1,8 @@
 // The rules tests/lint.ts applies, apart from the lint so a test can feed each one a bad line: the command rules over
 // commands/, skills/ and README.md (a command runs the bundles in dist/, built from scripts/ by npm run build), the
 // copied files' first lines, and the names rules over scripts/.
+import path from 'node:path';
+import ts from 'typescript';
 
 // a script call must go through the plugin root: `node` then a plugin folder reached any other way
 export const PLUGIN_ROOT_CALL = /\bnode\s+(?!"\$\{CLAUDE_PLUGIN_ROOT\}\/)["']?(\.\/)?(?:scripts|dist)\//;
@@ -49,3 +51,55 @@ export const ABBREVIATIONS = new Set(['inv', 'res', 'ret', 'opts', 'cfg', 'fn', 
 // `Object.entries(object)`). INDEX_CALLBACKS gives each callback's index parameter by its position.
 export const INDEX_LOOKUPS = new Set(['indexOf', 'lastIndexOf', 'findIndex', 'findLastIndex']);
 export const INDEX_CALLBACKS: Record<string, number> = { map: 1, flatMap: 1, filter: 1, forEach: 1, find: 1, findIndex: 1, findLast: 1, findLastIndex: 1, some: 1, every: 1, reduce: 2 };
+
+// Every call of a script that reads the roots map and the records carries the plugin's data folder (spec D2, D6), and a
+// read-only flag stays first, so the allowed-tools patterns (`--detect *`, `--questions *`, `--check *`) still match. A
+// call is a line of a code block or a backticked one in prose; the allowed-tools line itself is not a call.
+export const DATA = '--data "${CLAUDE_PLUGIN_DATA}"';
+export const dataCallProblems = (line: string): string[] =>
+{
+    if (/^allowed-tools:/.test(line)) return [];
+    const problems: string[] = [];
+    for (const match of line.matchAll(CALL))
+    {
+        if (!match[2]!.includes(DATA)) problems.push(`${match[1]}.mjs call without ${DATA}`);
+        const readOnlyFlag = READ_ONLY_FLAG.exec(match[2]!);
+        if (readOnlyFlag && readOnlyFlag.index !== 0) problems.push(`${match[1]}.mjs call - ${readOnlyFlag[0]} must be its first argument`);
+    }
+    return problems;
+};
+
+// Public repo: no absolute local path and no home directory in anything shipped. The folders tests/, docs/ and .claude/
+// are not shipped, so they may hold one. `file` is the path relative to the repo root.
+export const localPathProblem = (file: string, body: string): string | undefined =>
+{
+    const match = body.match(LOCAL_PATH);
+    if (!match) return undefined;
+    if (['tests', 'docs', '.claude'].some((folder) => file.startsWith(folder + path.sep))) return undefined;
+    return `${file}: absolute local path ${match[0]}`;
+};
+
+// i, j and k name an index only (INDEX_LOOKUPS and INDEX_CALLBACKS above): isIndex says whether a variable, parameter or
+// binding element is one.
+const calledName = (call: ts.Node): string | null => ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : null;
+const holdsLookup = (node: ts.Node): boolean => (calledName(node) !== null && INDEX_LOOKUPS.has(calledName(node)!)) || (ts.forEachChild(node, (child) => holdsLookup(child) || undefined) ?? false);
+export function isIndex(node: ts.Node): boolean
+{
+    if (ts.isVariableDeclaration(node))
+        return (ts.isVariableDeclarationList(node.parent) && ts.isForStatement(node.parent.parent)) || (node.initializer !== undefined && holdsLookup(node.initializer));
+    if (ts.isParameter(node))
+    {
+        if (node.type && node.type.kind === ts.SyntaxKind.NumberKeyword) return true;
+        const callback = node.parent;
+        const call = callback.parent;
+        const at = INDEX_CALLBACKS[calledName(call) ?? ''];
+        return (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && at !== undefined && callback.parameters.indexOf(node) === at;
+    }
+    if (ts.isBindingElement(node))
+    {
+        const pattern = node.parent;
+        const loop = pattern.parent && pattern.parent.parent && pattern.parent.parent.parent;
+        return ts.isArrayBindingPattern(pattern) && pattern.elements.indexOf(node) === 0 && loop !== undefined && ts.isForOfStatement(loop) && calledName(loop.expression) === 'entries' && (loop.expression as ts.CallExpression).arguments.length === 0;
+    }
+    return false;
+}
