@@ -1956,3 +1956,18 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
 - The inventory reads only those tool names, from the newest 10 sessions (`scripts/usage/`), so configure's table can
   name a managed server with no call in them: its tool names and instructions load into every session whether it is
   used or not.
+
+## mcp-remote - the name a service sees (read 2026-12-09, the npm tarballs of 0.16.7 and 0.17.2)
+
+- mcp-remote's proxy registers its OAuth client with `clientName: "MCP CLI Proxy"` (`dist/proxy.js`, line 13223 in
+  both), sent as `client_name` in dynamic client registration; a service that labels an action by the OAuth client it
+  came through shows that name beside the signed-in user.
+- It names the MCP client to the server as `<client> (via mcp-remote <version>)`, so Claude Code reaches it as
+  `claude-code (via mcp-remote <version>)`.
+- `--static-oauth-client-metadata '<json>'` is spread over the client metadata after `client_name`, so a
+  `client_name` there replaces the default (read in the source, not run). A sign-in already kept in
+  `mcp-remote-v1/` holds its registered client until it is made again.
+- So a keyless hosted route set up for Claude Code and Cursor (the shared sign-in, `signInFormOf`,
+  `scripts/entries/sign-in.ts`) acts under 'MCP CLI Proxy', while a route set up for Claude Code alone stays plain
+  `http`, signed in by Claude Code itself. Whether a service then shows the user alone, or a client name beside the
+  user, is the service's own labelling and is NOT RUN: it needs a real account there.
