@@ -49,7 +49,7 @@ var require_mcp_headers = __commonJS({
     var os3 = __require("node:os");
     var path39 = __require("node:path");
     var crypto3 = __require("node:crypto");
-    var HELPER_VERSION5 = 6;
+    var HELPER_VERSION5 = 7;
     var SECRETS2 = ".mcps-secrets";
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     var SCHEME_RULE = /^[!-~]+$/;
@@ -160,7 +160,7 @@ var require_mcp_bridge = __commonJS({
     var os3 = __require("node:os");
     var path39 = __require("node:path");
     var { spawn } = __require("node:child_process");
-    var BRIDGE_VERSION5 = 4;
+    var BRIDGE_VERSION5 = 5;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -1218,7 +1218,7 @@ function nameOfValue(files, value) {
   }
   return null;
 }
-var credentialName = (name) => /TOKEN|SECRET|PASSWORD|KEY|AUTH/i.test(String(name));
+var isCredentialName = (name) => /TOKEN|SECRET|PASSWORD|KEY|AUTH/i.test(String(name));
 function dueRenames(route, to) {
   return Object.entries(route.envSince ?? {}).flatMap(([name, since]) => {
     const order = compareVersions(to, since);
@@ -8228,7 +8228,7 @@ function pickAnswers(base, pick, context, out) {
     for (const urlVar of urlVars) {
       const urlName = pick.urlNames && pick.urlNames[urlVar.var] || held[urlVar.var] || urlVar.var;
       if (!NAME_RULE.test(String(urlName))) return refuse(out, `${row.id}: '${urlName}' is not a name - a name matches ${NAME_RULE.source}`);
-      if (urlName === keyName || credentialName(urlName)) return refuse(out, `${row.id}: ${urlName} holds a key - a key never goes in a URL; pick another name for the ${urlVar.label}`);
+      if (urlName === keyName || isCredentialName(urlName)) return refuse(out, `${row.id}: ${urlName} holds a key - a key never goes in a URL; pick another name for the ${urlVar.label}`);
       const twin = urlVars.find((otherVar) => urlNames[otherVar.var] === urlName);
       if (twin) return refuse(out, `${row.id}: ${urlName} already names the ${twin.label} - each part of the URL needs its own name; pick another name for the ${urlVar.label}`);
       urlNames[urlVar.var] = urlName;
@@ -8345,7 +8345,7 @@ function pickEntry(base, answers, pick, context, catalog, out) {
     if (routeId === "remote") return refuse(out, `${row.id}: a hosted route takes no settings - its options are its route and host`);
     for (const [settingName, value] of Object.entries(pick.settings)) {
       if (!NAME_RULE.test(settingName)) return refuse(out, `${row.id}: '${settingName}' is not a setting name - a name matches ${NAME_RULE.source}`);
-      if (credentialName(settingName)) return refuse(out, `${row.id}: ${settingName} looks like a key - keep a key in .mcps-secrets and pick it as the key's name`);
+      if (isCredentialName(settingName)) return refuse(out, `${row.id}: ${settingName} looks like a key - keep a key in .mcps-secrets and pick it as the key's name`);
       if (looksLikeKey(value)) return refuse(out, `${row.id}: ${settingName}'s value looks like a key - keep a key in .mcps-secrets and pick its name as the key's name`);
     }
   }

@@ -127,6 +127,7 @@ const HELPER_SHA256: Record<number, string> = {
     4: '6376dc81ff5b192a8e75de1f350e75a766dc9ad01cd950d58fd6733700469017', // exports its reader for mcp-bridge.js
     5: '5631cbd6b2f168595a16ea40e2adee470994d33eebb9f4bf66a5e014443cda26', // the plugin is alfred-tools: ~/.alfred-tools in the chain
     6: 'bab4e23ff4d221384ce27a529f649e929875132ebe00ef6f3206f28256c35281', // header pairs: --header NAME=VAR or NAME:value
+    7: '26a79e89ca261fc5d0a8e37a0df3c80216b1840f64c5ced6fc5ee793209ee34f', // its comments name today's .ts files
 };
 {
     const rel = path.join('scripts', 'copied', 'mcp-headers.js');
@@ -146,12 +147,13 @@ const HELPER_SHA256: Record<number, string> = {
 }
 
 // mcp-bridge.js is copied into a root folder the same way (0.4.0): the same first-line and digest rule, node: modules and
-// ./mcp-headers.js only, and its CREDENTIAL is keys.ts credentialName's test.
+// ./mcp-headers.js only, and its CREDENTIAL is keys.ts isCredentialName's test.
 const BRIDGE_SHA256: Record<number, string> = {
     1: '8aff5de859ba6b69c3f40d20d35c2d36738d6c35c791a821614f53a48bc29635', // 0.4.0
     2: 'f4a2b606ee8ab71c0df750b09c47ea80d3474e887a85de81bc1f3dd1904a293c', // the plugin is alfred-tools
     3: '965f7464ba807f096826df78545f55357a573a203f5fe733ae7ba3fb51b41750', // header pairs: --header NAME=VAR or NAME:value
     4: 'fcd17d435459ba8f3e15eda781677366c407c5f570bc7b62553190fdbf2ecd49', // the run mode: --run ENV=KEY -- <launch>
+    5: '57f7c9b3e449fff8223233712e8a3399da1aceb7357e017947d34417c6a92fed', // its comments name today's .ts files
 };
 {
     const rel = path.join('scripts', 'copied', 'mcp-bridge.js');
@@ -177,8 +179,8 @@ const BRIDGE_SHA256: Record<number, string> = {
         need(inBridge && inBridge === line.exec(helperText)?.[1], `${rel}: ${rule} is not the helper's ${rule} - the two pair grammars must match`);
     }
     const keysSrc = fs.readFileSync(path.join(root, 'scripts', 'keys', 'keys.ts'), 'utf8');
-    const pattern = /const credentialName = \(name(?::\s*\w+)?\)(?::\s*\w+)? => (\/[^/]+\/[a-z]*)\.test/.exec(keysSrc);
-    need(pattern && String(bridge.CREDENTIAL) === pattern[1], `${rel}: CREDENTIAL is not keys.ts credentialName's pattern`);
+    const pattern = /const isCredentialName = \(name(?::\s*\w+)?\)(?::\s*\w+)? => (\/[^/]+\/[a-z]*)\.test/.exec(keysSrc);
+    need(pattern && String(bridge.CREDENTIAL) === pattern[1], `${rel}: CREDENTIAL is not keys.ts isCredentialName's pattern`);
 }
 
 // serena's context file (0.5.0, D7): its number on the first line, and each number's bytes pinned like the helper's

@@ -107,7 +107,7 @@ export function pickEntry(base: PickBase, answers: PickAnswers, pick: PickAnswer
         for (const [settingName, value] of Object.entries(pick.settings))
         {
             if (!keys.NAME_RULE.test(settingName)) return refuse(out, `${row.id}: '${settingName}' is not a setting name - a name matches ${keys.NAME_RULE.source}`);
-            if (keys.credentialName(settingName)) return refuse(out, `${row.id}: ${settingName} looks like a key - keep a key in .mcps-secrets and pick it as the key's name`);
+            if (keys.isCredentialName(settingName)) return refuse(out, `${row.id}: ${settingName} looks like a key - keep a key in .mcps-secrets and pick it as the key's name`);
             if (kept.looksLikeKey(value)) return refuse(out, `${row.id}: ${settingName}'s value looks like a key - keep a key in .mcps-secrets and pick its name as the key's name`);
         }
     }

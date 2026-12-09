@@ -1,4 +1,4 @@
-// alfred-tools mcp-bridge 4
+// alfred-tools mcp-bridge 5
 'use strict';
 // The bridge a hosted route of runtime 'bridge' registers (0.4.0): `node <root>/mcp-bridge.js <url template> <KEY_NAME>
 // <SCHEME> <package@version> [<global root>] [--header NAME=VAR | --header NAME:value]...`. A hosted server whose URL holds a per-project value - Sentry's
@@ -10,7 +10,7 @@
 // and ./mcp-headers.js, whose reader it shares (helper 4 or newer): the same .mcps-secrets chain, the first non-empty
 // value wins - but for an optional name the nearest file that has its line decides, even empty, so 'leave it empty for
 // the whole organization' holds whatever a farther file says. A key reaches mcp-remote only as PT_BRIDGE_AUTH in its environment; the command line holds
-// `Authorization:${PT_BRIDGE_AUTH}`, which mcp-remote expands itself (docs/sources.md, 'mcp-remote 0.16.0'). The bridge
+// `Authorization:${PT_BRIDGE_AUTH}`, which mcp-remote expands itself (docs/sources.md, 'mcp-remote 0.16.0'; still true at today's pin, 'Pins - refresh on 2026-12-08'). The bridge
 // prints nothing but its own one error line, which names variables and files, never a value - so it needs no
 // CLAUDE_CODE_MCP_SERVER_NAME guard.
 //
@@ -36,9 +36,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const BRIDGE_VERSION = 4;
+const BRIDGE_VERSION = 5;
 const NEEDS_HELPER = 4;
-// a copy of keys.js credentialName's test (tests/lint.js checks the two are equal)
+// a copy of scripts/keys/keys.ts isCredentialName's test (tests/lint.ts checks the two are equal)
 const CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
 const NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SCHEME_RULE = /^[!-~]+$/;
@@ -236,7 +236,7 @@ function launch(argv, env, { dir, platform, helper } = {})
 }
 
 // The files the run mode reads a key from: .mcps-secrets in `dir` (the folder beside the bridge), then in the global root;
-// equal to keys.js stdioChain at Local (dir = the project root) and at Global (dir = the global root, no globalRoot).
+// equal to scripts/keys/keys.ts stdioChain at Local (dir = the project root) and at Global (dir = the global root, no globalRoot).
 function runChain(dir, globalRoot)
 {
     return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path.join(d, SECRETS)))];

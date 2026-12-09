@@ -1416,7 +1416,7 @@ test('a machine fix that throws is named FAILED and ends the run, as a registrat
     finally { w.clean(); }
 });
 
-test('helper-stale offers helper 6 to a root whose helper is older, for a sonarqube registration with header pairs', () =>
+test('helper-stale offers helper 7 to a root whose helper is older, for a sonarqube registration with header pairs', () =>
 {
     const w = world();
     try

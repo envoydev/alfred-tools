@@ -65,7 +65,7 @@ export function settingsOf(row: CatalogRow, routeId: string, entry: ServerEntry 
     if (route.runtime === 'bridge') return [];
     const derived = new Set(((row.locations && row.locations.derived) || []).filter((derivedLocation) => derivedLocation.in === 'env').map((derivedLocation) => derivedLocation.key));
     const env = (entry ? entry.env : route.env) || {};
-    return Object.entries(env).filter(([variableName]) => variableName !== route.tokenVar && !derived.has(variableName) && !APPIUM_SDK_ENV.includes(variableName) && variableName !== 'npm_config_before' && !keys.credentialName(variableName));
+    return Object.entries(env).filter(([variableName]) => variableName !== route.tokenVar && !derived.has(variableName) && !APPIUM_SDK_ENV.includes(variableName) && variableName !== 'npm_config_before' && !keys.isCredentialName(variableName));
 }
 
 // `pairs` merged into the entry's env; a Docker route also passes each new name into the container (`-e NAME` before

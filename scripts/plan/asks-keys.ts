@@ -131,7 +131,7 @@ export function urlNameQuestions(row: CatalogRow, routeId: string, scope: string
     const found: NameAt[] = [];
     for (const { file, names } of keys.filledNames(keyState ? keyState.files : []))
         for (const name of names)
-            if (name.includes(word) && !keys.credentialName(name) && name !== key && !catalogNames.has(name) && !found.some((nameAt) => nameAt.name === name)) found.push({ name, file });
+            if (name.includes(word) && !keys.isCredentialName(name) && name !== key && !catalogNames.has(name) && !found.some((nameAt) => nameAt.name === name)) found.push({ name, file });
     const taken = new Set<string>();
     return (route.urlVars || []).map((urlVar) =>
     {

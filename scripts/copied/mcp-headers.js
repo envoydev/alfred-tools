@@ -1,4 +1,4 @@
-// alfred-tools mcp-headers 6
+// alfred-tools mcp-headers 7
 'use strict';
 // The header helper a hosted registration names as `headersHelper` (spec D4): `node <root>/mcp-headers.js <NAME> <SCHEME>
 // [<global root>] [--header <pair>]...`. Claude Code runs it before it connects and sends the JSON it prints as request headers, so the key stays
@@ -19,14 +19,14 @@
 // line, so a key never lands in a terminal or a transcript.
 //
 // This file is copied into the user's root folder and runs outside the plugin, so it needs nothing but Node: `node:`
-// modules only, and its own copy of keys.js's dotenv grammar. Its bytes are pinned by tests/lint.js (HELPER_SHA256); a
+// modules only, and the one dotenv reader that scripts/keys/keys.ts re-exports as readDotenv. Its bytes are pinned by tests/lint.ts (HELPER_SHA256); a
 // change here bumps HELPER_VERSION and the first line together.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const HELPER_VERSION = 6;
+const HELPER_VERSION = 7;
 const SECRETS = '.mcps-secrets';
 const NAME_RULE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SCHEME_RULE = /^[!-~]+$/;
@@ -34,7 +34,7 @@ const HEADER_RULE = /^[A-Za-z0-9_-]+$/;
 const FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
 const USAGE = 'mcp-headers: usage: node mcp-headers.js <NAME> <SCHEME> [<root>] [--header NAME=VAR | --header NAME:value]...';
 
-// The same grammar as keys.js readDotenv: `KEY=value`, `export ` allowed before it, one pair of matching quotes around the
+// The dotenv grammar - scripts/keys/keys.ts re-exports this readDotenv, so a plan reads a key file as the helper does: `KEY=value`, `export ` allowed before it, one pair of matching quotes around the
 // trimmed value dropped; `#` and `;` lines and blank lines are comments. A BOM decides UTF-16 or UTF-8. -> {} | null
 const LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
 const COMMENT = /^\s*(?:[#;]|$)/;
@@ -61,7 +61,7 @@ function readDotenv(file)
     return values;
 }
 
-// The files read, in order: beside the helper, the extra root, then the two home roots. Equal to keys.js hostedChain.
+// The files read, in order: beside the helper, the extra root, then the two home roots. Equal to scripts/keys/keys.ts hostedChain.
 function chainOf(dir, extraRoot, home)
 {
     const dirs = [dir, extraRoot, path.join(home, '.alfred-tools'), path.join(home, '.alfred')].filter(Boolean);

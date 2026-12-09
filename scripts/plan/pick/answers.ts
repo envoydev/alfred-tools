@@ -54,7 +54,7 @@ export function pickAnswers(base: PickBase, pick: PickAnswer, context: PlanCtx, 
         {
             const urlName = (pick.urlNames && pick.urlNames[urlVar.var]) || held[urlVar.var] || urlVar.var;
             if (!keys.NAME_RULE.test(String(urlName))) return refuse(out, `${row.id}: '${urlName}' is not a name - a name matches ${keys.NAME_RULE.source}`);
-            if (urlName === keyName || keys.credentialName(urlName)) return refuse(out, `${row.id}: ${urlName} holds a key - a key never goes in a URL; pick another name for the ${urlVar.label}`);
+            if (urlName === keyName || keys.isCredentialName(urlName)) return refuse(out, `${row.id}: ${urlName} holds a key - a key never goes in a URL; pick another name for the ${urlVar.label}`);
             // one name per part: a template naming one twice never starts (review I4)
             const twin = urlVars.find((otherVar) => urlNames[otherVar.var] === urlName);
             if (twin) return refuse(out, `${row.id}: ${urlName} already names the ${twin.label} - each part of the URL needs its own name; pick another name for the ${urlVar.label}`);

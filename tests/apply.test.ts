@@ -1195,7 +1195,7 @@ test('a re-run after a failed add writes no file again', () => {
     finally { w.clean(); }
 });
 
-test('sonarqube: helper 6 and the key names are written before the registration that sends the header pairs', () => {
+test('sonarqube: helper 7 and the key names are written before the registration that sends the header pairs', () => {
     const w = world();
     try
     {

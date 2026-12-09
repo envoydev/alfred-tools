@@ -229,9 +229,9 @@ test('authValue is the scheme and the value, with the Basic base64 rule', () => 
     assert.strictEqual(helper.authValue('Basic', 'YUBiOnQ='), 'Basic YUBiOnQ=');
 });
 
-test('helper 6 prints the same headers as helper 5 with no pairs, and exports its reader', () => {
-    assert.strictEqual(helper.HELPER_VERSION, 6);
-    assert.match(fs.readFileSync(SOURCE, 'utf8').split('\n')[0]!, /^\/\/ alfred-tools mcp-headers 6$/);
+test('helper 7 prints the same headers as helper 5 with no pairs, and exports its reader', () => {
+    assert.strictEqual(helper.HELPER_VERSION, 7);
+    assert.match(fs.readFileSync(SOURCE, 'utf8').split('\n')[0]!, /^\/\/ alfred-tools mcp-headers 7$/);
     for (const k of ['chainOf', 'digestOf', 'readDotenv', 'valueIn', 'authValue', 'parsePairs'] as const) assert.strictEqual(typeof helper[k], 'function', k);
     assert.deepStrictEqual(schemeRun('fake-1', 'Bearer'), { Authorization: 'Bearer fake-1' });
     assert.deepStrictEqual(schemeRun('fake-1', 'Sentry-Bearer'), { Authorization: 'Sentry-Bearer fake-1' });

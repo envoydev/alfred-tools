@@ -214,7 +214,7 @@ export function nameOfValue(files: string[], value: unknown): string | null
 }
 
 // A name that looks like a credential (spec D9, the docs' own test): a key belongs in .mcps-secrets, never in a setting.
-export const credentialName = (name: unknown): boolean => /TOKEN|SECRET|PASSWORD|KEY|AUTH/i.test(String(name));
+export const isCredentialName = (name: unknown): boolean => /TOKEN|SECRET|PASSWORD|KEY|AUTH/i.test(String(name));
 
 // The env names whose `envSince` pin `to` has reached, each with the former names its template had (`formerly`), in order.
 function dueRenames(route: CatalogRoute, to: string): { name: string; formerNames: string[] }[]

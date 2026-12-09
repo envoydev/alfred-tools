@@ -705,6 +705,37 @@ test('update offers a lower mcp-bridge.js for rewriting beside the helper', asyn
     finally { w.clean(); }
 });
 
+test("a root holding the last release's bridge and helper is offered both, and update leaves it on this release's numbers byte for byte", async () => {
+    const w = world();
+    try
+    {
+        const pt = path.join(w.project, '.alfred-tools');
+        fs.mkdirSync(pt, { recursive: true });
+        const helperFile = path.join(pt, 'mcp-headers.js');
+        const bridgeFile = path.join(pt, 'mcp-bridge.js');
+        const lastHelper = HELPER_VERSION - 1;
+        const lastBridge = BRIDGE_VERSION - 1;
+        fs.writeFileSync(helperFile, roots.helperSource().replace(/^\/\/ alfred-tools mcp-headers \d+/, `// alfred-tools mcp-headers ${lastHelper}`));
+        fs.writeFileSync(bridgeFile, roots.shippedSource('bridge').replace(/^\/\/ alfred-tools mcp-bridge \d+/, `// alfred-tools mcp-bridge ${lastBridge}`));
+        assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'sentry', JSON.stringify(bridgeEntry(pt)), '-s', 'local'], { cwd: w.project, env: w.env }).status, 0);
+        const registry = fakeRegistry({ 'npm:mcp-remote': [{ version: '0.16.0', time: ago(20) }] });
+        const c = await run(w, ['--check', '--no-refresh'], { registry });
+        assert.strictEqual(c.code, 0, c.text);
+        assert.match(c.text, new RegExp(`mcp-headers\\.js in .*\\.alfred-tools +${lastHelper} -> ${HELPER_VERSION}`));
+        assert.match(c.text, new RegExp(`mcp-bridge\\.js in .*\\.alfred-tools +${lastBridge} -> ${BRIDGE_VERSION}`));
+        const q = JSON.parse((await run(w, ['--questions', '--no-refresh'], { registry })).text);
+        const group = q.pick.flat().find((x: { id: string }) => x.id === 'update-helper');
+        assert.deepStrictEqual(group.options.map((o: { description: string }) => o.description).sort(), [`bridge:${bridgeFile}`, `helper:${helperFile}`]);
+        const a = await run(w, ['--apply', `helper:${helperFile},bridge:${bridgeFile}`], { registry });
+        assert.strictEqual(a.code, 0, a.text);
+        assert.strictEqual(fs.readFileSync(helperFile, 'utf8'), fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-headers.js'), 'utf8'));
+        assert.strictEqual(fs.readFileSync(bridgeFile, 'utf8'), fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'copied', 'mcp-bridge.js'), 'utf8'));
+        assert.deepStrictEqual([roots.shippedState('helper', helperFile).number, roots.shippedState('bridge', bridgeFile).number], [HELPER_VERSION, BRIDGE_VERSION], 'the numbers this release ships');
+        assert.doesNotMatch((await run(w, ['--check', '--no-refresh'], { registry })).text, /Key helpers:/);
+    }
+    finally { w.clean(); }
+});
+
 test("update moves a bridge's mcp-remote pin and its cut-off", async () => {
     const w = world();
     try
