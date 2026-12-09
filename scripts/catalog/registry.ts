@@ -10,7 +10,7 @@
 import { compareVersions } from '../core/versions.ts';
 import { isRecord } from '../core/shapes.ts';
 import { PLUGIN_MANIFEST } from '../core/constants.ts';
-import { GITHUB_RAW_BASE, GITHUB_REF, GITHUB_REPO } from './constants.ts';
+import { DOT_SEGMENTS, GITHUB_RAW_BASE, GITHUB_REF, GITHUB_REPO } from './constants.ts';
 import type { Env } from '../core/types.ts';
 import type { Aged, Choice, FetchFn, FetchTextFn, Release } from './types.ts';
 
@@ -36,7 +36,7 @@ async function getJson(url: string, fetchFn: FetchFn): Promise<unknown>
 // version, or a failed request throws: the plugin then stays unchecked, with the reason as a note.
 export async function pluginVersionOf(repo: string, ref: string, { env = process.env, fetchFn = fetch }: { env?: Env; fetchFn?: FetchTextFn } = {}): Promise<string>
 {
-    if (!GITHUB_REPO.test(repo) || !GITHUB_REF.test(ref) || ref.split('/').includes('..')) throw new Error(`'${repo}' at '${ref}' is not a GitHub repo and ref`);
+    if (!GITHUB_REPO.test(repo) || !GITHUB_REF.test(ref) || [...repo.split('/'), ...ref.split('/')].some((segment) => DOT_SEGMENTS.has(segment))) throw new Error(`'${repo}' at '${ref}' is not a GitHub repo and ref`);
     const url = `${githubRawBase(env)}/${repo}/${ref}/${PLUGIN_MANIFEST}`;
     const response = await fetchFn(url, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);

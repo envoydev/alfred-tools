@@ -67,7 +67,7 @@ export async function runUpdateCommand(argv: string[], { env = process.env, out 
         if (notDone) out(`\n${notDone}`);
         return result.failed.length || result.unknown.length ? EXIT_CODE.failed : EXIT_CODE.ok;
     }
-    if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(',').filter(Boolean), context.catalog), null, 2));
+    if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(',').filter(Boolean), context.catalog, args.input), null, 2));
     else if (args.questions) out(JSON.stringify(questions(found), null, 2));
     else if (args.json) out(JSON.stringify(found, null, 2));
     else out(renderUpdates(found));

@@ -6645,6 +6645,10 @@ var PARENT_HELPER_IN_CHILD = false;
 // scripts/plan/constants.ts
 var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
 
+// scripts/usage/constants.ts
+var READ_CHUNK_BYTES = 1024 * 1024;
+var MAX_LINE_BYTES = 4 * 1024 * 1024;
+
 // scripts/plan/asks-tool.ts
 var CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? "" : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
 

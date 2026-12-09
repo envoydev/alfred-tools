@@ -134,14 +134,16 @@ server, that its registration is removed and added again, so the server is brief
 for the ids picked (comma-separated), or `all` for 'All of them':
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --steps <id,id | all | none> --data "${CLAUDE_PLUGIN_DATA}"
+node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --steps "<id,id | all | none>" --data "${CLAUDE_PLUGIN_DATA}" [<inputs>]
 ```
 
-It prints `{ "steps": [{ "ids", "says" }], "notes" }`; repeat each note. Run one call per step, in order, the Bash
-tool's `description` set to its `says`, and the `--input` answers on the first call only:
+`<inputs>` are the answers: `--input retired-declined=<id>~<scope>,...`, `--input cursor-offer:<root>=set|declined`,
+`--input cursor-name:<name>@<file>=replace|keep`. It prints `{ "steps": [{ "ids", "says" }], "notes" }`; repeat each
+note. Run one call per step, in order, the Bash `description` its `says`, `<inputs>` on the first call only and
+`--no-refresh` on the others:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --apply <the step's ids> --data "${CLAUDE_PLUGIN_DATA}" [--input retired-declined=<id>~<scope>,...] [--input cursor-offer:<root>=set|declined] [--input cursor-name:<name>@<file>=replace|keep]
+node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --apply "<the step's ids>" --data "${CLAUDE_PLUGIN_DATA}" [<inputs> | --no-refresh]
 ```
 
 Each removal - a retired plugin or server, a left helper file - is a step of its own, so auto mode judges it alone. A
@@ -164,7 +166,7 @@ repeat those lines in the summary to the user, say the route changed from `http`
 why (Cursor was added), and say the sign-in is still to do while the line says 'not done yet'. The offer's servers are
 fetched in the same run's fetch file, like a pin move.
 
-Run it with the Bash tool's `timeout: 600000`: a plugin update clones its marketplace, and the new MCP pins are downloaded after it, not inside it. `all` is every
+Run each with the Bash tool's `timeout: 600000`: a plugin update clones its marketplace. `all` is every
 offer with a known newer version; an unchecked plugin runs only when its own id is given. Each update is read back: a
 plugin from the plugin list, an MCP pin from the file the CLI wrote, a key helper
 from its first line and digest, a new way to pass data by its detector run again. The new ways run first - a
@@ -174,7 +176,7 @@ health check never starts a pin not fetched yet; their lines are fix's own, and 
 rewrite puts the old registration back and prints the line that does it by hand if that fails too (`RESTORE BY HAND`):
 give it to the user as written.
 A key in it shows as `${ALFRED_TOOLS_KEPT}`, never its value: the user puts their key back there. Paste the output verbatim, then report each result as read back. Exit 1 ends on `alfred-tools: N not done - <ids>`: report only those as not done.
-If the output has a `RECHECK` line, go back to step 1 in this same command (once): the rest was not offered before the move.
+On a `RECHECK` line, drop the steps left and go back to step 1 in this same command (once).
 
 A new pin is not in the runtime's cache yet, so an MCP update prints `Fetch next, in the background (...): <file>`. Run,
 with the Bash tool's `run_in_background`:

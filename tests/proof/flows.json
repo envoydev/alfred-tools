@@ -282,6 +282,15 @@
         {
           "entry": "update",
           "argv": [
+            "--steps",
+            "all",
+            "--data",
+            "<data>"
+          ]
+        },
+        {
+          "entry": "update",
+          "argv": [
             "--apply",
             "none",
             "--data",

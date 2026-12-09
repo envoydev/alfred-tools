@@ -17,5 +17,11 @@ export const MCP_TOOL_PREFIX = 'mcp__';
 export const MCP_NAME_SEPARATOR = '__';
 export const TOOL_NAME_UNSAFE = /[^a-zA-Z0-9_-]/g;
 export const TOOL_NAME_UNDERSCORE = '_';
-// a registration of the parent folder's .mcp.json is that folder's to change
-export const INHERITED_SCOPE = 'inherited';
+// Not judged by one folder's sessions: a parent folder's .mcp.json is that folder's to change, and a Global (user scope)
+// server may be used in other folders.
+export const UNJUDGED_SCOPES: ReadonlySet<string> = new Set(['inherited', 'user']);
+// A transcript is read in chunks, a line at a time; a line longer than MAX_LINE_BYTES (a pasted file, an image) is
+// skipped whole - a tool_use record is short.
+export const READ_CHUNK_BYTES = 1024 * 1024;
+export const MAX_LINE_BYTES = 4 * 1024 * 1024;
+export const NEWLINE = 0x0a;

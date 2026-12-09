@@ -2808,6 +2808,10 @@ function rootInUse(inventory, family, context = {}) {
 // scripts/plan/asks-tool.ts
 import path15 from "node:path";
 
+// scripts/usage/constants.ts
+var READ_CHUNK_BYTES = 1024 * 1024;
+var MAX_LINE_BYTES = 4 * 1024 * 1024;
+
 // scripts/inventory/table.ts
 function pinOf(row, routeId, entry) {
   const routeDefinition = routeId === null ? void 0 : (row.routes || {})[routeId];

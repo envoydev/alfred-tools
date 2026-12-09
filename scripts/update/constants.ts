@@ -22,3 +22,5 @@ export const REMOVAL_WORDS: Readonly<Record<string, string>> = Object.freeze({
 // The ids of an apply that runs no offer, and the step that says so.
 export const NO_OFFER = 'none';
 export const ALL_OFFERS = 'all';
+// The answers to update's Cursor offer, passed as --input cursor-offer:<root>=<answer>.
+export const CURSOR_ANSWER = { set: 'set', declined: 'declined' } as const;

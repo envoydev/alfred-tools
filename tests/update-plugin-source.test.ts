@@ -79,7 +79,7 @@ test('pluginVersionOf reads <base>/<repo>/<ref>/.claude-plugin/plugin.json as te
     await assert.rejects(pluginVersionOf('acme/remote-one', 'main', { env, fetchFn: answer(404, '') }), /answered HTTP 404/);
     await assert.rejects(pluginVersionOf('acme/remote-one', 'main', { env, fetchFn: answer(200, '{ "name": "remote-one" }') }), /names no version/);
     await assert.rejects(pluginVersionOf('acme/remote-one', 'main', { env, fetchFn: answer(200, '<html>') }), /is not JSON/);
-    for (const [repo, ref] of [['acme', 'main'], ['acme/remote-one/x', 'main'], ['acme/remote-one', '../../etc'], ['acme/remote-one', 'a b']] as const)
+    for (const [repo, ref] of [['acme', 'main'], ['acme/remote-one/x', 'main'], ['../..', 'main'], ['acme/..', 'main'], ['acme/remote-one', '../../etc'], ['acme/remote-one', 'a b']] as const)
         await assert.rejects(pluginVersionOf(repo, ref, { env, fetchFn: answer(200, '{}') }), /is not a GitHub repo and ref/);
     assert.strictEqual(asked.length, 4, 'a refused repo or ref is never asked for');
 });

@@ -1663,15 +1663,15 @@ var FOLDER_NAME_UNSAFE = /[^a-zA-Z0-9]/g;
 var FOLDER_NAME_DASH = "-";
 var TOOL_USE = "tool_use";
 var MCP_TOOL_PREFIX = "mcp__";
-var MCP_NAME_SEPARATOR = "__";
+var READ_CHUNK_BYTES = 1024 * 1024;
+var MAX_LINE_BYTES = 4 * 1024 * 1024;
+var NEWLINE = 10;
 
 // scripts/usage/count.ts
 var projectFolderName = (project) => project.replace(FOLDER_NAME_UNSAFE, FOLDER_NAME_DASH);
-function serverOf(block) {
-  if (!isRecord(block) || block["type"] !== TOOL_USE || typeof block["name"] !== "string" || !block["name"].startsWith(MCP_TOOL_PREFIX)) return null;
-  const rest = block["name"].slice(MCP_TOOL_PREFIX.length);
-  const end = rest.indexOf(MCP_NAME_SEPARATOR);
-  return end > 0 ? rest.slice(0, end) : null;
+function serverToolOf(block) {
+  if (!isRecord(block) || block["type"] !== TOOL_USE || typeof block["name"] !== "string") return null;
+  return block["name"].startsWith(MCP_TOOL_PREFIX) ? block["name"] : null;
 }
 function callsIn(lines, into = {}) {
   for (const line of lines) {
@@ -1685,8 +1685,8 @@ function callsIn(lines, into = {}) {
     const message = isRecord(record) ? record["message"] : void 0;
     const content = isRecord(message) ? message["content"] : void 0;
     for (const block of Array.isArray(content) ? content : []) {
-      const server = serverOf(block);
-      if (server) into[server] = (into[server] ?? 0) + 1;
+      const tool = serverToolOf(block);
+      if (tool) into[tool] = (into[tool] ?? 0) + 1;
     }
   }
   return into;
@@ -1720,6 +1720,36 @@ var modifiedMs = (file) => {
     return 0;
   }
 };
+function* linesOf(file) {
+  const descriptor = fs13.openSync(file, "r");
+  try {
+    const chunk = Buffer.alloc(READ_CHUNK_BYTES);
+    let pending = [];
+    let pendingBytes = 0;
+    let skipping = false;
+    for (let read = fs13.readSync(descriptor, chunk); read > 0; read = fs13.readSync(descriptor, chunk)) {
+      let start = 0;
+      for (let end = chunk.indexOf(NEWLINE, start); end >= 0 && end < read; end = chunk.indexOf(NEWLINE, start)) {
+        if (!skipping) yield Buffer.concat([...pending, chunk.subarray(start, end)]).toString("utf8");
+        pending = [];
+        pendingBytes = 0;
+        skipping = false;
+        start = end + 1;
+      }
+      if (skipping || pendingBytes + read - start > MAX_LINE_BYTES) {
+        pending = [];
+        pendingBytes = 0;
+        skipping = true;
+        continue;
+      }
+      pending.push(Buffer.from(chunk.subarray(start, read)));
+      pendingBytes += read - start;
+    }
+    if (!skipping && pendingBytes) yield Buffer.concat(pending).toString("utf8");
+  } finally {
+    fs13.closeSync(descriptor);
+  }
+}
 function readUsage(project, env) {
   const configDir2 = env.CLAUDE_CONFIG_DIR || path14.join(os3.homedir(), ".claude");
   const folders = [.../* @__PURE__ */ new Set([project, realPath(project)])].map((folder) => path14.join(configDir2, PROJECTS_FOLDER, projectFolderName(folder)));
@@ -1731,7 +1761,7 @@ function readUsage(project, env) {
     const subagents = transcriptsIn(path14.join(session.slice(0, -TRANSCRIPT_EXTENSION.length), SUBAGENTS_FOLDER));
     for (const file of [session, ...subagents]) {
       try {
-        callsIn(fs13.readFileSync(file, "utf8").split("\n"), calls);
+        callsIn(linesOf(file), calls);
       } catch {
       }
     }

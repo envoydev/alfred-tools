@@ -24,7 +24,7 @@ export const EXPECTED = {
         'sign-in': { status: EXIT_REFUSED, stdout: '', stderr: 'usage: sign-in.mjs <name> <project|local|user>\n' },
         update: {
             status: EXIT_REFUSED,
-            stdout: 'update: give exactly one of --check, --questions or --apply\nusage: node dist/update.mjs --check | --questions | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]\n',
+            stdout: 'update: give exactly one of --check, --questions, --steps or --apply\nusage: node dist/update.mjs --check | --questions | --steps <id,id|all|none> | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]\n',
             stderr: '',
         },
         fix: {
@@ -39,7 +39,7 @@ export const EXPECTED = {
             status: 0,
             stdout: 'inventory: 0 registrations (0 match a catalog row, 0 are your own), 0 plugins -> <TMP>/inv.json\n',
             stderr: '',
-            file: 'sha256:6581c4d10dae4439717ad9405737c5d9f030de63e2d06bdd0fcdf71c92dd255b',
+            file: 'sha256:ab6c0cc4e6e006c361b22c0beede9b04fd78192ce20dede1735ba3a2a1bec856',
         },
         table: { status: 0, stdout: 'sha256:96e4a6d0d9392c78451c6ff7f7d00961224e9e25d80e67b2264e897f81aa9f73', stderr: '' },
         plan: { status: 0, stdout: 'sha256:851177c1900b00b2b0bf00518dd1da7499b5c5ef08aef499146f3e1614e8b7d5', stderr: '' },

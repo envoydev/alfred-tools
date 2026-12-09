@@ -526,6 +526,7 @@ var GITHUB_RAW_BASE = "https://raw.githubusercontent.com";
 var DEFAULT_REF = "HEAD";
 var GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
 var GITHUB_REF = /^[\w./-]+$/;
+var DOT_SEGMENTS = /* @__PURE__ */ new Set([".", ".."]);
 
 // scripts/catalog/catalog.ts
 var CATALOG_DIR = path2.join(pluginRoot(), "catalog");
@@ -2992,7 +2993,7 @@ async function getJson(url, fetchFn) {
   return response.json();
 }
 async function pluginVersionOf(repo, ref, { env = process.env, fetchFn = fetch } = {}) {
-  if (!GITHUB_REPO.test(repo) || !GITHUB_REF.test(ref) || ref.split("/").includes("..")) throw new Error(`'${repo}' at '${ref}' is not a GitHub repo and ref`);
+  if (!GITHUB_REPO.test(repo) || !GITHUB_REF.test(ref) || [...repo.split("/"), ...ref.split("/")].some((segment) => DOT_SEGMENTS.has(segment))) throw new Error(`'${repo}' at '${ref}' is not a GitHub repo and ref`);
   const url = `${githubRawBase(env)}/${repo}/${ref}/${PLUGIN_MANIFEST}`;
   const response = await fetchFn(url, { signal: AbortSignal.timeout(3e4) });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
@@ -3596,6 +3597,12 @@ function alsoProvided(inventory, rowId, connectors) {
 
 // scripts/plan/asks-tool.ts
 import path17 from "node:path";
+
+// scripts/usage/constants.ts
+var READ_CHUNK_BYTES = 1024 * 1024;
+var MAX_LINE_BYTES = 4 * 1024 * 1024;
+
+// scripts/plan/asks-tool.ts
 var CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? "" : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
 var perProjectName = (rowName, project) => `${(project ? path17.basename(project).replace(NAME_UNSAFE_RUN, "-").replace(EDGE_DASHES, "") : "") || PROJECT_NAME_FALLBACK}-${rowName}`.slice(0, MAX_NAME_LENGTH);
 function nameFor(row, name, current, context) {
@@ -3826,6 +3833,7 @@ var REMOVAL_WORDS = Object.freeze({
 });
 var NO_OFFER = "none";
 var ALL_OFFERS = "all";
+var CURSOR_ANSWER = { set: "set", declined: "declined" };
 
 // scripts/update/offers-plugins.ts
 function bumpEntry(entry, packageName, to, cutoff) {
@@ -8173,18 +8181,30 @@ function pickOffers(out, ids) {
 var keptLine = (offer) => `${offer.name} kept - alfred-code installs it; fix lists it`;
 var removalWords = (choice) => typeof choice !== "string" && choice.kind === "upgrade" && choice.fix ? REMOVAL_WORDS[choice.fix] : void 0;
 var idOf = (choice) => typeof choice === "string" ? choice : choice.id;
-function applySteps(out, ids, catalog) {
+function cursorWords(out, input) {
+  return (out.cursorOffers || []).flatMap((cursorOffer) => {
+    const answer = input[cursorOffer.id];
+    if (answer === CURSOR_ANSWER.set) return [`set up Cursor too for the ${cursorOffer.servers.length} server${cursorOffer.servers.length === 1 ? "" : "s"} in ${cursorOffer.root}`];
+    if (answer === CURSOR_ANSWER.declined) return [`keep Cursor off for ${cursorOffer.root} (Not now)`];
+    return [];
+  });
+}
+function applySteps(out, ids, catalog, input = {}) {
   const { picked, kept } = pickOffers(out, ids);
   const chosen = ordered(picked, catalog);
   const rest = chosen.filter((choice) => !removalWords(choice));
-  const offers = rest.filter((choice) => typeof choice !== "string");
+  const cursor = cursorWords(out, input);
   const steps = [];
-  if (rest.length) steps.push({ ids: rest.map(idOf).join(","), says: `Apply the ${rest.length} update${rest.length === 1 ? "" : "s"} picked: ${offers.length ? namedOffers(offers) : rest.map(idOf).join(", ")}` });
+  if (rest.length) {
+    const named = rest.map((choice) => typeof choice === "string" ? choice : offerText(choice)).join(", ");
+    steps.push({ ids: rest.map(idOf).join(","), says: `Apply the ${rest.length} update${rest.length === 1 ? "" : "s"} picked: ${named}${cursor.length ? `; and ${cursor.join("; ")}, as answered` : ""}` });
+  } else if (cursor.length) steps.push({ ids: NO_OFFER, says: `${capitalized2(cursor.join("; "))}, as answered` });
   for (const removal of chosen.filter((choice) => removalWords(choice)))
     if (typeof removal !== "string") steps.push({ ids: removal.id, says: `${removalWords(removal)} ${removal.label}, as picked` });
   if (!steps.length) steps.push({ ids: NO_OFFER, says: "Record the answers given - no update is applied" });
   return { steps, notes: kept.map(keptLine) };
 }
+var capitalized2 = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 // scripts/plan/context.ts
 var andList = (items) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -9098,7 +9118,7 @@ usage: node dist/update.mjs --check | --questions | --steps <id,id|all|none> | -
 ${notDone}`);
     return result.failed.length || result.unknown.length ? EXIT_CODE.failed : EXIT_CODE.ok;
   }
-  if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(",").filter(Boolean), context.catalog), null, 2));
+  if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(",").filter(Boolean), context.catalog, args.input), null, 2));
   else if (args.questions) out(JSON.stringify(questions(found), null, 2));
   else if (args.json) out(JSON.stringify(found, null, 2));
   else out(renderUpdates(found));

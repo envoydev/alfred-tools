@@ -8,7 +8,7 @@ import path from 'node:path';
 import { callsIn, projectFolderName, unusedServers } from '../scripts/usage/count.ts';
 import { readUsage } from '../scripts/usage/effects.ts';
 import { renderTable } from '../scripts/inventory/table.ts';
-import { SESSION_COUNT } from '../scripts/usage/constants.ts';
+import { MAX_LINE_BYTES, READ_CHUNK_BYTES, SESSION_COUNT } from '../scripts/usage/constants.ts';
 import type { Inventory } from '../scripts/inventory/types.ts';
 
 const call = (name: string) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x' }, { type: 'tool_use', id: 't', name, input: {} }] } });
@@ -23,7 +23,7 @@ test('the folder Claude Code keeps a project\'s sessions in: every character but
 test('callsIn counts tool_use calls by server, and nothing else - a tool name in a message, a broken line', () =>
 {
     const lines = [call('mcp__memory__recall'), call('mcp__memory__store'), call('mcp__appium-mcp__tap'), call('Bash'), said('mcp__serena__find_symbol'), '{not json', ''];
-    assert.deepStrictEqual(callsIn(lines), { memory: 2, 'appium-mcp': 1 });
+    assert.deepStrictEqual(callsIn(lines), { mcp__memory__recall: 1, mcp__memory__store: 1, 'mcp__appium-mcp__tap': 1 });
 });
 
 test('unusedServers: a managed server with no call, by the name its tools carry; inherited and own servers are not named', () =>
@@ -34,8 +34,14 @@ test('unusedServers: a managed server with no call, by the name its tools carry;
         { name: 'my tool', scope: 'local', rowId: 'serena', own: false },
         { name: 'mine', scope: 'local', rowId: null, own: true },
         { name: 'parent', scope: 'inherited', rowId: 'sentry', own: false },
+        { name: 'global', scope: 'user', rowId: 'context7', own: false },
+        { name: 'two__parts', scope: 'local', rowId: 'github', own: false },
+        { name: 'two', scope: 'local', rowId: 'gitlab', own: false },
     ];
-    assert.deepStrictEqual(unusedServers(registrations, { memory: 3, my_tool: 1 }).map((registration) => registration.name), ['appium']);
+    const calls = { mcp__memory__recall: 3, mcp__my_tool__find: 1, mcp__two__parts__search: 1 };
+    // mcp__two__parts__search may be two's tool parts__search or two__parts' search: a call either may own counts for both,
+    // so neither is named unused wrongly
+    assert.deepStrictEqual(unusedServers(registrations, calls).map((registration) => registration.name), ['appium'], 'a Global server may be used in other folders, so it is not named');
 });
 
 test('readUsage reads the newest sessions of this folder, their subagents included, and none when Claude Code kept none', () =>
@@ -54,8 +60,24 @@ test('readUsage reads the newest sessions of this folder, their subagents includ
         fs.mkdirSync(path.join(sessions, 's0', 'subagents'), { recursive: true });
         fs.writeFileSync(path.join(sessions, 's0', 'subagents', 'agent-1.jsonl'), `${call('mcp__serena__find_symbol')}\n`);
         const usage = readUsage(project, { CLAUDE_CONFIG_DIR: configDir });
-        assert.deepStrictEqual(usage, { sessions: SESSION_COUNT, calls: { memory: SESSION_COUNT, serena: 1 } }, 'the oldest session is past the newest SESSION_COUNT');
+        assert.deepStrictEqual(usage, { sessions: SESSION_COUNT, calls: { mcp__memory__recall: SESSION_COUNT, mcp__serena__find_symbol: 1 } }, 'the oldest session is past the newest SESSION_COUNT');
         assert.strictEqual(readUsage(path.join(dir, 'elsewhere'), { CLAUDE_CONFIG_DIR: configDir }), null);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('readUsage reads a transcript line by line: a file larger than one read, and a line past the limit, still count', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-usage-'));
+    try
+    {
+        const project = path.join(dir, 'project');
+        const sessions = path.join(dir, 'config', 'projects', projectFolderName(project));
+        fs.mkdirSync(sessions, { recursive: true });
+        const filler = said('x'.repeat(READ_CHUNK_BYTES));
+        const huge = said('y'.repeat(MAX_LINE_BYTES + 10));
+        fs.writeFileSync(path.join(sessions, 's.jsonl'), [filler, call('mcp__memory__recall'), huge, call('mcp__memory__store'), filler].join('\n'));
+        assert.deepStrictEqual(readUsage(project, { CLAUDE_CONFIG_DIR: path.join(dir, 'config') })!.calls, { mcp__memory__recall: 1, mcp__memory__store: 1 });
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -64,7 +86,7 @@ test('the table names the managed servers with no call in the sessions read, and
 {
     const registration = (name: string, rowId: string) => ({ name, scope: 'local', rowId, route: 'local', entry: {}, own: false });
     const inventory = { os: 'darwin', registrations: [registration('memory', 'memory'), registration('appium', 'appium')], unreadable: [] } as unknown as Inventory;
-    const shown = renderTable({ ...inventory, usage: { sessions: 5, calls: { memory: 4 } } });
+    const shown = renderTable({ ...inventory, usage: { sessions: 5, calls: { mcp__memory__recall: 4 } } });
     assert.match(shown, /\nNo tool call in the last 5 sessions in this folder: appium \(local\) - each one's tools load into every session; \/alfred-tools:configure 'Remove tools' takes one out, if you no longer need it\.$/m);
     assert.doesNotMatch(renderTable({ ...inventory, usage: { sessions: 2, calls: {} } }), /No tool call/);
     assert.doesNotMatch(renderTable(inventory), /No tool call/);

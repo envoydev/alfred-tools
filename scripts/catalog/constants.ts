@@ -12,3 +12,5 @@ export const DEFAULT_REF = 'HEAD';
 // owner/repo, as a marketplace's github source writes it; a ref or sha of letters, digits and . _ / -
 export const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
 export const GITHUB_REF = /^[\w./-]+$/;
+// A path segment that would walk the raw host's path: never a repo or ref segment.
+export const DOT_SEGMENTS: ReadonlySet<string> = new Set(['.', '..']);

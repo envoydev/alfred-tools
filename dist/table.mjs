@@ -704,13 +704,24 @@ var fromHere = (inventory, dir) => path8.relative(realOf(inventory.project), dir
 
 // scripts/usage/constants.ts
 var MIN_SESSIONS = 3;
+var MCP_TOOL_PREFIX = "mcp__";
+var MCP_NAME_SEPARATOR = "__";
 var TOOL_NAME_UNSAFE = /[^a-zA-Z0-9_-]/g;
 var TOOL_NAME_UNDERSCORE = "_";
-var INHERITED_SCOPE = "inherited";
+var UNJUDGED_SCOPES = /* @__PURE__ */ new Set(["inherited", "user"]);
+var READ_CHUNK_BYTES = 1024 * 1024;
+var MAX_LINE_BYTES = 4 * 1024 * 1024;
 
 // scripts/usage/count.ts
 var toolServerName = (name) => name.replace(TOOL_NAME_UNSAFE, TOOL_NAME_UNDERSCORE);
-var unusedServers = (registrations, calls) => registrations.filter((registration) => registration.rowId && !registration.own && registration.scope !== INHERITED_SCOPE && !calls[toolServerName(registration.name)]);
+function unusedServers(registrations, calls) {
+  const tools = Object.keys(calls);
+  return registrations.filter((registration) => {
+    if (!registration.rowId || registration.own || UNJUDGED_SCOPES.has(registration.scope)) return false;
+    const prefix = `${MCP_TOOL_PREFIX}${toolServerName(registration.name)}${MCP_NAME_SEPARATOR}`;
+    return !tools.some((tool) => tool.startsWith(prefix));
+  });
+}
 
 // scripts/inventory/table.ts
 function pinOf(row, routeId, entry) {

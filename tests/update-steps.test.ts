@@ -42,6 +42,26 @@ test('ids picked by hand keep their order rule; an id not offered stays in the f
     assert.deepStrictEqual(steps.map((step) => step.ids), [[launcher.id, pin.id, 'mcp:nothing~local'].join(','), retiredPlugin.id]);
 });
 
+const cursorOffer = { id: 'cursor-offer:/r', family: 'project', root: '/r', list: '/r/mcps.json', servers: [{ name: 'memory', scope: 'project' }, { name: 'serena', scope: 'local' }], taken: [], needs: null, signIns: [] };
+
+test('a Cursor answer rides the first step, which says it, and is never on a removal\'s call', () =>
+{
+    const out = { ...checkOf([pin, retiredServer]), cursorOffers: [cursorOffer] } as UpdateCheck;
+    const alone = applySteps(out, [retiredServer.id], catalog, { 'cursor-offer:/r': 'set' }).steps;
+    assert.deepStrictEqual(alone.map((step) => step.ids), ['none', retiredServer.id]);
+    assert.strictEqual(alone[0]!.says, 'Set up Cursor too for the 2 servers in /r, as answered');
+    const both = applySteps(out, ['all'], catalog, { 'cursor-offer:/r': 'declined' }).steps;
+    assert.strictEqual(both[0]!.says, 'Apply the 1 update picked: memory (local): 1.0.0 -> 1.1.0; and keep Cursor off for /r (Not now), as answered');
+    assert.strictEqual(both[1]!.ids, retiredServer.id);
+});
+
+test('the first step names every offer it applies, however many', () =>
+{
+    const many = Array.from({ length: 6 }, (_, i) => ({ ...pin, id: `mcp:s${i}~local`, label: `s${i} (local)` }));
+    const [first] = applySteps(checkOf(many), ['all'], catalog).steps;
+    assert.strictEqual(first!.says, `Apply the 6 updates picked: ${many.map((offer) => `${offer.label}: 1.0.0 -> 1.1.0`).join(', ')}`);
+});
+
 test('none is one step that applies no offer; a pick of removals only has no first step', () =>
 {
     assert.deepStrictEqual(applySteps(checkOf([pin]), ['none'], catalog).steps, [{ ids: 'none', says: 'Record the answers given - no update is applied' }]);
