@@ -1985,3 +1985,21 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
   `scripts/entries/sign-in.ts`) acted under 'MCP CLI Proxy', while a route set up for Claude Code alone stays plain
   `http`, signed in by Claude Code itself. Whether a service then shows the user alone, or a client name beside the
   user, is the service's own labelling and is NOT RUN: it needs a real account there.
+- The other identity fields (`chunk-KCVOT72F.js`, the auth provider's constructor and `clientMetadata`, 0.17.2):
+  `client_uri` defaults to `https://github.com/modelcontextprotocol/mcp-cli`, `software_id` to a fixed UUID and
+  `software_version` to mcp-remote's version; the static metadata is spread after them, so it replaces each. The SDK
+  parses the registration reply with `client_uri: SafeUrlSchema.optional()`, so an empty `client_uri` that a server
+  echoes fails the sign-in; `http://localhost` passes (any parseable URL that is not javascript:, data: or vbscript:).
+
+## Empty client name - what the registration endpoints accept (2026-12-10)
+
+One dynamic client registration each, with no account, the body mcp-remote sends with the 0.13.3 metadata
+(`client_name` "", `client_uri` `http://localhost`, `software_id` "", `software_version` ""):
+
+- Atlassian (`https://mcp.atlassian.com/v1/register`, from `/.well-known/oauth-authorization-server`): accepted, the
+  reply echoes `client_name` "" and `client_uri` `http://localhost`; `software_id` and `software_version` are not kept.
+  A `client_uri` of null is refused ('Field must be a string').
+- Sentry (`https://mcp.sentry.dev/oauth/register`): accepted, the same echo.
+- GitLab (`https://gitlab.com/oauth/register`): an empty or blank name is refused (`invalid_client_metadata`,
+  'client_name is too long'); a name is stored as `[Unverified Dynamic Application] <name>`.
+- What a service shows for a client with no name - on a Jira comment, say - is NOT RUN: it needs a signed-in account.

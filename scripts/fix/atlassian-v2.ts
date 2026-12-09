@@ -1,10 +1,10 @@
 // atlassian-v2 (0.13.2): an atlassian server on one of Atlassian's v1 endpoints moves to the catalog's v2 URL - in Claude
 // Code's entry, the list and Cursor's copy (fix's repair tail), in a list entry kept for Cursor alone (its own steps), and
-// named with the folder to run update in where it is inherited. A shared sign-in moves to the named form, since mcp-remote
+// named with the folder to run update in where it is inherited. A shared sign-in moves to the current form, since mcp-remote
 // registers a new client for a new URL. Each app signs in once more: a saved sign-in belongs to the old URL.
 import * as common from './common.ts';
 import * as roots from '../roots/roots.ts';
-import { namedSignInOf, signInParts } from '../entries/sign-in.ts';
+import { currentSignInOf, signInParts } from '../entries/sign-in.ts';
 import { fromHere } from '../inventory/inventory.ts';
 import { inheritedOf } from './paths.ts';
 import { cursorOnlyServers, listEntryMoveSteps } from './list-entry-move.ts';
@@ -36,7 +36,7 @@ function movedOf(entry: ServerEntry, context: FixCtx): ServerEntry | null
 {
     if (!v1UrlOf(entry)) return null;
     const url = v2UrlOf(context);
-    if (signInParts(entry)) return namedSignInOf(entry, { url, platform: context.platform });
+    if (signInParts(entry)) return currentSignInOf(entry, { url, platform: context.platform });
     return { ...entry, url };
 }
 

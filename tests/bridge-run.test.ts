@@ -196,7 +196,7 @@ test('the URL mode is unchanged by the run mode', () => {
         put(sec(w.root), 'SENTRY_ORG=acme\n');
         put(sec(w.global), `SENTRY_ACCESS_TOKEN=${KEY}\n`);
         const r = started(copiedBridge.launch(['https://mcp.sentry.dev/mcp/{SENTRY_ORG}', 'SENTRY_ACCESS_TOKEN', 'Sentry-Bearer', 'mcp-remote@0.16.0', w.global], { HOME: w.home }, { dir: w.root, platform: 'darwin' }));
-        assert.deepStrictEqual(r.args, ['-y', 'mcp-remote@0.16.0', 'https://mcp.sentry.dev/mcp/acme', '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only', '--static-oauth-client-metadata', '{"client_name":"Claude Code"}']);
+        assert.deepStrictEqual(r.args, ['-y', 'mcp-remote@0.16.0', 'https://mcp.sentry.dev/mcp/acme', '--header', 'Authorization:${PT_BRIDGE_AUTH}', '--transport', 'http-only', '--static-oauth-client-metadata', '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}']);
         assert.strictEqual(r.command, 'npx');
     }
     finally { w.clean(); }

@@ -365,16 +365,16 @@ const ATL_URL = 'https://mcp.atlassian.com/v2/mcp';
 
 for (const [id, url] of [['gitlab', 'https://gitlab.com/api/v4/mcp'], ['atlassian', ATL_URL], ['sentry', 'https://mcp.sentry.dev/mcp']] as [string, string][])
 {
-    test(`${id} with no key, for both apps: both get the same mcp-remote entry, named, its sign-in in the root's oauth/`, { skip: POSIX_FIXTURE }, () => {
+    test(`${id} with no key, for both apps: both get the same mcp-remote entry, no app name (GitLab: Claude Code), its sign-in in the root's sign-in/`, { skip: POSIX_FIXTURE }, () => {
         const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { [id]: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
         assert.deepStrictEqual(p.errors, []);
         const add = (p.steps.find((s) => s.op === 'mcp-add') as McpAddStep);
-        assert.deepStrictEqual(add.entry, { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, url, '--static-oauth-client-metadata', '{"client_name":"Claude Code"}'], env: { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: `${GROOT}/oauth` } });
+        assert.deepStrictEqual(add.entry, { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, url, '--static-oauth-client-metadata', id === 'gitlab' ? '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}' : '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}'], env: { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: `${GROOT}/sign-in` } });
         const [u] = upsertsOf(p);
         assert.deepStrictEqual([u!.server.clients, u!.server.form, u!.server.cursorEntry], [['claude', 'cursor'], 'signin', undefined]);
         assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.file), ['/Users/me/.cursor/mcp.json']);
         assert.deepStrictEqual(p.oauth.map((o) => [o.name, o.signin]), [[id, true]]);
-        assert.ok(renderPlan(p).includes(`OAuth: ${id}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${GROOT}/oauth/mcp-remote-v1/ and serves both, its client named 'Claude Code'.`), renderPlan(p));
+        assert.ok(renderPlan(p).includes(`OAuth: ${id}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${GROOT}/sign-in/mcp-remote-v1/ and serves both, its client registered with no app name (GitLab needs one: 'Claude Code').`), renderPlan(p));
     });
 }
 
@@ -435,7 +435,7 @@ test('adding Cursor to an http atlassian entry plans mcp-replace, list-write and
     const rep = (p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep);
     assert.ok(signInParts(rep.entry), JSON.stringify(rep.entry));
     for (const op of ['list-write', 'cursor-write'] as Plan['steps'][number]['op'][]) assert.ok(ops(p).includes(op), ops(p).join());
-    assert.ok(p.notes.includes(`atlassian: sign in once more - the sign-in now lives in ${GROOT}/oauth/mcp-remote-v1/, serves both apps, and registers as 'Claude Code'`), p.notes.join('\n'));
+    assert.ok(p.notes.includes(`atlassian: sign in once more - the sign-in now lives in ${GROOT}/sign-in/mcp-remote-v1/, serves both apps, and registers with no app name`), p.notes.join('\n'));
 });
 
 test('taking Cursor off a shared entry plans mcp-replace back to http, with the /mcp line', { skip: POSIX_FIXTURE }, () => {
@@ -448,7 +448,7 @@ test('taking Cursor off a shared entry plans mcp-replace back to http, with the 
     assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.before), [['atlassian']]);
 });
 
-test('a root where git would commit oauth/mcp-remote-v1/ gets the Claude-only http form and the note', { skip: (!GIT && 'NOT RUN: git is not on PATH') || POSIX_FIXTURE }, () => {
+test('a root where git would commit sign-in/mcp-remote-v1/ gets the Claude-only http form and the note', { skip: (!GIT && 'NOT RUN: git is not on PATH') || POSIX_FIXTURE }, () => {
     const w = cursorWorld();
     gitInit(w.project);
     const root = path.join(w.project, 'tools');
@@ -459,7 +459,7 @@ test('a root where git would commit oauth/mcp-remote-v1/ gets the Claude-only ht
     const p = plan(i, { clients: ['claude', 'cursor'], roots: { project: { id: 'named', path: 'tools' } }, picks: { atlassian: { route: 'remote', scope: 'project', token: false } } }, { env: {}, home: w.home });
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual((p.steps.find((s) => s.op === 'mcp-add') as McpAddStep).entry, { type: 'http', url: ATL_URL });
-    assert.ok(p.notes.includes(`${root}: git would commit oauth/mcp-remote-v1/ - atlassian is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`), p.notes.join('\n'));
+    assert.ok(p.notes.includes(`${root}: git would commit sign-in/mcp-remote-v1/ - atlassian is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`), p.notes.join('\n'));
     assert.deepStrictEqual(upsertsOf(p).map((u) => u.server.clients), [['claude']]);
 });
 

@@ -2888,18 +2888,18 @@ test('a root change stops before any registration when the new root holds anothe
     assert.ok(fs.existsSync(path.join(m.old, 'mcps.json')), 'the old list stays');
 });
 
-test('a root move renames oauth/ and rewrites MCP_REMOTE_CONFIG_DIR in both apps', (t) => {
+test('a root move renames sign-in/ and rewrites MCP_REMOTE_CONFIG_DIR in both apps', (t) => {
     const m = rootMoveWorld(t, { atlassian: { route: 'remote', scope: 'local', token: false } });
-    assert.strictEqual((m.local('atlassian')!.env as EntryEnv).MCP_REMOTE_CONFIG_DIR, path.join(m.old, 'oauth'));
-    fs.mkdirSync(path.join(m.old, 'oauth', 'mcp-remote-v1'), { recursive: true });
-    fs.writeFileSync(path.join(m.old, 'oauth', 'mcp-remote-v1', 'tokens.json'), '{}');
+    assert.strictEqual((m.local('atlassian')!.env as EntryEnv).MCP_REMOTE_CONFIG_DIR, path.join(m.old, 'sign-in'));
+    fs.mkdirSync(path.join(m.old, 'sign-in', 'mcp-remote-v1'), { recursive: true });
+    fs.writeFileSync(path.join(m.old, 'sign-in', 'mcp-remote-v1', 'tokens.json'), '{}');
     const p = m.change();
-    assert.ok(p.steps.some((s) => s.op === 'move-root-file' && s.from === path.join(m.old, 'oauth')), p.steps.map((s) => s.op).join());
+    assert.ok(p.steps.some((s) => s.op === 'move-root-file' && s.from === path.join(m.old, 'sign-in')), p.steps.map((s) => s.op).join());
     const { r, text } = m.run(p, 'tmp2');
     assert.strictEqual(r.failed, null, text);
-    assert.ok(fs.existsSync(path.join(m.fresh, 'oauth', 'mcp-remote-v1', 'tokens.json')) && !fs.existsSync(path.join(m.old, 'oauth')));
-    assert.strictEqual((m.local('atlassian')!.env as EntryEnv).MCP_REMOTE_CONFIG_DIR, path.join(m.fresh, 'oauth'));
-    assert.strictEqual(m.cursor().atlassian.env.MCP_REMOTE_CONFIG_DIR, path.join(m.fresh, 'oauth'));
+    assert.ok(fs.existsSync(path.join(m.fresh, 'sign-in', 'mcp-remote-v1', 'tokens.json')) && !fs.existsSync(path.join(m.old, 'sign-in')));
+    assert.strictEqual((m.local('atlassian')!.env as EntryEnv).MCP_REMOTE_CONFIG_DIR, path.join(m.fresh, 'sign-in'));
+    assert.strictEqual(m.cursor().atlassian.env.MCP_REMOTE_CONFIG_DIR, path.join(m.fresh, 'sign-in'));
 });
 
 // ---- the rename: install and configure wait for the move (spec D3) ------------------------------------------------

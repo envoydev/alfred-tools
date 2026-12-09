@@ -20,7 +20,7 @@ export const EXIT_CODE = { ok: 0, failed: 1, usage: 2 } as const;
 export const LINE = {
     signedIn: 'signed in',
     notSharedForm: 'not the shared sign-in form (mcp-remote with its sign-in folder) - nothing to sign in',
-    notNamed: "the sign-in form of 0.12 or earlier, whose client shows as 'MCP CLI Proxy' - run /alfred-tools:update first (sign-in-name)",
+    notNamed: "an older sign-in form, whose client shows an app name ('MCP CLI Proxy' up to 0.12, 'Claude Code' in 0.13.1-0.13.2) - run /alfred-tools:update first (sign-in-name)",
     noTokens: 'the client finished but no sign-in was stored',
 } as const;
 // the lines mcp-remote writes to stderr (docs/sources.md, mcp-remote-client): the authorize block, whose next line is

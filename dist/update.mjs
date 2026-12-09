@@ -160,7 +160,7 @@ var require_mcp_bridge = __commonJS({
     var os3 = __require("node:os");
     var path39 = __require("node:path");
     var { spawn } = __require("node:child_process");
-    var BRIDGE_VERSION5 = 6;
+    var BRIDGE_VERSION5 = 7;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -171,7 +171,10 @@ var require_mcp_bridge = __commonJS({
     var ENV_PREFIX = "PT_BRIDGE_H";
     var SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
     var ARG_RULE = /^[A-Za-z0-9_./:@+,=${}-]+$/;
-    var CLIENT_METADATA = ["--static-oauth-client-metadata", '{"client_name":"Claude Code"}'];
+    var CLIENT_FLAG = "--static-oauth-client-metadata";
+    var CLIENT_NAMELESS = '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}';
+    var CLIENT_NAMED = '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}';
+    var CLIENT_NAMED_PATH = /\/api\/v4\/mcp\/?$/;
     var PLACEHOLDER2 = /^\{([^{}?]*)(\?)?\}$/;
     var USAGE = "usage: node mcp-bridge.js <url template> <KEY_NAME> <SCHEME> <package@version> [<root>] [--header NAME=VAR | --header NAME:value]...";
     var PLAIN = "is not a plain name (letters, digits, _ . -)";
@@ -189,6 +192,9 @@ var require_mcp_bridge = __commonJS({
       const segments = m[2] ? m[2].split("/").slice(1) : [];
       if (segments.some((s) => !PLACEHOLDER2.test(s) && /[{}?#]/.test(s))) return null;
       return { origin: m[1], segments };
+    }
+    function clientMetadataOf(url) {
+      return [CLIENT_FLAG, CLIENT_NAMED_PATH.test(String(url).split(/[?#]/)[0]) ? CLIENT_NAMED : CLIENT_NAMELESS];
     }
     function templateNames3(template) {
       const parts = partsOf(template);
@@ -310,7 +316,7 @@ var require_mcp_bridge = __commonJS({
       }
       const tail = ["-y", pkg, filled.url, "--header", "Authorization:${PT_BRIDGE_AUTH}", ...pairArgs, "--transport", "http-only"];
       if (tail.some((a) => !ARG_RULE.test(a))) return { error: USAGE };
-      tail.push(...CLIENT_METADATA);
+      tail.push(...clientMetadataOf(filled.url));
       const win = platform === "win32";
       return {
         url: filled.url,
@@ -401,7 +407,7 @@ var require_mcp_bridge = __commonJS({
       child.on("exit", (code, signal) => process.exit(signal ? 1 : code === null ? 1 : code));
     }
     if (__require.main === module) main();
-    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION5, CLIENT_METADATA, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames3, fillTemplate, launch, runChain, parseRun, runLaunch };
+    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION5, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames3, fillTemplate, launch, runChain, parseRun, runLaunch };
   }
 });
 
@@ -482,7 +488,7 @@ var SHELL_RUN_PATTERN = /^(npm|npx)$/;
 var CLI_TIMEOUT_MS = 12e4;
 var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 var BRIDGE_WHY = "fills a hosted URL or starts a stdio server with its key from .mcps-secrets each time the server starts";
-var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
+var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
 var ROOT_NAME = ".alfred-tools";
 var FORMER_ROOT_NAME = ".preferred-tools";
 var ALFRED_DATA = ".alfred";
@@ -1061,7 +1067,13 @@ var SCRIPT_FILE = /\.[cm]?js$/i;
 var FOREIGN_HELPER_FILE = /^mcp-headers-.+\.[cm]?js$/i;
 var HEADER_FLAG = "--header";
 var PAIR_SEPARATOR = /[=:]/;
-var SIGN_IN_CLIENT = { flag: "--static-oauth-client-metadata", name: "Claude Code", metadata: '{"client_name":"Claude Code"}' };
+var SIGN_IN_CLIENT = {
+  flag: "--static-oauth-client-metadata",
+  name: "Claude Code",
+  nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
+  named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
+  namedPath: /\/api\/v4\/mcp\/?$/
+};
 
 // scripts/entries/launcher.ts
 var isNodeCommand = (command) => path7.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
@@ -1269,25 +1281,32 @@ function mcpRemotePackage(catalog) {
 }
 function signInFormOf(url, root2, catalog, context) {
   const packageSpec = mcpRemotePackage(catalog);
-  const args = ["-y", `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata];
+  const args = ["-y", `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
   const platform = context?.platform ?? "";
   const launch = platform === "win32" ? { command: "cmd", args: ["/c", "npx", ...args] } : { command: "npx", args };
   return { type: "stdio", ...launch, env: { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, platform) } };
 }
+function signInMetadataOf(url) {
+  return SIGN_IN_CLIENT.namedPath.test(url.split(/[?#]/)[0] ?? url) ? SIGN_IN_CLIENT.named : SIGN_IN_CLIENT.nameless;
+}
+function signInLabelOf(url) {
+  return signInMetadataOf(url) === SIGN_IN_CLIENT.named ? `as '${SIGN_IN_CLIENT.name}' (the server needs a name)` : "with no app name";
+}
 var signInHomeOf = (root2, platform) => pathFor(platform).join(root2, FILES.signInHome);
 function signInRootOf(dir) {
-  const parts = slashes(dir).split("/");
-  if (parts.at(-1) !== FILES.signInHome) return dir;
-  return dir.slice(0, dir.length - FILES.signInHome.length - 1);
+  const last = slashes(dir).split("/").at(-1) ?? "";
+  if (last !== FILES.signInHome && last !== FILES.namedSignInHome) return dir;
+  return dir.slice(0, dir.length - last.length - 1);
 }
-function isNamedSignIn(entry) {
+function isCurrentSignIn(entry) {
   const parts = signInParts(entry);
   if (!entry || !parts) return false;
   const args = (entry.args || []).map(String);
   const at2 = args.indexOf(SIGN_IN_CLIENT.flag);
-  return at2 >= 0 && args[at2 + 1] === SIGN_IN_CLIENT.metadata && signInRootOf(parts.dir) !== parts.dir;
+  const last = slashes(parts.dir).split("/").at(-1);
+  return at2 >= 0 && args[at2 + 1] === signInMetadataOf(parts.url) && last === FILES.signInHome;
 }
-function namedSignInOf(entry, options) {
+function currentSignInOf(entry, options) {
   const parts = signInParts(entry);
   if (!entry || !parts) return null;
   const url = options.url ?? parts.url;
@@ -1301,7 +1320,7 @@ function namedSignInOf(entry, options) {
     kept.push(args[index] === parts.url ? url : String(args[index]));
   }
   const root2 = options.root ?? signInRootOf(parts.dir);
-  return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata], env: { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, options.platform) } };
+  return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, signInMetadataOf(url)], env: { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, options.platform) } };
 }
 function signInParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
@@ -7513,27 +7532,27 @@ function cursorOnlyServers(context) {
 }
 
 // scripts/fix/sign-in-name.ts
-var WHY = `mcp-remote names its OAuth client 'MCP CLI Proxy' unless told otherwise, and a service shows that name beside yours on what it writes`;
+var WHY = `its sign-in registers an app name ('MCP CLI Proxy', or 'Claude Code' in 0.13.1-0.13.2), and a service shows that name beside yours on what it writes`;
 function coveredOAuth(context, row, route) {
   const routeDefinition = routeOf(context, { rowId: row, route });
   return Boolean(row && route === "remote" && fixRowOf(context, FIX_ID.signInName).tool.includes(row) && routeDefinition?.keyless === "oauth");
 }
-function unnamedText(context, row, route, entry, what = "") {
+function olderText(context, row, route, entry, what = "") {
   const parts = signInParts(entry);
-  if (!coveredOAuth(context, row, route) || !parts || isNamedSignIn(entry)) return null;
+  if (!coveredOAuth(context, row, route) || !parts || isCurrentSignIn(entry)) return null;
   const pathApi = pathFor(context.platform);
-  return `${what}${WHY} - it registers as '${SIGN_IN_CLIENT.name}' now, from a new sign-in in ${pathApi.join(signInHomeOf(parts.dir, context.platform), FILES.signIns)}/ (sign in once more); ${pathApi.join(parts.dir, FILES.signIns)}/ holds the old sign-in, unused`;
+  return `${what}${WHY} - it registers ${signInLabelOf(parts.url)} now, from a new sign-in in ${pathApi.join(signInHomeOf(signInRootOf(parts.dir), context.platform), FILES.signIns)}/ (sign in once more); ${pathApi.join(parts.dir, FILES.signIns)}/ holds the old sign-in, unused`;
 }
 function signInNameDetect(context) {
-  const named = registrationsOf(context, FIX_ID.signInName).flatMap((registration) => {
-    const found = unnamedText(context, registration.rowId, registration.route, registration.entry);
+  const older = registrationsOf(context, FIX_ID.signInName).flatMap((registration) => {
+    const found = olderText(context, registration.rowId, registration.route, registration.entry);
     return found ? [finding(FIX_ID.signInName, registration, found, { route: registration.route })] : [];
   });
   const inherited = inheritedOf(context, fixRowOf(context, FIX_ID.signInName).tool).flatMap((registration) => {
-    const found = unnamedText(context, registration.rowId, registration.route, registration.entry);
+    const found = olderText(context, registration.rowId, registration.route, registration.entry);
     return found ? [finding(FIX_ID.signInName, registration, found, { route: registration.route, blocked: `run /alfred-tools:update in ${fromHere(context.inventory, registration.from)}` })] : [];
   });
-  return [...named, ...inherited, ...httpFindings(context), ...cursorOnlyFindings2(context)];
+  return [...older, ...inherited, ...httpFindings(context), ...cursorOnlyFindings2(context)];
 }
 function httpFindings(context) {
   const resolved = rootsOf(context);
@@ -7548,29 +7567,29 @@ function httpFindings(context) {
     if (!root2) return [];
     const pathApi = pathFor(context.platform);
     const folder = pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns);
-    const found = `each app signs in to it on its own - it moves to one sign-in for Claude Code and Cursor in ${folder}/, its client named '${SIGN_IN_CLIENT.name}' (sign in once more)`;
+    const found = `each app signs in to it on its own - it moves to one sign-in for Claude Code and Cursor in ${folder}/, its client registered ${signInLabelOf(entry.url)} (sign in once more)`;
     const unignored = gitIgnores(pathApi.join(folder, SIGN_IN_PROBE)) === false;
     return [finding(FIX_ID.signInName, registration, found, { route: registration.route, path: root2, ...unignored ? { blocked: `git would commit ${folder}/ - run /alfred-tools:fix (root-ignore) first` } : {} })];
   });
 }
 function cursorOnlyFindings2(context) {
   return cursorOnlyServers(context).flatMap(({ server, file }) => {
-    const found = server.entry ? unnamedText(context, server.row ?? null, server.route ?? null, server.entry, "kept for Cursor alone, ") : null;
+    const found = server.entry ? olderText(context, server.row ?? null, server.route ?? null, server.entry, "kept for Cursor alone, ") : null;
     if (!found) return [];
     const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
     return [finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope) })];
   });
 }
 function signInNameFix(entry, finding2, context) {
-  const named = namedSignInOf(entry, { platform: context.platform });
+  const named = currentSignInOf(entry, { platform: context.platform });
   if (named) return named;
   if (entry.type !== "http" || !entry.url) throw new Error(`${finding2.name}: neither a sign-in form nor plain http any more - nothing written`);
   const formed = signInFormOf(entry.url, fieldOf(finding2, "path"), context.catalog, { platform: context.platform });
   return Object.hasOwn(entry, "alwaysLoad") ? { ...formed, alwaysLoad: entry["alwaysLoad"] } : formed;
 }
 function signInNameCursorSteps(finding2, context) {
-  const move = (entry) => isNamedSignIn(entry) ? null : namedSignInOf(entry, { platform: context.platform });
-  return listEntryMoveSteps(finding2, context, move, `its sign-in registers as '${SIGN_IN_CLIENT.name}'`);
+  const move = (entry) => isCurrentSignIn(entry) ? null : currentSignInOf(entry, { platform: context.platform });
+  return listEntryMoveSteps(finding2, context, move, "its sign-in registers with no app name");
 }
 
 // scripts/fix/atlassian-v2.ts
@@ -7593,7 +7612,7 @@ function v2UrlOf(context) {
 function movedOf(entry, context) {
   if (!v1UrlOf(entry)) return null;
   const url = v2UrlOf(context);
-  if (signInParts(entry)) return namedSignInOf(entry, { url, platform: context.platform });
+  if (signInParts(entry)) return currentSignInOf(entry, { url, platform: context.platform });
   return { ...entry, url };
 }
 var textOf3 = (url, target, what = "") => `${what}it uses Atlassian's v1 endpoint ${url} - v2 is the recommended one, and from 2027-03-01 a v1 connection serves v2's tools, where a client may have to sign in afresh; it moves to ${target} now, and you sign in once more`;
@@ -8682,12 +8701,12 @@ function pickCursor(base, answers, built, context, catalog, out) {
     }
     if (clients.includes("cursor") && root2) {
       const url = required(httpUrl, `${row.id}: its hosted route has no URL`);
-      entry = namedSignInOf(was ? entry : null, { url, root: root2, platform: context.platform }) ?? signInFormOf(url, root2, catalog, context);
+      entry = currentSignInOf(was ? entry : null, { url, root: root2, platform: context.platform }) ?? signInFormOf(url, root2, catalog, context);
       delete entry.url;
       form = "signin";
       signInRoot = root2;
       const folder = pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns);
-      if (current && !isNamedSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers as '${SIGN_IN_CLIENT.name}'`);
+      if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
     } else {
       if (was) entry = { type: "http", url: httpUrl };
       if (current && signInParts(current.entry)) out.notes.push(`${name}: Claude Code signs in on its own again (/mcp)`);
@@ -8900,7 +8919,7 @@ function planRootChange(answers, inventory, context, catalog, out) {
     const keepsRootContext = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope) && contextArgAt(registration.entry) >= 0 && !(registration.entry.env && registration.entry.env.SERENA_HOME && editableHome(registration.entry.env.SERENA_HOME, { platform: context.platform }).ok));
     const excludeOld = pathApi.join(used.path, FILES.macosExclude);
     const namesExclude = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope) && (registration.entry.args || [])[excludeArgAt(registration.entry, catalog.byId.get(registration.rowId)?.routes[registration.route || ""]?.excludeFile, context)] === excludeOld);
-    for (const fileName of [FILES.list, FILES.serenaContext, FILES.signIns, FILES.signInHome, FILES.macosExclude]) {
+    for (const fileName of [FILES.list, FILES.serenaContext, FILES.signIns, FILES.signInHome, FILES.namedSignInHome, FILES.macosExclude]) {
       const from = pathApi.join(used.path, fileName);
       if (fileName === FILES.list && (!list || list.note || list.old || list.file !== from)) continue;
       if (fileName === FILES.serenaContext && !keepsRootContext) continue;

@@ -764,7 +764,7 @@ const listed = (root: string, servers: [string, string, unknown][]) => writeJson
 test('the fix rows update applies are the ones marked upgrade, each with the version that brought its way', () =>
 {
     const catalog = load();
-    assert.deepStrictEqual(catalog.fixes.filter((f) => f.upgrade).map((f) => [f.id, f.upgrade]), [['root-move', '0.5.0'], ['root-repoint', '0.5.0'], ['context7-key-env', '0.7.0'], ['sentry-auth-env', '0.7.0'], ['context7-always-load', '0.11.0'], ['key-to-launcher', '0.7.0'], ['serena-context', '0.5.0'], ['serena-base-modes', '0.5.0'], ['serena-project-folder', '0.6.0'], ['list-import', '0.5.0'], ['retired-plugin', '0.5.0'], ['retired-server', '0.7.0'], ['read-guard', '0.5.0'], ['start-timeout', '0.7.0'], ['key-to-helper', '0.2.0'], ['helper-foreign', '0.6.0'], ['helper-foreign-file', '0.8.0'], ['root-ignore', '0.2.0'], ['project-relative-path', '0.3.0'], ['mcp-order', '0.3.0'], ['sign-in-name', '0.13.1'], ['atlassian-v2', '0.13.2']]);
+    assert.deepStrictEqual(catalog.fixes.filter((f) => f.upgrade).map((f) => [f.id, f.upgrade]), [['root-move', '0.5.0'], ['root-repoint', '0.5.0'], ['context7-key-env', '0.7.0'], ['sentry-auth-env', '0.7.0'], ['context7-always-load', '0.11.0'], ['key-to-launcher', '0.7.0'], ['serena-context', '0.5.0'], ['serena-base-modes', '0.5.0'], ['serena-project-folder', '0.6.0'], ['list-import', '0.5.0'], ['retired-plugin', '0.5.0'], ['retired-server', '0.7.0'], ['read-guard', '0.5.0'], ['start-timeout', '0.7.0'], ['key-to-helper', '0.2.0'], ['helper-foreign', '0.6.0'], ['helper-foreign-file', '0.8.0'], ['root-ignore', '0.2.0'], ['project-relative-path', '0.3.0'], ['mcp-order', '0.3.0'], ['sign-in-name', '0.13.3'], ['atlassian-v2', '0.13.2']]);
 });
 
 test('update offers the new ways to pass data that fix knows - a 0.1.x key header, a relative project path - and applies them after the pins, by registration', async () =>
@@ -1047,8 +1047,8 @@ test('update moves the shared form\'s mcp-remote pin in Claude Code', async () =
         assert.strictEqual(a.code, 0, a.text);
         const e = serverOf(accountOf(w).mcpServers, 'atlassian');
         assert.ok(e.args?.includes('mcp-remote@0.18.0'), JSON.stringify(e));
-        assert.strictEqual(e.env?.['MCP_REMOTE_CONFIG_DIR'], path.join(w.home, '.alfred-tools', 'oauth'));
-        assert.deepStrictEqual(e.args?.slice(-2), ['--static-oauth-client-metadata', '{"client_name":"Claude Code"}'], 'the pin move keeps the client name');
+        assert.strictEqual(e.env?.['MCP_REMOTE_CONFIG_DIR'], path.join(w.home, '.alfred-tools', 'sign-in'));
+        assert.deepStrictEqual(e.args?.slice(-2), ['--static-oauth-client-metadata', '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}'], 'the pin move keeps the client metadata');
     }
     finally { w.clean(); }
 });
@@ -1356,7 +1356,7 @@ test('accepting it prints the plan notes, hands its fetch on and states each mov
         assert.ok(a.text.includes(`adds MCP_TIMEOUT=90000 to env in ${settingsFile}`), a.text);
         assert.ok(a.text.includes(`to permissions.deny in ${settingsFile}`), a.text);
         assert.match(a.text, /note {3}atlassian: sign in once more/);
-        assert.ok(a.text.includes(`atlassian: now the shared sign-in in ${path.join(root, 'oauth', 'mcp-remote-v1')}/ (Cursor added) - sign-in not done yet`), a.text);
+        assert.ok(a.text.includes(`atlassian: now the shared sign-in in ${path.join(root, 'sign-in', 'mcp-remote-v1')}/ (Cursor added) - sign-in not done yet`), a.text);
         assert.ok(!a.text.includes('serena: now the shared sign-in'), 'a server that does not move is not stated');
         const job = readFetchJob(path.join(tmp, 'fetch.json'));
         const launch = (name: string) => stepNamed(job, name).argv.join(' ');

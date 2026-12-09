@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import * as account from '../core/account.ts';
 import { shimOfLaunch, spawnArgs } from '../core/cmd-line.ts';
-import { isNamedSignIn, signInParts } from '../entries/sign-in.ts';
+import { isCurrentSignIn, signInParts } from '../entries/sign-in.ts';
 import { watchAuthorize } from './authorize-link.ts';
 import { failureOf, signInCommand, tokensFileOf } from './sign-in.ts';
 import { KILL_GRACE_MS, LINE, RUN_TIMEOUT_MS, SIGNAL_EXIT_CODE, STDERR_GRACE_MS, TASKKILL_TREE, TIMEOUT_ERROR_CODE } from './constants.ts';
@@ -96,7 +96,7 @@ export async function signIn(name: string, scope: string, { env, run, project = 
     const launch = signInCommand(entry, process.platform);
     const parts = signInParts(entry);
     if (!launch || !parts) return { ok: false, line: LINE.notSharedForm };
-    if (!isNamedSignIn(entry)) return { ok: false, line: LINE.notNamed };
+    if (!isCurrentSignIn(entry)) return { ok: false, line: LINE.notNamed };
     const watch = watchAuthorize();
     const onStderrLine = (line: string) =>
     {

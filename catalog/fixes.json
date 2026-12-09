@@ -875,16 +875,16 @@
     },
     {
       "id": "sign-in-name",
-      "upgrade": "0.13.1",
+      "upgrade": "0.13.3",
       "tool": ["gitlab", "atlassian", "sentry"],
       "os": ["darwin", "linux", "win32"],
       "kind": "registration",
-      "symptom": "a keyless OAuth server set up for Claude Code and Cursor runs mcp-remote, which names its OAuth client 'MCP CLI Proxy' unless told otherwise, so what it writes shows that name beside the user's; since 0.13.1 the one shared sign-in registers its client as 'Claude Code', from a new sign-in in <root>/oauth/, and 0.13.0's plain http entry for both apps moves back onto it",
+      "symptom": "a keyless OAuth server set up for Claude Code and Cursor runs mcp-remote, which names its OAuth client 'MCP CLI Proxy' unless told otherwise (0.13.1-0.13.2: 'Claude Code'), so what it writes shows that name beside the user's; since 0.13.3 the one shared sign-in registers its client with no app name and a local link (GitLab, which refuses an empty name, as 'Claude Code'), from a new sign-in in <root>/sign-in/, and 0.13.0's plain http entry for both apps moves back onto it",
       "detect": "signInNameDetect",
       "fix": "signInNameFix",
       "steps": "signInNameCursorSteps",
-      "verifiedOn": "this build: tests/sign-in-name.test.ts, and the matrix's shared sign-in case against mcp-remote 0.17.2 (2026-12-09)",
-      "source": "docs/sources.md 'mcp-remote - the name a service sees (read 2026-12-09, the npm tarballs of 0.16.7 and 0.17.2)'; the user's rulings, 2026-12-09 ('this program is exists to have single login for both Cursor and Claude', 'YOU MUST BE SURE THAT RESTORING WILL NOT USE THAT \"MCP PROXY\"')"
+      "verifiedOn": "this build: tests/sign-in-name.test.ts, and the matrix's shared sign-in case against mcp-remote 0.17.2 (2026-12-10)",
+      "source": "docs/sources.md 'mcp-remote - the name a service sees (read 2026-12-09, the npm tarballs of 0.16.7 and 0.17.2)' and 'Empty client name - what the registration endpoints accept (2026-12-10)'; the user's rulings, 2026-12-09 and 2026-12-10 ('this program is exists to have single login for both Cursor and Claude', 'make that name empty instead of Claude Code')"
     },
     {
       "id": "atlassian-v2",

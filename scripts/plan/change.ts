@@ -69,7 +69,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         const excludeOld = pathApi.join(used.path, roots.FILES.macosExclude);
         const namesExclude = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
             && (registration.entry.args || [])[excludeArgAt(registration.entry, catalog.byId.get(registration.rowId)?.routes[registration.route || '']?.excludeFile, context)] === excludeOld);
-        for (const fileName of [roots.FILES.list, roots.FILES.serenaContext, roots.FILES.signIns, roots.FILES.signInHome, roots.FILES.macosExclude])
+        for (const fileName of [roots.FILES.list, roots.FILES.serenaContext, roots.FILES.signIns, roots.FILES.signInHome, roots.FILES.namedSignInHome, roots.FILES.macosExclude])
         {
             const from = pathApi.join(used.path, fileName);
             if (fileName === roots.FILES.list && (!list || list.note || list.old || list.file !== from)) continue;

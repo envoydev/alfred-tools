@@ -84,7 +84,7 @@ export function renderPlan(plan: Plan): string
     if (plan.keys.length) lines.push('', ...plan.keys.map(keyLine));
     if ((plan.reconnect || []).length) lines.push('', ...plan.reconnect.map(reconnectLine));
     // the shared sign-in (D5) opens the browser at the first start in either app; the rest sign in through /mcp
-    for (const oauthEntry of plan.oauth) if (oauthEntry.signin) lines.push('', `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(signInHomeOf(oauthEntry.root, plan.os), roots.FILES.signIns)}/ and serves both, its client named '${SIGN_IN_CLIENT.name}'.`);
+    for (const oauthEntry of plan.oauth) if (oauthEntry.signin) lines.push('', `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(signInHomeOf(oauthEntry.root, plan.os), roots.FILES.signIns)}/ and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}').`);
     const viaMcp = plan.oauth.filter((candidate) => !candidate.signin);
     if (viaMcp.length) lines.push('', `OAuth: run /mcp once in a session to log in to ${viaMcp.map((oauthEntry) => oauthEntry.name).join(', ')}.`);
     if (plan.dangerous.length) lines.push('', ...plan.dangerous.map((dangerous) => `Code-running tool on '${dangerous.name}': ${dangerous.tools.map((tool) => `${tool.tool} (${tool.why})`).join('; ')}. This plugin adds no guard.`));

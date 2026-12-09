@@ -68,7 +68,7 @@ var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
 var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
 var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
 var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
-var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
+var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
 var MCP_JSON = ".mcp.json";
 
 // scripts/core/account.ts
@@ -193,20 +193,25 @@ function spawnArgs(command, args, platform, shim) {
 var slashes = (pathText) => pathText.replace(/\\/g, "/");
 
 // scripts/entries/constants.ts
-var SIGN_IN_CLIENT = { flag: "--static-oauth-client-metadata", name: "Claude Code", metadata: '{"client_name":"Claude Code"}' };
+var SIGN_IN_CLIENT = {
+  flag: "--static-oauth-client-metadata",
+  name: "Claude Code",
+  nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
+  named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
+  namedPath: /\/api\/v4\/mcp\/?$/
+};
 
 // scripts/entries/sign-in.ts
-function signInRootOf(dir) {
-  const parts = slashes(dir).split("/");
-  if (parts.at(-1) !== FILES.signInHome) return dir;
-  return dir.slice(0, dir.length - FILES.signInHome.length - 1);
+function signInMetadataOf(url) {
+  return SIGN_IN_CLIENT.namedPath.test(url.split(/[?#]/)[0] ?? url) ? SIGN_IN_CLIENT.named : SIGN_IN_CLIENT.nameless;
 }
-function isNamedSignIn(entry) {
+function isCurrentSignIn(entry) {
   const parts = signInParts(entry);
   if (!entry || !parts) return false;
   const args = (entry.args || []).map(String);
   const at = args.indexOf(SIGN_IN_CLIENT.flag);
-  return at >= 0 && args[at + 1] === SIGN_IN_CLIENT.metadata && signInRootOf(parts.dir) !== parts.dir;
+  const last = slashes(parts.dir).split("/").at(-1);
+  return at >= 0 && args[at + 1] === signInMetadataOf(parts.url) && last === FILES.signInHome;
 }
 function signInParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
@@ -251,7 +256,7 @@ var EXIT_CODE = { ok: 0, failed: 1, usage: 2 };
 var LINE = {
   signedIn: "signed in",
   notSharedForm: "not the shared sign-in form (mcp-remote with its sign-in folder) - nothing to sign in",
-  notNamed: "the sign-in form of 0.12 or earlier, whose client shows as 'MCP CLI Proxy' - run /alfred-tools:update first (sign-in-name)",
+  notNamed: "an older sign-in form, whose client shows an app name ('MCP CLI Proxy' up to 0.12, 'Claude Code' in 0.13.1-0.13.2) - run /alfred-tools:update first (sign-in-name)",
   noTokens: "the client finished but no sign-in was stored"
 };
 var AUTHORIZE_MARKER = "Please authorize this client by visiting:";
@@ -301,7 +306,7 @@ import path3 from "node:path";
 function signInCommand(entry, platform) {
   const parts = signInParts(entry);
   if (!parts) return null;
-  const args = [...NPX_FLAGS, parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS), SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata];
+  const args = [...NPX_FLAGS, parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS), SIGN_IN_CLIENT.flag, signInMetadataOf(parts.url)];
   const [shell, runFlag] = CMD_RUN;
   const launch = platform === "win32" ? { command: shell, args: [runFlag, NPX, ...args] } : { command: NPX, args };
   const env = {};
@@ -391,7 +396,7 @@ async function signIn(name, scope, { env, run, project = process.cwd(), print = 
   const launch = signInCommand(entry, process.platform);
   const parts = signInParts(entry);
   if (!launch || !parts) return { ok: false, line: LINE.notSharedForm };
-  if (!isNamedSignIn(entry)) return { ok: false, line: LINE.notNamed };
+  if (!isCurrentSignIn(entry)) return { ok: false, line: LINE.notNamed };
   const watch = watchAuthorize();
   const onStderrLine = (line) => {
     const link = watch.feed(line);

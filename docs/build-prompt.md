@@ -474,6 +474,13 @@ Quoted in order (typos kept):
     WILL NOT USE THAT "MCP PROXY"'. So ruling 12 stands, and mcp-remote registers its client as 'Claude Code' through
     `--static-oauth-client-metadata`, from `<root>/oauth/` so the client is made afresh; the `sign-in-name` upgrade
     moves the 0.12 and 0.13.0 forms. The matrix (M3) reads the registration the vendor receives.
+15. No app name, 2026-12-10 (0.13.3): the user wants no name at all - 'all the data must be handled as user which is
+    logged in in the same manner like it was a connection directly', then 'make that name empty instead of Claude
+    Code'. The client metadata is now an empty `client_name`, `client_uri` `http://localhost` (mcp-remote's own is its
+    project link, and an empty one fails the SDK's URL check) and empty `software_id` and `software_version`, from a
+    new folder `<root>/sign-in/`, since a saved client is reused. Atlassian and Sentry accept it; GitLab refuses an
+    empty name and prefixes its own label, so a GitLab URL (`/api/v4/mcp`) keeps 'Claude Code' (`docs/sources.md`,
+    'Empty client name'). Whether Jira then shows the user alone is NOT RUN: it needs the user's account.
 
 What 0.5.0 builds on them:
 
@@ -487,8 +494,8 @@ What 0.5.0 builds on them:
   Cursor once per root when Cursor is found.
 - **Hosted routes.** A keyed route keeps Claude Code's `headersHelper` form; Cursor, which ignores the helper, gets the
   bridge form. A keyless OAuth route set up for both apps runs mcp-remote in both with `MCP_REMOTE_CONFIG_DIR` set to
-  the root's `oauth/`, so one sign-in in `<root>/oauth/mcp-remote-v1/` serves both, its client named 'Claude Code'
-  (rulings 12 and 14, F13). Where git would commit that folder
+  the root's `sign-in/`, so one sign-in in `<root>/sign-in/mcp-remote-v1/` serves both, its client registered with
+  no app name (rulings 12, 14 and 15, F13). Where git would commit that folder
   the server stays Claude Code only. The deny rules `Read(//**/mcp-remote-v1/**)` and `Read(//**/.mcps-secrets)` go in
   the user's Claude Code settings (ruling 13, F15).
 - **Stdio keyed routes** reach Cursor at global scope only, since a local-scope copy would put the key in a project file.

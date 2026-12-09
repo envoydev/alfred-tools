@@ -334,15 +334,17 @@ runs [mcp-remote](https://www.npmjs.com/package/mcp-remote) in Claude Code and i
 the root, so you sign in once in the browser and both apps use it, under any Claude account of this machine user.
 
 - **The name a service shows.** mcp-remote registers its OAuth client as 'MCP CLI Proxy' unless told otherwise, and a
-  service such as a tracker shows that name beside yours on what it writes. alfred-tools registers it as 'Claude Code'.
-  From 0.12 or earlier (and 0.13.0, which gave each app its own sign-in), `/alfred-tools:update` offers `sign-in-name`:
-  the server moves to the named sign-in in a new folder, and you sign in once more. The old `<root>/mcp-remote-v1/`
+  service such as a tracker shows that name beside yours on what it writes. Since 0.13.3 alfred-tools registers it with
+  no name, a local link in place of mcp-remote's project link, and no software id. GitLab refuses an empty name and puts
+  its own '[Unverified Dynamic Application]' before any name, so a GitLab sign-in registers as 'Claude Code'.
+  From 0.13.2 or earlier, `/alfred-tools:update` offers `sign-in-name`: the server moves to the nameless sign-in in a
+  new folder, and you sign in once more. The old folder (`<root>/mcp-remote-v1/`, or `<root>/oauth/` from 0.13.1-0.13.2)
   is then unused, and you may delete it.
 - **Atlassian v2.** New installs use `https://mcp.atlassian.com/v2/mcp`, Atlassian's recommended endpoint; from
   2027-03-01 a v1 connection serves v2's tools, and a client may have to sign in afresh. For a server still on a v1
   endpoint, `/alfred-tools:update` offers `atlassian-v2`, which moves it to v2 in both apps; you sign in once more.
 
-- **Where the sign-in lives.** `<root>/oauth/mcp-remote-v1/`, one set of `<hash>_*` files per server. They are tokens: the
+- **Where the sign-in lives.** `<root>/sign-in/mcp-remote-v1/`, one set of `<hash>_*` files per server. They are tokens: the
   plugin never reads, prints or copies them, and the root's `.gitignore` keeps them out of git. Where git would commit
   that folder, the server is set up for Claude Code only until `/alfred-tools:fix` adds the line.
 - **Kept out of AI sessions.** Two deny rules in your Claude Code settings (`~/.claude/settings.json`, or
@@ -376,7 +378,7 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
   only Claude Code's start limit (30 s, or 90 s with the 'Start limit' setting above), and `/mcp` -> the server ->
   Reconnect finishes it. The update output says for each such server why its route changed (Cursor was added), where the
   sign-in is kept, and whether it is done.
-- **Signing out.** Delete that server's `<hash>_*` files in `<root>/oauth/mcp-remote-v1/`, or the folder for every server.
+- **Signing out.** Delete that server's `<hash>_*` files in `<root>/sign-in/mcp-remote-v1/`, or the folder for every server.
   The next start opens the browser again.
 - **When the sign-in fails in both apps.** A vendor can turn off the self-registration mcp-remote relies on (a GitLab
   admin can). Use a key instead: `/alfred-tools:configure <tool>` -> 'Use a key from .mcps-secrets'.

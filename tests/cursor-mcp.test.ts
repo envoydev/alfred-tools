@@ -336,8 +336,8 @@ test('bridgeFormOf is null for an entry with no helper, or a header besides the 
 
 test('signInParts reads the plugin form and returns null without MCP_REMOTE_CONFIG_DIR', () => {
     const f = signInFormOf('https://mcp.atlassian.com/v2/mcp', '/Users/me/.alfred-tools', catalog, { platform: 'darwin' });
-    assert.deepStrictEqual(f, { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, 'https://mcp.atlassian.com/v2/mcp', '--static-oauth-client-metadata', '{"client_name":"Claude Code"}'], env: { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: '/Users/me/.alfred-tools/oauth' } });
-    assert.deepStrictEqual(signInParts(f), { url: 'https://mcp.atlassian.com/v2/mcp', dir: '/Users/me/.alfred-tools/oauth', pin: `mcp-remote@${MR.version}` });
+    assert.deepStrictEqual(f, { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, 'https://mcp.atlassian.com/v2/mcp', '--static-oauth-client-metadata', '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}'], env: { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: '/Users/me/.alfred-tools/sign-in' } });
+    assert.deepStrictEqual(signInParts(f), { url: 'https://mcp.atlassian.com/v2/mcp', dir: '/Users/me/.alfred-tools/sign-in', pin: `mcp-remote@${MR.version}` });
     const { MCP_REMOTE_CONFIG_DIR: _d, ...env } = f.env;
     assert.strictEqual(signInParts({ ...f, env }), null);
     assert.strictEqual(signInParts({ command: 'npx', args: ['-y', 'mcp-remote@0.16.0', 'not a url'], env: { MCP_REMOTE_CONFIG_DIR: '/x' } }), null);
@@ -347,7 +347,7 @@ test('signInParts reads the plugin form and returns null without MCP_REMOTE_CONF
 test('on win32 the shared sign-in form is wrapped in cmd /c npx', () => {
     const f = signInFormOf('https://mcp.sentry.dev/mcp', 'C:\\Users\\me\\.alfred-tools', catalog, { platform: 'win32' });
     assert.deepStrictEqual([f.command, f.args!.slice(0, 4)], ['cmd', ['/c', 'npx', '-y', `mcp-remote@${MR.version}`]]);
-    assert.deepStrictEqual(signInParts(f), { url: 'https://mcp.sentry.dev/mcp', dir: 'C:\\Users\\me\\.alfred-tools\\oauth', pin: `mcp-remote@${MR.version}` });
+    assert.deepStrictEqual(signInParts(f), { url: 'https://mcp.sentry.dev/mcp', dir: 'C:\\Users\\me\\.alfred-tools\\sign-in', pin: `mcp-remote@${MR.version}` });
 });
 
 test('stdioKeyed sees a key in each place a route keeps it now or kept it before: Cursor is refused at Local for each (spec D0)', () => {

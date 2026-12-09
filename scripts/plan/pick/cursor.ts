@@ -6,8 +6,7 @@ import { pathFor } from '../../entries/platform.ts';
 import { existsOf } from '../../core/machine.ts';
 import { subst } from '../../entries/entry.ts';
 import { launcherParts } from '../../entries/launcher.ts';
-import { isNamedSignIn, namedSignInOf, signInFormOf, signInHomeOf, signInParts } from '../../entries/sign-in.ts';
-import { SIGN_IN_CLIENT } from '../../entries/constants.ts';
+import { isCurrentSignIn, currentSignInOf, signInFormOf, signInHomeOf, signInLabelOf, signInParts } from '../../entries/sign-in.ts';
 import { ALFRED_DATA } from '../../core/constants.ts';
 import * as roots from '../../roots/roots.ts';
 import * as cursorMcp from '../../cursor/cursor-mcp.ts';
@@ -41,13 +40,13 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
         {
             // a hosted OAuth route has a URL: the catalog's, or the sign-in's as read
             const url = required(httpUrl, `${row.id}: its hosted route has no URL`);
-            // a form read keeps its pin; it moves to the named client and the root's oauth/ folder (ruling 14)
-            entry = namedSignInOf(was ? entry : null, { url, root, platform: context.platform }) ?? signInFormOf(url, root, catalog, context);
+            // a form read keeps its pin; it moves to the current client metadata and the root's sign-in/ folder (ruling 15)
+            entry = currentSignInOf(was ? entry : null, { url, root, platform: context.platform }) ?? signInFormOf(url, root, catalog, context);
             delete entry.url;
             form = 'signin';
             signInRoot = root;
             const folder = pathApi.join(signInHomeOf(root, context.platform), roots.FILES.signIns);
-            if (current && !isNamedSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers as '${SIGN_IN_CLIENT.name}'`);
+            if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
         }
         else
         {

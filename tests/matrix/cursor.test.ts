@@ -159,7 +159,7 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
         const c = readJson(path.join(p, '.mcp.json')).mcpServers.atlassian;
         const k = readJson(path.join(p, '.cursor', 'mcp.json')).mcpServers.atlassian;
         assert.deepStrictEqual(k, c, 'Claude Code and Cursor hold the same entry');
-        assert.strictEqual(c.env.MCP_REMOTE_CONFIG_DIR, path.join(projRoot, 'oauth'), 'the sign-in folder is the project root\'s oauth/');
+        assert.strictEqual(c.env.MCP_REMOTE_CONFIG_DIR, path.join(projRoot, 'sign-in'), 'the sign-in folder is the project root\'s sign-in/');
         assert.ok(c.args.includes(`${s.base}${fakeOauth.MCP_PATH}`), JSON.stringify(c.args));
 
         // mcp-remote into the throwaway npm cache, as the command runs fetch.ts
@@ -184,14 +184,15 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
         t.diagnostic(`first start: hits ${JSON.stringify(s.hits)}, grants ${JSON.stringify(s.grants)}; browser: ${fs.existsSync(browserLog) ? fs.readFileSync(browserLog, 'utf8').trim() : 'never opened'}`);
         assert.deepStrictEqual(first.map(toolsOf), [['probe_tool'], ['probe_tool']], 'both list tools');
         assert.strictEqual(s.hits['/authorize'], 1, 'one sign-in for the two starts');
-        // the client the vendor registered - the name a service shows beside the user's (ruling 14)
+        // the client the vendor registered - the name a service shows beside the user's (rulings 14, 15)
         t.diagnostic(`registrations: ${JSON.stringify(s.registrations)}`);
         assert.ok(s.registrations.length >= 1, 'mcp-remote registered a client');
-        assert.deepStrictEqual(s.registrations.map((meta) => meta['client_name']), s.registrations.map(() => 'Claude Code'), 'every registration is named Claude Code');
-        assert.ok(!JSON.stringify(s.registrations).includes('MCP CLI'), 'no registration carries mcp-remote\'s own name');
+        assert.deepStrictEqual(s.registrations.map((meta) => meta['client_name']), s.registrations.map(() => ''), 'every registration has no app name');
+        assert.deepStrictEqual(s.registrations.map((meta) => meta['client_uri']), s.registrations.map(() => 'http://localhost'), 'a local link, not mcp-remote\'s project link');
+        assert.ok(!/MCP CLI|modelcontextprotocol|Claude Code/.test(JSON.stringify(s.registrations)), `no registration names an app: ${JSON.stringify(s.registrations)}`);
 
         // 2. the tokens are mcp-remote's files in the root, ignored by git, and sessions are denied them
-        const store = path.join(projRoot, 'oauth', 'mcp-remote-v1');
+        const store = path.join(projRoot, 'sign-in', 'mcp-remote-v1');
         const names = fs.readdirSync(store); // names only - never opened
         assert.ok(names.some((n) => n.endsWith('_tokens.json')), `a tokens file in ${store}: ${names.join(', ')}`);
         const ignored = spawnSync('git', ['check-ignore', '-q', path.join(store, names.find((n) => n.endsWith('_tokens.json'))!)], { cwd: p });
@@ -227,8 +228,8 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
 
 // M5's sign-in part (spec M5): on Windows the shared sign-in entry, with the `cmd /c npx` wrapper and a Windows
 // MCP_REMOTE_CONFIG_DIR, starts and registers its client with the stub under the name it carries - the JSON value passes
-// cmd's quoting whole (ruling 14). The sign-in itself is M3's, on macOS.
-test('M5 Windows: the shared sign-in entry starts through cmd /c npx and registers its client as Claude Code', { skip: skipAll || (process.platform === 'win32' ? false : 'NOT RUN: Windows only - M5 runs in the Windows VM'), timeout: START_MS }, async (t) =>
+// cmd's quoting whole (rulings 14, 15). The sign-in itself is M3's, on macOS.
+test('M5 Windows: the shared sign-in entry starts through cmd /c npx and registers its client with no app name', { skip: skipAll || (process.platform === 'win32' ? false : 'NOT RUN: Windows only - M5 runs in the Windows VM'), timeout: START_MS }, async (t) =>
 {
     const s = await fakeOauth.oauthStub({ ttl: 70 });
     try
@@ -241,7 +242,7 @@ test('M5 Windows: the shared sign-in entry starts through cmd /c npx and registe
         const c = readJson(path.join(p, '.mcp.json')).mcpServers.atlassian;
         assert.deepStrictEqual(readJson(path.join(p, '.cursor', 'mcp.json')).mcpServers.atlassian, c, 'the same entry in both apps');
         assert.ok(/cmd(\.exe)?$/i.test(c.command) && c.args.slice(0, 2).join(' ').toLowerCase() === '/c npx', `the cmd /c npx wrapper: ${JSON.stringify(c)}`);
-        assert.strictEqual(c.env.MCP_REMOTE_CONFIG_DIR, path.join(p, '.alfred-tools', 'oauth'));
+        assert.strictEqual(c.env.MCP_REMOTE_CONFIG_DIR, path.join(p, '.alfred-tools', 'sign-in'));
         if (r.report.fetchFile)
         {
             const f = await hh.fetch(r.report.fetchFile);
@@ -255,7 +256,7 @@ test('M5 Windows: the shared sign-in entry starts through cmd /c npx and registe
         await started;
         t.diagnostic(`hits ${JSON.stringify(s.hits)}; registrations ${JSON.stringify(s.registrations)}`);
         assert.ok(s.hits['/.well-known/oauth-authorization-server']! >= 1, `mcp-remote reached the metadata: ${JSON.stringify(s.hits)}`);
-        assert.deepStrictEqual(s.registrations.map((meta) => meta['client_name']), ['Claude Code'], 'the client is registered as Claude Code');
+        assert.deepStrictEqual(s.registrations.map((meta) => [meta['client_name'], meta['client_uri']]), [['', 'http://localhost']], 'the client is registered with no app name');
     }
     finally { await s.close(); }
 });

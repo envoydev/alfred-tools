@@ -116,7 +116,7 @@ Cursor is on this machine, and the <n> servers in <root> are set up for Claude C
 ```
 
 When a question's `Set them up` description names servers that move to one browser sign-in, say so with it: those
-servers leave the plain `http` route for mcp-remote with its sign-in in the root's `oauth/mcp-remote-v1/`, shared with
+servers leave the plain `http` route for mcp-remote with its sign-in in the root's `sign-in/mcp-remote-v1/`, shared with
 Cursor, and the user signs in once more before the next session starts.
 
 Pass the answer as `--input <the question's id>=<value>`: the id is `cursor-offer:<root>`, the value is the question's
@@ -161,7 +161,7 @@ the report prints `note: <dir>: read guard added - it keeps its own plugin data,
 uninstall again`: repeat it in the summary, naming the dir. A `start-timeout` offer covers those dirs too - and every profile under the home for a project-scope or parent-folder server.
 
 When a Cursor offer was taken, the report prints each plan note as `note   <text>` and, for each server moved onto the
-shared sign-in, a line `<name>: now the shared sign-in in <root>/oauth/mcp-remote-v1/ (Cursor added) - sign-in not done yet`:
+shared sign-in, a line `<name>: now the shared sign-in in <root>/sign-in/mcp-remote-v1/ (Cursor added) - sign-in not done yet`:
 repeat those lines in the summary to the user, say the route changed from `http` to the shared mcp-remote sign-in and
 why (Cursor was added), and say the sign-in is still to do while the line says 'not done yet'. The offer's servers are
 fetched in the same run's fetch file, like a pin move.

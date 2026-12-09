@@ -42,8 +42,16 @@ export const FOREIGN_HELPER_FILE = /^mcp-headers-.+\.[cm]?js$/i;
 export const HEADER_FLAG = '--header';
 export const PAIR_SEPARATOR = /[=:]/;
 
-// mcp-remote's OAuth client: registered under this name, never its own 'MCP CLI Proxy' (the user, 2026-12-09). The flag
-// overrides the client metadata mcp-remote sends when it registers (docs/sources.md, 'mcp-remote - the name a service
-// sees'); its client is saved per URL and reused whatever the flag says, so the named form keeps its sign-in in a folder
-// of its own, <root>/oauth/ (FILES.signInHome).
-export const SIGN_IN_CLIENT = { flag: '--static-oauth-client-metadata', name: 'Claude Code', metadata: '{"client_name":"Claude Code"}' } as const;
+// mcp-remote's OAuth client (ruling 15, the user, 2026-12-10: no app name at all). The flag overrides the client metadata
+// mcp-remote sends when it registers (docs/sources.md, 'mcp-remote - the name a service sees'): no name, a local link in
+// place of its project link, and no software id. A server whose registration refuses an empty name (GitLab: 'client_name
+// is too long', and it puts its own '[Unverified Dynamic Application]' before any name) keeps the name 'Claude Code'.
+// The client is saved per URL and reused whatever the flag says, so this form keeps its sign-in in a folder of its own,
+// <root>/sign-in/ (FILES.signInHome); 0.13.1-0.13.2 used <root>/oauth/ (FILES.namedSignInHome).
+export const SIGN_IN_CLIENT = {
+    flag: '--static-oauth-client-metadata',
+    name: 'Claude Code',
+    nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
+    named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
+    namedPath: /\/api\/v4\/mcp\/?$/,
+} as const;

@@ -1,5 +1,5 @@
 // One sign-in for both apps (spec D5, ruling 12): the mcp-remote form with its sign-in kept in the family's root, its
-// client registered as SIGN_IN_CLIENT.name (0.13.1, ruling 14).
+// client registered with no name (0.13.3, ruling 15; 'Claude Code' in 0.13.1-0.13.2, ruling 14).
 import { throughCmd } from '../core/cmd-line.ts';
 import { FILES } from '../core/constants.ts';
 import { pathFor, slashes } from './platform.ts';
@@ -25,37 +25,51 @@ export function mcpRemotePackage(catalog: Catalog): CatalogPackage
 export function signInFormOf(url: string, root: string, catalog: Catalog, context: { platform?: string | undefined } | null | undefined): ServerEntry
 {
     const packageSpec = mcpRemotePackage(catalog);
-    const args = ['-y', `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata];
+    const args = ['-y', `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
     const platform = context?.platform ?? '';
     const launch = platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...args] } : { command: 'npx', args };
     return { type: 'stdio', ...launch, env: { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root, platform) } };
 }
 
-// The folder mcp-remote is pointed at for a root: <root>/oauth, so its sign-ins sit in <root>/oauth/mcp-remote-v1/.
-export const signInHomeOf = (root: string, platform: string): string => pathFor(platform).join(root, FILES.signInHome);
-
-// The root a sign-in folder serves: the folder above <root>/oauth; a 0.5.0-0.12.x form points at the root itself.
-export function signInRootOf(dir: string): string
+// The client metadata a sign-in for this URL registers with: no name, unless the server refuses an empty one.
+export function signInMetadataOf(url: string): string
 {
-    const parts = slashes(dir).split('/');
-    if (parts.at(-1) !== FILES.signInHome) return dir;
-    return dir.slice(0, dir.length - FILES.signInHome.length - 1);
+    return SIGN_IN_CLIENT.namedPath.test(url.split(/[?#]/)[0] ?? url) ? SIGN_IN_CLIENT.named : SIGN_IN_CLIENT.nameless;
 }
 
-// Whether a shared sign-in entry registers its client under SIGN_IN_CLIENT.name, from a folder of that form's own.
-export function isNamedSignIn(entry: ServerEntry | null | undefined): boolean
+// What a person is told the sign-in registers as, for this URL.
+export function signInLabelOf(url: string): string
+{
+    return signInMetadataOf(url) === SIGN_IN_CLIENT.named ? `as '${SIGN_IN_CLIENT.name}' (the server needs a name)` : 'with no app name';
+}
+
+// The folder mcp-remote is pointed at for a root: <root>/sign-in, so its sign-ins sit in <root>/sign-in/mcp-remote-v1/.
+export const signInHomeOf = (root: string, platform: string): string => pathFor(platform).join(root, FILES.signInHome);
+
+// The root a sign-in folder serves: the folder above <root>/sign-in (or 0.13.1-0.13.2's <root>/oauth); a 0.5.0-0.12.x
+// form points at the root itself.
+export function signInRootOf(dir: string): string
+{
+    const last = slashes(dir).split('/').at(-1) ?? '';
+    if (last !== FILES.signInHome && last !== FILES.namedSignInHome) return dir;
+    return dir.slice(0, dir.length - last.length - 1);
+}
+
+// Whether a shared sign-in entry is in the current form: its URL's client metadata, from a folder of that form's own.
+export function isCurrentSignIn(entry: ServerEntry | null | undefined): boolean
 {
     const parts = signInParts(entry);
     if (!entry || !parts) return false;
     const args = (entry.args || []).map(String);
     const at = args.indexOf(SIGN_IN_CLIENT.flag);
-    return at >= 0 && args[at + 1] === SIGN_IN_CLIENT.metadata && signInRootOf(parts.dir) !== parts.dir;
+    const last = slashes(parts.dir).split('/').at(-1);
+    return at >= 0 && args[at + 1] === signInMetadataOf(parts.url) && last === FILES.signInHome;
 }
 
-// A shared sign-in entry as read, moved to the named form: the same launch and pin, the URL given (else its own), any
-// client metadata flag it had replaced by SIGN_IN_CLIENT's, and its folder <root>/oauth for the root given (else its own
+// A shared sign-in entry as read, moved to the current form: the same launch and pin, the URL given (else its own), any
+// client metadata flag it had replaced by the URL's, and its folder <root>/sign-in for the root given (else its own
 // root). null for an entry in another form.
-export function namedSignInOf(entry: ServerEntry | null | undefined, options: { url?: string; root?: string; platform: string }): ServerEntry | null
+export function currentSignInOf(entry: ServerEntry | null | undefined, options: { url?: string; root?: string; platform: string }): ServerEntry | null
 {
     const parts = signInParts(entry);
     if (!entry || !parts) return null;
@@ -68,7 +82,7 @@ export function namedSignInOf(entry: ServerEntry | null | undefined, options: { 
         kept.push(args[index] === parts.url ? url : String(args[index]));
     }
     const root = options.root ?? signInRootOf(parts.dir);
-    return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata], env: { ...(entry.env || {}), MCP_REMOTE_CONFIG_DIR: signInHomeOf(root, options.platform) } };
+    return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, signInMetadataOf(url)], env: { ...(entry.env || {}), MCP_REMOTE_CONFIG_DIR: signInHomeOf(root, options.platform) } };
 }
 
 // The shared sign-in form's parts: npx (through cmd /c too) running mcp-remote@<v> on an http(s) URL, with

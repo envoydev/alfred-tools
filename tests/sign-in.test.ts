@@ -18,10 +18,10 @@ import type { World } from './types.ts';
 
 const URL_OF = 'https://mcp.atlassian.com/v1/mcp';
 const CUTOFF = '2026-11-11T23:59:59Z';
-const NAMED = [SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.metadata];
-// the folder the named form points mcp-remote at: <root>/oauth (ruling 14)
-const homeOf = (root: string) => (root.includes('\\') ? `${root}\\oauth` : path.posix.join(root, 'oauth'));
-// the named shared sign-in form for a root
+const NAMED = [SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.nameless];
+// the folder the current form points mcp-remote at: <root>/sign-in (ruling 15)
+const homeOf = (root: string) => (root.includes('\\') ? `${root}\\sign-in` : path.posix.join(root, 'sign-in'));
+// the current shared sign-in form for a root
 const entryAt = (root: string, url = URL_OF, launch: { command: string; args: string[] } = { command: 'npx', args: ['-y', 'mcp-remote@0.16.0', url, ...NAMED] }): ServerEntry =>
     ({ type: 'stdio', ...launch, env: { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: homeOf(root) } });
 // the file mcp-remote 0.16.0 writes the sign-in to: <config dir>/mcp-remote-v1/<md5 of the URL>_tokens.json (docs/sources.md)
@@ -33,13 +33,13 @@ test('signInCommand builds the client line from the registration', () => {
     const posix = signInCommand(entry, 'darwin')!;
     assert.strictEqual(posix.command, 'npx');
     assert.deepStrictEqual(posix.args, ['-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', URL_OF, '--auth-timeout', '300', ...NAMED]);
-    assert.deepStrictEqual(posix.env, { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: '/work/shop/.alfred-tools/oauth' });
+    assert.deepStrictEqual(posix.env, { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: '/work/shop/.alfred-tools/sign-in' });
 
     const winEntry = entryAt('C:\\my work\\.alfred-tools', URL_OF, { command: 'cmd', args: ['/c', 'npx', '-y', 'mcp-remote@0.16.0', URL_OF, ...NAMED] });
     const win = signInCommand(winEntry, 'win32')!;
     assert.strictEqual(win.command, 'cmd');
     assert.deepStrictEqual(win.args, ['/c', 'npx', '-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', URL_OF, '--auth-timeout', '300', ...NAMED]);
-    assert.strictEqual(win.env['MCP_REMOTE_CONFIG_DIR'], 'C:\\my work\\.alfred-tools\\oauth');
+    assert.strictEqual(win.env['MCP_REMOTE_CONFIG_DIR'], 'C:\\my work\\.alfred-tools\\sign-in');
     assert.strictEqual(win.env['npm_config_before'], CUTOFF);
 
     assert.strictEqual(signInCommand({ type: 'http', url: URL_OF }, 'darwin'), null, 'a plain http entry');

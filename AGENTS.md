@@ -140,8 +140,9 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   the URL's names through the helper's reader, and passes the key to mcp-remote in its environment only.
 - **A sign-in is mcp-remote's, kept in the root** (0.5.0, the user's rulings 12 and 13, 2026-11-13). A keyless OAuth
   route set up for both apps runs mcp-remote with `MCP_REMOTE_CONFIG_DIR` set to the root, so one sign-in in
-  `<root>/oauth/mcp-remote-v1/` serves Claude Code and Cursor, its OAuth client registered as 'Claude Code' (0.13.1,
-  ruling 14: mcp-remote's own name, 'MCP CLI Proxy', showed beside the user's on what it wrote). The plugin never reads, prints or copies those files; the
+  `<root>/sign-in/mcp-remote-v1/` serves Claude Code and Cursor, its OAuth client registered with no app name (0.13.3,
+  ruling 15; 'Claude Code' in 0.13.1-0.13.2, ruling 14: mcp-remote's own name, 'MCP CLI Proxy', showed beside the
+  user's on what it wrote; GitLab, which refuses an empty name, keeps 'Claude Code'). The plugin never reads, prints or copies those files; the
   root's `.gitignore` covers the folder, and where git would commit it the server is set up for Claude Code only.
   Two `permissions.deny` rules in the user's Claude Code settings keep sessions out: `Read(//**/mcp-remote-v1/**)` and
   `Read(//**/.mcps-secrets)`. They reach Claude Code's file tools and the Bash file commands it recognizes (`cat`,
