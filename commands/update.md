@@ -1,7 +1,7 @@
 ---
 description: "Update what is behind - installed plugins and pinned MCP servers - to releases at least 7 days old, and move servers an older alfred-tools set up to the way it passes data now, after one confirmation"
 disable-model-invocation: true
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --questions --no-refresh *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --steps *)
 ---
 
 Bring what is installed up to date: every plugin on this machine, the pinned MCP servers, the files copied into each
@@ -11,11 +11,10 @@ ask. It takes no argument: one typed after the command changes nothing - say so.
 
 ## Rules
 
-- **Nothing changes before one confirmation** (step 3). `--questions --no-refresh` reads. `--check` reads too, after it
-  refreshes the installed plugins' marketplaces (`claude plugin marketplace update`) - the catalogs a plugin update is
-  compared against; it changes no install. Only `--apply` changes one, and Claude Code asks permission for that call
-  itself - `--apply` is deliberately not in `allowed-tools` - except in auto mode, where its classifier runs the call
-  with no prompt. Step 2's ask is then the only confirmation: 'All of them' names what it runs, and step 3 states it.
+- **Nothing changes before one confirmation** (step 3). `--questions --no-refresh` and `--steps` read. `--check` reads
+  too, after it refreshes the installed plugins' marketplaces; it changes no install. Only `--apply` changes one, and
+  Claude Code asks permission for it - it is not in `allowed-tools` - except in auto mode, where its classifier decides.
+  Step 2's ask is then the only confirmation: 'All of them' names what it runs, and step 3 states it.
 - **The `claude` CLI is the only writer** of `.mcp.json` and the account file; the script calls it. Never edit those files.
 - **Keys live in `.mcps-secrets` in the root folder**, filled by the user. Never ask for a key, and never read, print or
   edit a value or a sign-in token in `mcp-remote-v1/`: name the file and the name.
@@ -30,11 +29,9 @@ ask. It takes no argument: one typed after the command changes nothing - say so.
   with a plugin release.
 - A rename, a move or a route change is not an update; that is `/alfred-tools:configure`. A change in how this plugin
   passes data to a server it set up is one (the user's ruling, 2026-11-12): the check runs every `/alfred-tools:fix`
-  row marked `upgrade` in `${CLAUDE_PLUGIN_ROOT}/catalog/fixes.json` - among them a key moved to its helper, its
-  launcher or its environment, sentry's variable renamed, absolute project paths, the root's `.gitignore`, the
-  `.mcp.json` order, the deny rules, `MCP_TIMEOUT`, a retired plugin or server, and a left helper file or `.serena`
-  folder (each removal or move checked again when it runs) - offers what they find under 'New ways to pass data',
-  and applies it with fix's own code. A finding that needs the user - a key not filled yet, a folder to name - is a
+  row marked `upgrade` in `${CLAUDE_PLUGIN_ROOT}/catalog/fixes.json` - keys, paths, the root's `.gitignore`, the
+  `.mcp.json` order, the deny rules, `MCP_TIMEOUT`, retired plugins and servers, left files (each removal or move
+  checked again when it runs) - offers what they find under 'New ways to pass data', and applies it with fix's code. A finding that needs the user - a key not filled yet, a folder to name - is a
   note naming `/alfred-tools:fix`, never an offer.
 
 If a script fails to start with a `SyntaxError`, a `TypeError` that names a missing function, or an error naming a
@@ -57,15 +54,12 @@ tables: plugins, MCP servers as
 folder as `<fix id>: <what it found>`. Below them: plugins with no version to compare - a GitHub
 source's own `plugin.json` is read first, and a note says why it could not be - each offered on its own, releases held back, what was skipped (a hosted URL has no
 pin; a Docker image tag is not checked; a server on its own), and what could not be checked. Among the new ways to pass data,
-`retired-plugin` offers to uninstall a plugin the catalog no longer lists (typescript-lsp, csharp-lsp, claude-hud - they
-work in Claude Code alone), one offer per plugin and scope; one the user turned down before is not offered. Every other
-line in that section is one of the `upgrade` rows the Rules name.
+`retired-plugin` offers to uninstall a plugin the catalog no longer lists, per plugin and scope, unless turned down
+before; every other line there is an `upgrade` row the Rules name.
 
-Above the tables, a line per server changed since alfred-tools last wrote it: '<name> was changed outside
-alfred-tools' (an update starts from the registration as it is, and carries it into the list and Cursor), or
-'<name> is on the list but not in Claude Code - run /alfred-tools:fix' (update never adds it back). Last, under
-'Cursor (asked with the updates)', each root whose servers are set up for Claude Code only while Cursor is on this
-machine.
+Above the tables, a line per server changed since alfred-tools wrote it: '<name> was changed outside alfred-tools'
+(update starts from it as it is), or '<name> is on the list but not in Claude Code - run /alfred-tools:fix'. Last,
+under 'Cursor (asked with the updates)', each root set up for Claude Code only while Cursor is on this machine.
 
 Exit 3 with one line means the `claude` CLI is missing: say so and stop. When the last line is
 `alfred-tools: everything current`, say that and stop. When it is `alfred-tools: nothing to update - Cursor can be
@@ -136,12 +130,22 @@ the report names it.
 ## 3. Apply
 
 State what will change - each `current -> offered`, and each new way to pass data as its line says - and, for an MCP
-server, that its registration is removed and added again, so the server is briefly unregistered. Then run, with the
-ids picked (comma-separated), or `all` for 'All of them':
+server, that its registration is removed and added again, so the server is briefly unregistered. Then get the steps
+for the ids picked (comma-separated), or `all` for 'All of them':
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --apply <id,id | all | none> --data "${CLAUDE_PLUGIN_DATA}" [--input retired-declined=<id>~<scope>,...] [--input cursor-offer:<root>=set|declined] [--input cursor-name:<name>@<file>=replace|keep]
+node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --steps <id,id | all | none> --data "${CLAUDE_PLUGIN_DATA}"
 ```
+
+It prints `{ "steps": [{ "ids", "says" }], "notes" }`; repeat each note. Run one call per step, in order, the Bash
+tool's `description` set to its `says`, and the `--input` answers on the first call only:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/dist/update.mjs" --apply <the step's ids> --data "${CLAUDE_PLUGIN_DATA}" [--input retired-declined=<id>~<scope>,...] [--input cursor-offer:<root>=set|declined] [--input cursor-name:<name>@<file>=replace|keep]
+```
+
+Each removal - a retired plugin or server, a left helper file - is a step of its own, so auto mode judges it alone. A
+blocked step is not retried or run another way: say so, run the next, and give the user its line to run as `! <line>`.
 
 Each pin moved, and each new way to pass data, is written to every app its list entry names in the same run: the
 list takes the registration as read back, and Cursor's `mcp.json` takes the list. A copy Cursor lacks, or one edited
@@ -226,8 +230,5 @@ After a `signed in`, the summary reports that server's sign-in as 'sign-in done'
 A key helper that was edited by hand, or is newer than this plugin, is never rewritten here: the check names it, and
 `/alfred-tools:fix` (`helper-stale`) handles it.
 
-## Windows and serena
-
-A serena bump on Windows needs nothing extra here: this plugin does not patch serena's TypeScript launcher (the user's
-ruling, recorded in `${CLAUDE_PLUGIN_ROOT}/docs/sources.md`). If symbol tools fail afterwards, `/alfred-tools:fix` lists
-what it can detect.
+A serena bump on Windows needs nothing extra: this plugin does not patch serena's TypeScript launcher (a ruling in
+`docs/sources.md`); if symbol tools fail after it, `/alfred-tools:fix` lists what it detects.

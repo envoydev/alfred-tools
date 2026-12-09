@@ -7,6 +7,7 @@ import { errorMessage } from '../core/guards.ts';
 import { makeCtx, checkUpdates, renderUpdates } from './check.ts';
 import { questions } from './asks.ts';
 import { applyUpdates, notDoneLine } from './apply.ts';
+import { applySteps } from './steps.ts';
 import { EXIT_CODE, INPUT_FLAG, SWITCHES, VALUED } from './constants.ts';
 import type { Env, MachineProbe } from '../core/types.ts';
 import type { RunCli } from '../apply/types.ts';
@@ -40,7 +41,9 @@ export function parseArgs(argv: string[]): UpdateArgs
         if (args[field] !== undefined) throw new Error(`${argument} is given twice`);
         args[field] = flagValue;
     }
-    if ([args.check, args.questions, args.apply].filter(Boolean).length !== 1) throw new Error('give exactly one of --check, --questions or --apply');
+    if ([args.check, args.questions, args.apply, args.steps].filter(Boolean).length !== 1) throw new Error('give exactly one of --check, --questions, --steps or --apply');
+    // --steps reads what --questions read: it never refreshes a marketplace
+    if (args.steps) args['no-refresh'] = true;
     return args;
 }
 
@@ -48,7 +51,7 @@ export async function runUpdateCommand(argv: string[], { env = process.env, out 
 {
     let args: UpdateArgs;
     try { args = parseArgs(argv); }
-    catch (caught) { out(`update: ${errorMessage(caught)}\nusage: node dist/update.mjs --check | --questions | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]`); return EXIT_CODE.usage; }
+    catch (caught) { out(`update: ${errorMessage(caught)}\nusage: node dist/update.mjs --check | --questions | --steps <id,id|all|none> | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]`); return EXIT_CODE.usage; }
     const project = path.resolve(args.project || process.cwd());
     const projectInventory = inventory.buildInventory({ project, env, run: runCli || cli.runClaude, data: args.data || null });
     if (!projectInventory.cli || !projectInventory.cli.ok) { out('alfred-tools: the claude CLI is not on PATH - install Claude Code, then run this again.'); return EXIT_CODE.noCli; }
@@ -64,7 +67,8 @@ export async function runUpdateCommand(argv: string[], { env = process.env, out 
         if (notDone) out(`\n${notDone}`);
         return result.failed.length || result.unknown.length ? EXIT_CODE.failed : EXIT_CODE.ok;
     }
-    if (args.questions) out(JSON.stringify(questions(found), null, 2));
+    if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(',').filter(Boolean), context.catalog), null, 2));
+    else if (args.questions) out(JSON.stringify(questions(found), null, 2));
     else if (args.json) out(JSON.stringify(found, null, 2));
     else out(renderUpdates(found));
     return EXIT_CODE.ok;

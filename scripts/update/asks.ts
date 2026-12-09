@@ -47,13 +47,13 @@ export function questions(out: UpdateCheck)
 }
 
 // One offer as the pick list and 'All of them' name it: a new way to pass data by its fix, the rest by their versions.
-function offerText(item: Offer): string
+export function offerText(item: Offer): string
 {
     return item.kind === 'upgrade' ? `${item.label}: ${item.fix}` : `${item.label}: ${item.from || '?'} -> ${item.to || 'latest'}`;
 }
 
 // 'a: 1.0.0 -> 1.1.0, b: ...', the first MAX_NAMED_OFFERS of them, then ', and N more - Pick which lists each'
-function namedOffers(offers: Offer[]): string
+export function namedOffers(offers: Offer[]): string
 {
     const named = offers.slice(0, MAX_NAMED_OFFERS).map(offerText);
     const more = offers.length - named.length;

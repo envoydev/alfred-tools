@@ -3814,11 +3814,18 @@ import path18 from "node:path";
 // scripts/update/constants.ts
 var EXIT_CODE = { ok: 0, failed: 1, usage: 2, noCli: 3 };
 var SWITCHES = { "--check": "check", "--questions": "questions", "--json": "json", "--no-refresh": "no-refresh" };
-var VALUED = { "--apply": "apply", "--project": "project", "--tmp": "tmp", "--data": "data" };
+var VALUED = { "--apply": "apply", "--steps": "steps", "--project": "project", "--tmp": "tmp", "--data": "data" };
 var INPUT_FLAG = "--input";
 var MAX_HEADER_LENGTH = 12;
 var MAX_NAMED_OFFERS = 4;
 var GITHUB_SOURCE = "github";
+var REMOVAL_WORDS = Object.freeze({
+  "retired-server": "Remove the retired server",
+  "retired-plugin": "Uninstall the retired plugin",
+  "helper-foreign-file": "Delete the left key helper"
+});
+var NO_OFFER = "none";
+var ALL_OFFERS = "all";
 
 // scripts/update/offers-plugins.ts
 function bumpEntry(entry, packageName, to, cutoff) {
@@ -8153,6 +8160,32 @@ function cursorOfferAsk(cursorOffer) {
 import fs36 from "node:fs";
 import path37 from "node:path";
 
+// scripts/update/steps.ts
+function pickOffers(out, ids) {
+  const known = [...out.offers, ...out.unchecked];
+  const named = ids.filter((pickedId) => pickedId !== ALL_OFFERS && pickedId !== NO_OFFER);
+  if (!ids.includes(ALL_OFFERS)) return { picked: named.map((pickedId) => known.find((offer) => offer.id === pickedId) || pickedId), kept: [] };
+  const kept = out.offers.filter((offer) => offer.alfred && !named.includes(offer.id));
+  const everything = out.offers.filter((offer) => !kept.includes(offer));
+  const more = named.map((pickedId) => known.find((offer) => offer.id === pickedId)).filter((offer) => offer !== void 0 && !everything.includes(offer));
+  return { picked: [...everything, ...more], kept };
+}
+var keptLine = (offer) => `${offer.name} kept - alfred-code installs it; fix lists it`;
+var removalWords = (choice) => typeof choice !== "string" && choice.kind === "upgrade" && choice.fix ? REMOVAL_WORDS[choice.fix] : void 0;
+var idOf = (choice) => typeof choice === "string" ? choice : choice.id;
+function applySteps(out, ids, catalog) {
+  const { picked, kept } = pickOffers(out, ids);
+  const chosen = ordered(picked, catalog);
+  const rest = chosen.filter((choice) => !removalWords(choice));
+  const offers = rest.filter((choice) => typeof choice !== "string");
+  const steps = [];
+  if (rest.length) steps.push({ ids: rest.map(idOf).join(","), says: `Apply the ${rest.length} update${rest.length === 1 ? "" : "s"} picked: ${offers.length ? namedOffers(offers) : rest.map(idOf).join(", ")}` });
+  for (const removal of chosen.filter((choice) => removalWords(choice)))
+    if (typeof removal !== "string") steps.push({ ids: removal.id, says: `${removalWords(removal)} ${removal.label}, as picked` });
+  if (!steps.length) steps.push({ ids: NO_OFFER, says: "Record the answers given - no update is applied" });
+  return { steps, notes: kept.map(keptLine) };
+}
+
 // scripts/plan/context.ts
 var andList = (items) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 function makeCtx3(inventory, options = {}) {
@@ -8963,16 +8996,9 @@ function applyUpdates(context, ids, out, { tmp, log = console.log, input = {} } 
     result.failed.push("retired-declined");
     return result;
   }
-  const known = [...out.offers, ...out.unchecked];
-  const named = ids.filter((pickedId) => pickedId !== "all" && pickedId !== "none");
-  let everything = [];
-  if (ids.includes("all")) {
-    const kept = out.offers.filter((offer) => offer.alfred && !named.includes(offer.id));
-    for (const offer of kept) log(`${offer.name} kept - alfred-code installs it; fix lists it`);
-    everything = out.offers.filter((offer) => !kept.includes(offer));
-  }
+  const { picked, kept } = pickOffers(out, ids);
+  for (const offer of kept) log(keptLine(offer));
   if (turnedDown.length) log(add(context.data, turnedDown).detail);
-  const picked = ids.includes("all") ? [...everything, ...named.map((pickedId) => known.find((offer) => offer.id === pickedId)).filter((offer) => offer !== void 0 && !everything.includes(offer))] : named.map((pickedId) => known.find((offer) => offer.id === pickedId) || pickedId);
   const chosen = ordered(picked, context.catalog);
   const dir = tmp || makeTempDir();
   result.dir = dir;
@@ -9041,7 +9067,8 @@ function parseArgs(argv) {
     if (args[field] !== void 0) throw new Error(`${argument} is given twice`);
     args[field] = flagValue2;
   }
-  if ([args.check, args.questions, args.apply].filter(Boolean).length !== 1) throw new Error("give exactly one of --check, --questions or --apply");
+  if ([args.check, args.questions, args.apply, args.steps].filter(Boolean).length !== 1) throw new Error("give exactly one of --check, --questions, --steps or --apply");
+  if (args.steps) args["no-refresh"] = true;
   return args;
 }
 async function runUpdateCommand(argv, { env = process.env, out = (line) => process.stdout.write(`${line}
@@ -9051,7 +9078,7 @@ async function runUpdateCommand(argv, { env = process.env, out = (line) => proce
     args = parseArgs(argv);
   } catch (caught) {
     out(`update: ${errorMessage(caught)}
-usage: node dist/update.mjs --check | --questions | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]`);
+usage: node dist/update.mjs --check | --questions | --steps <id,id|all|none> | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]`);
     return EXIT_CODE.usage;
   }
   const project = path38.resolve(args.project || process.cwd());
@@ -9071,7 +9098,8 @@ usage: node dist/update.mjs --check | --questions | --apply <id,id|all|none> [--
 ${notDone}`);
     return result.failed.length || result.unknown.length ? EXIT_CODE.failed : EXIT_CODE.ok;
   }
-  if (args.questions) out(JSON.stringify(questions(found), null, 2));
+  if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(",").filter(Boolean), context.catalog), null, 2));
+  else if (args.questions) out(JSON.stringify(questions(found), null, 2));
   else if (args.json) out(JSON.stringify(found, null, 2));
   else out(renderUpdates(found));
   return EXIT_CODE.ok;

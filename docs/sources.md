@@ -1920,6 +1920,16 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
   mode, and so does the marketplace refresh of `update.mjs --check`: the command's own ask is the only confirmation,
   and it names what it applies. Both consuming-project sessions of the usage audit of 2026-12-08 ran in auto mode
   on every record.
+- Read 2026-12-09 (https://code.claude.com/docs/en/auto-mode-config.md): the classifier 'blocks what it judges
+  irreversible, destructive, or aimed outside your environment'; 'explicit user intent overrides the remaining soft
+  blocks: if the user's message directly and specifically describes the exact action Claude is about to take, the
+  classifier allows it', and 'general requests don't count as explicit intent'. A blocked call is approved from
+  `/permissions`, tab Recently blocked, key `r`, and 'a retried action goes through the check again'. The classifier
+  does not read `autoMode` from a project's `.claude/settings.json`, so a plugin cannot add an allow rule for it.
+- So update's apply runs as steps (`update.mjs --steps`, 0.12.0): explicit ids, never `all`, each call described in
+  plain words, and each removal - a retired plugin or server, a left helper file - in a call of its own, so a block on
+  one leaves the other updates to run. Whether the classifier then allows the steps is NOT RUN: auto mode needs a
+  signed-in account, and this repo's checks run on throwaway ones.
 
 ## A GitHub-sourced plugin's version (read 2026-12-09)
 

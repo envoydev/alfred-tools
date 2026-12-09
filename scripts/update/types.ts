@@ -18,6 +18,13 @@ export interface Registry
 // What a marketplace lists for a plugin: its version, or the GitHub repo and ref whose plugin.json holds it.
 export type Listed = { version: string } | { github: { repo: string; ref: string } };
 
+// One --apply call of update --steps: the ids it passes and the plain words its Bash call is described by.
+export interface ApplyStep
+{
+    ids: string;
+    says: string;
+}
+
 // What the check and the apply read.
 export interface UpdateCtx
 {
@@ -174,6 +181,7 @@ export interface UpdateArgs
     questions?: boolean;
     json?: boolean;
     apply?: string;
+    steps?: string;
     project?: string;
     tmp?: string;
     data?: string;

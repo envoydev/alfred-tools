@@ -16,6 +16,7 @@ import * as keys from '../keys/keys.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import { upgradeCatalog } from './offers-files.ts';
 import { ordered } from './check.ts';
+import { keptLine, pickOffers } from './steps.ts';
 import { signInLine, signInMoves } from './sign-in-moves.ts';
 import { readCursor } from '../cursor/cursor-mcp.ts';
 import * as roots from '../roots/roots.ts';
@@ -189,18 +190,10 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
     let turnedDown: Declined[];
     try { turnedDown = declines.parse(input['retired-declined']); }
     catch (caught) { log(`FAILED ${errorMessage(caught)}`); result.failed.push('retired-declined'); return result; }
-    const known = [...out.offers, ...out.unchecked];
-    const named = ids.filter((pickedId) => pickedId !== 'all' && pickedId !== 'none');
-    let everything: Offer[] = [];
-    if (ids.includes('all'))
-    {
-        // where alfred-code is set up, an old plugin's uninstall is reached only by its own pick
-        const kept = out.offers.filter((offer) => offer.alfred && !named.includes(offer.id));
-        for (const offer of kept) log(`${offer.name} kept - alfred-code installs it; fix lists it`);
-        everything = out.offers.filter((offer) => !kept.includes(offer));
-    }
+    // where alfred-code is set up, an old plugin's uninstall is reached only by its own pick
+    const { picked, kept } = pickOffers(out, ids);
+    for (const offer of kept) log(keptLine(offer));
     if (turnedDown.length) log(declines.add(context.data, turnedDown).detail);
-    const picked = ids.includes('all') ? [...everything, ...named.map((pickedId) => known.find((offer) => offer.id === pickedId)).filter((offer): offer is Offer => offer !== undefined && !everything.includes(offer))] : named.map((pickedId) => known.find((offer) => offer.id === pickedId) || pickedId);
     // the new ways to pass data first - list-import, a registration's, then a file's or folder's - and the pins after
     // them (updateUpgrade)
     const chosen = ordered(picked, context.catalog);

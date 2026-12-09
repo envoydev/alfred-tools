@@ -1,0 +1,62 @@
+// The apply's steps (update --steps): the ids picked as explicit, plainly described --apply calls - never `all` - with
+// each offer that removes something in a call of its own, after the rest. Auto mode's classifier judges each call by
+// what it names, and a block on one removal leaves the other updates to run.
+import test from 'node:test';
+import assert from 'node:assert';
+import { applySteps } from '../scripts/update/steps.ts';
+import { load } from '../scripts/catalog/catalog.ts';
+import { world } from './helpers.ts';
+import { run } from './update-helpers.ts';
+import type { Offer, UpdateCheck } from '../scripts/update/types.ts';
+
+const catalog = load();
+const checkOf = (offers: object[], unchecked: object[] = []): UpdateCheck =>
+    ({ offers: offers as Offer[], unchecked: unchecked as UpdateCheck['unchecked'], skipped: [], held: [], errors: [], notes: [], waiting: 0, outside: [], cursorOffers: [] });
+const pin = { kind: 'mcp', id: 'mcp:memory~local', group: 'mcp', label: 'memory (local)', from: '1.0.0', to: '1.1.0' };
+const helperOffer = { kind: 'bridge', id: 'bridge:/r/mcp-bridge.js', group: 'helper', label: 'mcp-bridge.js in /r', from: '4', to: '5' };
+const launcher = { kind: 'upgrade', id: 'upgrade:key-to-launcher:github~local', group: 'upgrade', fix: 'key-to-launcher', fixKind: 'registration', name: 'github', scope: 'local', label: 'github (local)', found: 'x' };
+const retiredPlugin = { kind: 'upgrade', id: 'upgrade:retired-plugin:old-lsp@market~user', group: 'upgrade', fix: 'retired-plugin', fixKind: 'machine', name: 'old-lsp@market', scope: 'user', label: 'old-lsp@market (user)', found: 'x' };
+const retiredServer = { kind: 'upgrade', id: 'upgrade:retired-server:gone~local', group: 'upgrade', fix: 'retired-server', fixKind: 'registration', name: 'gone', scope: 'local', label: 'gone (local)', found: 'x' };
+const alfredKept = { ...retiredPlugin, id: 'upgrade:retired-plugin:kept-lsp@market~user', name: 'kept-lsp@market', label: 'kept-lsp@market (user)', alfred: true };
+
+test('all becomes the explicit ids, the removals each a step of their own after the rest, each step saying what it does', () =>
+{
+    const out = checkOf([pin, retiredPlugin, helperOffer, launcher, retiredServer, alfredKept]);
+    const { steps, notes } = applySteps(out, ['all'], catalog);
+    assert.deepStrictEqual(steps.map((step) => step.ids), [
+        [launcher.id, pin.id, helperOffer.id].join(','),
+        retiredServer.id,
+        retiredPlugin.id,
+    ]);
+    assert.ok(steps.every((step) => !step.ids.split(',').includes('all')), 'no step runs all');
+    assert.match(steps[0]!.says, /^Apply the 3 updates picked: github \(local\): key-to-launcher, memory \(local\): 1\.0\.0 -> 1\.1\.0, mcp-bridge\.js in \/r: 4 -> 5$/);
+    assert.strictEqual(steps[1]!.says, 'Remove the retired server gone (local), as picked');
+    assert.strictEqual(steps[2]!.says, 'Uninstall the retired plugin old-lsp@market (user), as picked');
+    assert.deepStrictEqual(notes, ['kept-lsp@market kept - alfred-code installs it; fix lists it']);
+});
+
+test('ids picked by hand keep their order rule; an id not offered stays in the first step, where the apply names it', () =>
+{
+    const out = checkOf([pin, retiredPlugin, launcher]);
+    const { steps } = applySteps(out, [retiredPlugin.id, pin.id, 'mcp:nothing~local', launcher.id], catalog);
+    assert.deepStrictEqual(steps.map((step) => step.ids), [[launcher.id, pin.id, 'mcp:nothing~local'].join(','), retiredPlugin.id]);
+});
+
+test('none is one step that applies no offer; a pick of removals only has no first step', () =>
+{
+    assert.deepStrictEqual(applySteps(checkOf([pin]), ['none'], catalog).steps, [{ ids: 'none', says: 'Record the answers given - no update is applied' }]);
+    assert.deepStrictEqual(applySteps(checkOf([retiredServer]), [retiredServer.id], catalog).steps.map((step) => step.ids), [retiredServer.id]);
+});
+
+test('update --steps prints the steps as JSON and never refreshes a marketplace', async () =>
+{
+    const w = world();
+    try
+    {
+        const printed = await run(w, ['--steps', 'none']);
+        assert.strictEqual(printed.code, 0, printed.text);
+        assert.deepStrictEqual(JSON.parse(printed.text).steps.map((step: { ids: string }) => step.ids), ['none']);
+        assert.ok(!w.calls().some((call) => call.join(' ').startsWith('plugin marketplace update')), 'no refresh');
+    }
+    finally { w.clean(); }
+});
