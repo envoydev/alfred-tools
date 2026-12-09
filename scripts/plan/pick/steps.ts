@@ -9,6 +9,7 @@ import * as roots from '../../roots/roots.ts';
 import * as serenaConfig from '../../apply/serena-config.ts';
 import { keyOf } from '../../inventory/inventory.ts';
 import { deepEqual } from '../../core/json-file.ts';
+import { existsOf } from '../../core/machine.ts';
 import { useRoots } from '../root-files.ts';
 import { serenaConfigInitStep } from '../serena-init.ts';
 import { leaveUnchanged } from './stop.ts';
@@ -42,7 +43,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
         useRoots(context, scope, uses);
         signInUse();
         record();
-        const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, context) : null;
+        const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
         if (configInit) out.steps.push(configInit);
         if (ensure) out.steps.push({ op: 'ensure-dir', path: ensure, why: `${row.id}: data folder, with a .gitignore holding * so the project's own .gitignore is never edited` });
         out.steps.push({ op: 'mcp-add', name, scope, entry, row: row.id, route: routeId, ...withKey, ...withFilled, why: `${row.id}: add (${routeId}) at ${scope} scope` });
@@ -68,7 +69,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     record();
     if (row.locations && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), 'local', context).value !== ensure)
         out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
-    const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, context) : null;
+    const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
     if (configInit) out.steps.push(configInit);
     if (ensure && (!current.rootStr || rootStr !== current.rootStr)) out.steps.push({ op: 'ensure-dir', path: ensure, why: `${row.id}: new data folder` });
     if (moved)

@@ -8,6 +8,7 @@ import { readObject, runRecordMode } from './record-modes.ts';
 import { EXIT_CODE, REFUSAL } from './record-constants.ts';
 import { MODE_FLAGS, USAGE, VALUE_FLAGS, WALK_FILES } from './constants.ts';
 import { printedWalk, walkOutput, withRootsMap } from './walk-output.ts';
+import { walkHost } from './effects.ts';
 import { isInventoryFile } from '../inventory/table.ts';
 import { isAnswersFile, isPicksFile } from './files/shapes.ts';
 import type { PlanArgs } from './types.ts';
@@ -63,12 +64,12 @@ export function runPlanCommand(argv: string[]): number
     if ('refused' in secondRead) { console.error(`plan.mjs: ${secondRead.refused}`); return EXIT_CODE.refused; }
     const inventory = inventoryRead.value;
     if (!isInventoryFile(inventory)) { console.error(`plan.mjs: ${invFile}: ${REFUSAL.notInventory}`); return EXIT_CODE.refused; }
-    withRootsMap(inventory, args.data);
+    withRootsMap(inventory, args.data, walkHost().readRootsMap);
     if (args.mode === 'questions')
     {
         const picks = secondRead.value;
         if (picks !== null && !isPicksFile(picks)) { console.error(`plan.mjs: ${second}: ${REFUSAL.notPicks}`); return EXIT_CODE.refused; }
-        const output = walkOutput(inventory, picks, args);
+        const output = walkOutput(inventory, picks, args, walkHost());
         if ('waits' in output) { console.error(output.waits); return EXIT_CODE.stopped; }
         console.log(JSON.stringify(printedWalk(output), null, 2));
         return EXIT_CODE.ok;

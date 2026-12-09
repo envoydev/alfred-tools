@@ -15,7 +15,7 @@ import { detectAll, applyFixes } from '../scripts/fix/fix.ts';
 import { settingsEnv } from '../scripts/apply/file-steps.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
-import { configDirsUnderHome, denyReadSteps, readGuardOf, startTimeoutOf } from '../scripts/plan/repair-tail.ts';
+import { configDirsUnderHome, denyReadSteps, readGuardOf, startTimeoutOf } from '../scripts/plan/effects.ts';
 import { START_TIMEOUT } from '../scripts/plan/start-timeout-constants.ts';
 import { run, fakeRegistry, ago, recordInstallIn } from './update-helpers.ts';
 import type { InvRegistration } from '../scripts/inventory/types.ts';

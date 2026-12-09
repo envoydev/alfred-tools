@@ -42,7 +42,7 @@ import * as mcpOrder from '../mcps-list/mcp-order.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
 import * as declines from '../core/declines.ts';
-import { repairTail } from '../plan/repair-tail.ts';
+import { repairTail } from '../plan/effects.ts';
 import { retireContextSteps, retireHelperSteps, rewritesOf } from '../plan/retire-context.ts';
 import { writeMissingContext } from './context-move.ts';
 import { driftQuestion } from '../plan/asks-other.ts';

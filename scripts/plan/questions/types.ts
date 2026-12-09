@@ -2,6 +2,8 @@
 // and target, the walk's step, and the record modes' state. The output crosses a JSON boundary to the commands (stored -
 // do not rename).
 import type { Env } from '../../core/types.ts';
+import type { Catalog } from '../../catalog/types.ts';
+import type { MapRead } from '../../roots/types.ts';
 import type { Answers, LocationAnswer, Picks, StepFile } from '../files/types.ts';
 
 // ---- the asks ---------------------------------------------------------------------------------------------------------
@@ -148,5 +150,13 @@ export interface WalkFlags
     connectors: string | null;
 }
 export type WalkStopped = { waits: string };
+// What the walk reads from the host, handed in by the command layer (effects.ts): the environment, the platform, the catalog and the roots map.
+export interface WalkHost
+{
+    env: Env;
+    platform: string;
+    catalog: () => Catalog;
+    readRootsMap: (data: string) => MapRead;
+}
 // A JSON object a mode read from one of its files, or the refusal that file earned.
 export type FileRead = { value: Record<string, unknown> } | { refused: string };

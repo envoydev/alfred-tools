@@ -3921,6 +3921,26 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
 }
 
 // scripts/plan/repair-tail.ts
+function changedOutside(inventory, catalog) {
+  const changed = [];
+  const missing = [];
+  for (const family of FAMILIES) {
+    const familyList = inventory.lists && inventory.lists[family];
+    if (!familyList || familyList.note || familyList.old) continue;
+    for (const server of familyList.servers || []) {
+      if (!(server.clients || ["claude"]).includes("claude")) continue;
+      const registration = (inventory.registrations || []).find((candidate) => candidate.name === server.name && candidate.scope === server.scope);
+      if (!registration) missing.push(`${server.name} is on the list but not in Claude Code - run /alfred-tools:fix`);
+      else if (!deepEqual(keepOf(catalog, registration.entry, server.row), server.entry)) changed.push(`${server.name} was changed outside alfred-tools`);
+    }
+  }
+  return [...changed, ...missing];
+}
+
+// scripts/plan/effects.ts
+import fs14 from "node:fs";
+
+// scripts/plan/settings-guards.ts
 import path16 from "node:path";
 
 // scripts/entries/names.ts
@@ -4002,77 +4022,11 @@ var INSTALLED_PLUGINS_FILE = "installed_plugins.json";
 var PLUGINS_DIR = "plugins";
 var ACCOUNT_FILE = ".claude.json";
 
-// scripts/plan/effects.ts
-import fs14 from "node:fs";
-function readTextFile(file) {
-  try {
-    return { text: fs14.readFileSync(file, "utf8"), unreadable: false };
-  } catch (caught) {
-    return { text: null, unreadable: errorCode(caught) !== "ENOENT" };
-  }
-}
-var dirProbe = {
-  // a folder's names, null when it cannot be listed
-  names: (dir) => {
-    try {
-      return fs14.readdirSync(dir);
-    } catch {
-      return null;
-    }
-  },
-  // a folder's real path, null when it is not there or loops
-  realPath: (dir) => {
-    try {
-      return fs14.realpathSync(dir);
-    } catch {
-      return null;
-    }
-  },
-  isFile: (file) => {
-    try {
-      return fs14.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  },
-  // a file's text, null when it cannot be read
-  text: (file) => {
-    try {
-      return fs14.readFileSync(file, "utf8");
-    } catch {
-      return null;
-    }
-  }
-};
-var hostPlatform = () => process.platform;
-var hostEnv = () => process.env;
-var loadCatalog = () => load();
-var readRootsMap = (data) => readMap(data);
-var existsFor = (context) => existsOf(context);
-
-// scripts/plan/repair-tail.ts
-function changedOutside(inventory, catalog = loadCatalog()) {
-  const changed = [];
-  const missing = [];
-  for (const family of FAMILIES) {
-    const familyList = inventory.lists && inventory.lists[family];
-    if (!familyList || familyList.note || familyList.old) continue;
-    for (const server of familyList.servers || []) {
-      if (!(server.clients || ["claude"]).includes("claude")) continue;
-      const registration = (inventory.registrations || []).find((candidate) => candidate.name === server.name && candidate.scope === server.scope);
-      if (!registration) missing.push(`${server.name} is on the list but not in Claude Code - run /alfred-tools:fix`);
-      else if (!deepEqual(keepOf(catalog, registration.entry, server.row), server.entry)) changed.push(`${server.name} was changed outside alfred-tools`);
-    }
-  }
-  return [...changed, ...missing];
-}
+// scripts/plan/settings-guards.ts
 function settingsFileOf(context, dir) {
   const pathApi = pathFor(context.platform);
   const env = context.env || {};
   return dir ? pathApi.join(dir, SETTINGS_FILE) : env.CLAUDE_CONFIG_DIR ? pathApi.resolve(env.CLAUDE_CONFIG_DIR, SETTINGS_FILE) : pathApi.join(context.home, CONFIG_DIR_NAME, SETTINGS_FILE);
-}
-function readGuardOf(context, want, dir) {
-  return readGuardWith(readTextFile, context, want, dir);
 }
 function readGuardWith(read, context, want, dir) {
   const file = settingsFileOf(context, dir);
@@ -4092,14 +4046,14 @@ function readGuardWith(read, context, want, dir) {
   }
   return { file, rules: want.filter((rule) => !deny.includes(rule)) };
 }
-function configDirsWhere(home, current, platform, wanted) {
+function configDirsWhere(probe, home, current, platform, wanted) {
   const realKey = (dir) => {
-    const real = dirProbe.realPath(dir) ?? path16.resolve(dir);
+    const real = probe.realPath(dir) ?? path16.resolve(dir);
     return platform === "win32" ? real.toLowerCase() : real;
   };
   const currentKey = realKey(current);
   const listed = /* @__PURE__ */ new Set();
-  const names = dirProbe.names(home);
+  const names = probe.names(home);
   if (names === null) return [];
   const found = [];
   for (const name of names.sort()) {
@@ -4114,27 +4068,24 @@ function configDirsWhere(home, current, platform, wanted) {
   }
   return found;
 }
-function configDirsUnderHome(home, current, platform = hostPlatform()) {
-  const there = dirProbe.isFile;
-  return configDirsWhere(home, current, platform, (dir) => there(path16.join(dir, ACCOUNT_FILE)) || there(path16.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path16.basename(dir) === CONFIG_DIR_NAME && there(path16.join(home, ACCOUNT_FILE)));
+function usedConfigDirs(probe, home, current, platform) {
+  const there = probe.isFile;
+  return configDirsWhere(probe, home, current, platform, (dir) => there(path16.join(dir, ACCOUNT_FILE)) || there(path16.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path16.basename(dir) === CONFIG_DIR_NAME && there(path16.join(home, ACCOUNT_FILE)));
 }
 function denyReadStep(file, rules) {
   return { op: "deny-read", file, rules, why: `${file}: keeps an AI session's Read tool out of ${rules.map((rule) => rule === READ_GUARD.signIns ? "the sign-in tokens" : "the key file").join(" and ")}` };
 }
-function denyReadSteps(steps, context, out) {
+function denyReadStepsWith(read, steps, context, out) {
   const writesSignIn = steps.some((step) => (step.op === "mcp-add" || step.op === "mcp-replace" || step.op === "mcp-move") && signInParts(step.entry));
   const writesKeyName = steps.some((step) => step.op === "ensure-key-name");
   const want = [...writesSignIn ? [READ_GUARD.signIns] : [], ...writesKeyName ? [READ_GUARD.secrets] : []];
   if (!want.length) return [];
-  const readGuard = readGuardOf(context, want);
+  const readGuard = readGuardWith(read, context, want);
   if (readGuard.bad) {
     out.notes.push(`${readGuard.file} is not a settings object alfred-tools can read - add ${want.join(" and ")} to permissions.deny yourself`);
     return [];
   }
   return readGuard.rules.length ? [denyReadStep(readGuard.file, readGuard.rules)] : [];
-}
-function startTimeoutOf(context, dir) {
-  return startTimeoutWith(readTextFile, context, dir);
 }
 function startTimeoutWith(read, context, dir) {
   const file = settingsFileOf(context, dir);
@@ -4155,29 +4106,66 @@ function settingsEnvStep(file) {
   return { op: "settings-env", file, env: { [START_TIMEOUT.name]: START_TIMEOUT.value }, why: `${file}: ${START_TIMEOUT_WORDS.effect}, where ${START_TIMEOUT_WORDS.reason}` };
 }
 var launchesPackage = (name, entry) => fetchStep(name, entry) !== null;
-function startTimeoutSteps(steps, context, out) {
+function startTimeoutStepsWith(reads, steps, context, out) {
   const launching = steps.filter((step) => (step.op === "mcp-add" || step.op === "mcp-replace" || step.op === "mcp-move") && launchesPackage(step.op === "mcp-move" ? step.to.name : step.name, step.entry));
   if (!launching.length) return [];
   const badNote = (file) => out.notes.push(`${file} is not a settings object alfred-tools can read - add ${START_TIMEOUT.name}=${START_TIMEOUT.value} to ${SETTINGS_ENV_KEY} yourself`);
   const result = [];
-  const current = startTimeoutOf(context);
+  const current = startTimeoutWith(reads.readText, context);
   if (current.bad) badNote(current.file);
   else if (current.missing) result.push(settingsEnvStep(current.file));
   if (!launching.some((step) => (step.op === "mcp-move" ? step.to.scope : step.scope) === "project")) return result;
-  for (const dir of configDirsUnderHome(context.home, pathFor(context.platform).dirname(current.file), context.platform)) {
-    const other = startTimeoutOf(context, dir);
+  for (const dir of usedConfigDirs(reads.dirProbe, context.home, pathFor(context.platform).dirname(current.file), context.platform)) {
+    const other = startTimeoutWith(reads.readText, context, dir);
     if (other.bad) badNote(other.file);
     else if (other.missing) result.push(settingsEnvStep(other.file));
   }
   return result;
 }
-function renderLine(step) {
-  if (step.op === "settings-env") return `   adds ${Object.entries(step.env).map(([name, value]) => `${name}=${value}`).join(" and ")} to ${SETTINGS_ENV_KEY} in ${step.file}  (${START_TIMEOUT_WORDS.effect} - ${START_TIMEOUT_WORDS.reason})`;
-  if (step.op === "deny-read") return `   adds ${step.rules.join(" and ")} to permissions.deny in ${step.file}  (keeps AI sessions out of the sign-in tokens and the key file)`;
-  if (step.op === "cursor-write") return [`   writes ${step.file}  (Cursor: the servers set up for it; your own entries kept)`, ...(step.replace || []).map((name) => `   replaces your own ${name} in ${step.file}`)].join("\n");
-  if (step.op === "retire-record") return `   moves ${step.file} aside as ${FILES.record}.0.4.bak  (its entries are in mcps.json now)`;
-  return step.empty ? `   removes ${step.file}  (no server is listed)` : `   writes ${step.file}  (the servers alfred-tools manages, and the ones left on their own)`;
+
+// scripts/plan/effects.ts
+function readTextFile(file) {
+  try {
+    return { text: fs14.readFileSync(file, "utf8"), unreadable: false };
+  } catch (caught) {
+    return { text: null, unreadable: errorCode(caught) !== "ENOENT" };
+  }
 }
+var dirProbe = {
+  names: (dir) => {
+    try {
+      return fs14.readdirSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  realPath: (dir) => {
+    try {
+      return fs14.realpathSync(dir);
+    } catch {
+      return null;
+    }
+  },
+  isFile: (file) => {
+    try {
+      return fs14.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  },
+  text: (file) => {
+    try {
+      return fs14.readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+  }
+};
+var settingsReads = { readText: readTextFile, dirProbe };
+var loadCatalog = () => load();
+var denyReadSteps = (steps, context, out) => denyReadStepsWith(readTextFile, steps, context, out);
+var startTimeoutSteps = (steps, context, out) => startTimeoutStepsWith(settingsReads, steps, context, out);
+var walkHost = () => ({ env: process.env, platform: process.platform, catalog: loadCatalog, readRootsMap: (data) => readMap(data) });
 
 // scripts/plan/context.ts
 var andList = (items) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -4706,7 +4694,7 @@ function serenaConfigInitStep(entry, context) {
   const home = entry.env && entry.env.SERENA_HOME;
   if (!home || !editableHome(home, { platform: context.platform }).ok || "error" in folderValue(home)) return null;
   const file = configOf(home);
-  if (existsFor(context)(file)) return null;
+  if (context.exists(file)) return null;
   return { op: "serena-config-init", file, home, why: `serena: ${file} with its project folders under ${home}/projects, before serena first starts` };
 }
 
@@ -4738,7 +4726,7 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
     useRoots(context, scope, uses);
     signInUse();
     record();
-    const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, context) : null;
+    const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
     if (configInit2) out.steps.push(configInit2);
     if (ensure) out.steps.push({ op: "ensure-dir", path: ensure, why: `${row.id}: data folder, with a .gitignore holding * so the project's own .gitignore is never edited` });
     out.steps.push({ op: "mcp-add", name, scope, entry, row: row.id, route: routeId, ...withKey, ...withFilled, why: `${row.id}: add (${routeId}) at ${scope} scope` });
@@ -4761,7 +4749,7 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   record();
   if (row.locations && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), "local", context).value !== ensure)
     out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
-  const configInit = row.id === "serena" ? serenaConfigInitStep(entry, context) : null;
+  const configInit = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
   if (configInit) out.steps.push(configInit);
   if (ensure && (!current.rootStr || rootStr !== current.rootStr)) out.steps.push({ op: "ensure-dir", path: ensure, why: `${row.id}: new data folder` });
   if (moved)
@@ -5114,6 +5102,15 @@ function plan(inventory, answers, options = {}) {
   return out;
 }
 
+// scripts/plan/plan-line.ts
+function renderLine(step) {
+  if (step.op === "settings-env") return `   adds ${Object.entries(step.env).map(([name, value]) => `${name}=${value}`).join(" and ")} to ${SETTINGS_ENV_KEY} in ${step.file}  (${START_TIMEOUT_WORDS.effect} - ${START_TIMEOUT_WORDS.reason})`;
+  if (step.op === "deny-read") return `   adds ${step.rules.join(" and ")} to permissions.deny in ${step.file}  (keeps AI sessions out of the sign-in tokens and the key file)`;
+  if (step.op === "cursor-write") return [`   writes ${step.file}  (Cursor: the servers set up for it; your own entries kept)`, ...(step.replace || []).map((name) => `   replaces your own ${name} in ${step.file}`)].join("\n");
+  if (step.op === "retire-record") return `   moves ${step.file} aside as ${FILES.record}.0.4.bak  (its entries are in mcps.json now)`;
+  return step.empty ? `   removes ${step.file}  (no server is listed)` : `   writes ${step.file}  (the servers alfred-tools manages, and the ones left on their own)`;
+}
+
 // scripts/plan/render.ts
 var shellQuote = (text) => /^[A-Za-z0-9_\-./:=@,+]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 function argvOf(step) {
@@ -5463,16 +5460,16 @@ function nextQuestion(inventory, picks, catalog, options = {}, built = null) {
 }
 
 // scripts/plan/walk-output.ts
-function withRootsMap(inventory, data) {
-  if (data !== null) inventory.roots = { ...inventory.roots || {}, map: readRootsMap(data) };
+function withRootsMap(inventory, data, readMap2) {
+  if (data !== null) inventory.roots = { ...inventory.roots || {}, map: readMap2(data) };
 }
-function walkOutput(inventory, picks, flags) {
-  withRootsMap(inventory, flags.data);
-  const home = homeDir(hostEnv());
-  const waits = waitsFor({ project: inventory.project, home, platform: inventory.os || hostPlatform() }, inventory.registrations || []);
+function walkOutput(inventory, picks, flags, host) {
+  withRootsMap(inventory, flags.data, host.readRootsMap);
+  const home = homeDir(host.env);
+  const waits = waitsFor({ project: inventory.project, home, platform: inventory.os || host.platform }, inventory.registrations || []);
   if (waits) return { waits };
-  const catalog = loadCatalog();
-  const options = { env: hostEnv(), home, connectors: flags.connectors !== null ? parseConnectors(flags.connectors) : null };
+  const catalog = host.catalog();
+  const options = { env: host.env, home, connectors: flags.connectors !== null ? parseConnectors(flags.connectors) : null };
   const built = allQuestions(inventory, picks, catalog, options);
   return { ...built, next: nextQuestion(inventory, picks, catalog, options, built) };
 }
@@ -5528,7 +5525,7 @@ function persist(result, args, inventory, files) {
   return printWalk(inventory, result.picks, args);
 }
 function printWalk(inventory, picks, args) {
-  const output = walkOutput(inventory, picks, args);
+  const output = walkOutput(inventory, picks, args, walkHost());
   if ("waits" in output) {
     console.error(output.waits);
     return EXIT_CODE.stopped;
@@ -5539,7 +5536,7 @@ function printWalk(inventory, picks, args) {
 function skipTarget(inventory, picks, answers, args, named, files) {
   let rowOf2 = () => void 0;
   if (!(picks.rows ?? []).includes(named) && !(picks.targets ?? []).includes(named)) {
-    const output = walkOutput(inventory, picks, args);
+    const output = walkOutput(inventory, picks, args, walkHost());
     if ("waits" in output) {
       console.error(output.waits);
       return EXIT_CODE.stopped;
@@ -5569,7 +5566,7 @@ function runRecordMode(args) {
   if (!isAnswersFile(answers)) return refuse3(`${answersFile}: ${REFUSAL.notAnswers}`);
   const files = { picks: picksFile, answers: answersFile };
   if (args.mode === "skip") return args.pick === null ? refuse3(REFUSAL.skipPick) : skipTarget(inventory, picks, answers, args, args.pick, files);
-  const output = walkOutput(inventory, picks, args);
+  const output = walkOutput(inventory, picks, args, walkHost());
   if ("waits" in output) {
     console.error(output.waits);
     return EXIT_CODE.stopped;
@@ -5645,14 +5642,14 @@ ${USAGE}`);
     console.error(`plan.mjs: ${invFile}: ${REFUSAL.notInventory}`);
     return EXIT_CODE.refused;
   }
-  withRootsMap(inventory, args.data);
+  withRootsMap(inventory, args.data, walkHost().readRootsMap);
   if (args.mode === "questions") {
     const picks = secondRead.value;
     if (picks !== null && !isPicksFile(picks)) {
       console.error(`plan.mjs: ${second}: ${REFUSAL.notPicks}`);
       return EXIT_CODE.refused;
     }
-    const output = walkOutput(inventory, picks, args);
+    const output = walkOutput(inventory, picks, args, walkHost());
     if ("waits" in output) {
       console.error(output.waits);
       return EXIT_CODE.stopped;

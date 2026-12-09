@@ -13,7 +13,7 @@ import { run, fakeRegistry, reAdd, localReg } from './update-helpers.ts';
 import path from 'node:path';
 import { buildInventory } from '../scripts/inventory/inventory.ts';
 import { apply } from '../scripts/apply/run.ts';
-import { repairTail } from '../scripts/plan/repair-tail.ts';
+import { repairTail } from '../scripts/plan/effects.ts';
 import type { Finding } from '../scripts/fix/types.ts';
 import type { CursorWritePlanStep } from '../scripts/plan/types.ts';
 

@@ -7,6 +7,7 @@ import type { Current, Machine, Root } from '../entries/types.ts';
 import type { Installed } from '../inventory/types.ts';
 import type { OwnEntry, Live, ListServer } from '../mcps-list/types.ts';
 import type { Family } from '../roots/types.ts';
+import type { CursorRead } from '../cursor/types.ts';
 import type { LocationAnswer } from './files/types.ts';
 import type { Question } from './questions/types.ts';
 import type { ListDrop, ListUpsert, OwnPlan, PlanStep, Taken } from './steps/types.ts';
@@ -26,6 +27,29 @@ export interface SettingsCtx
 
 // A settings file read: its text (null when absent), and `unreadable` when it is there and cannot be read.
 export type TextReader = (file: string) => { text: string | null; unreadable: boolean };
+
+// The folder reads that find the config dirs under a home: each answers null or false where the disk says no.
+export interface DirProbe
+{
+    names: (dir: string) => string[] | null; // a folder's names, null when it cannot be listed
+    realPath: (dir: string) => string | null; // a folder's real path, null when it is not there or loops
+    isFile: (file: string) => boolean;
+    text: (file: string) => string | null; // a file's text, null when it cannot be read
+}
+
+// What the settings-file guards read from the disk, handed in by effects.ts: a settings file, and the folders under a home.
+export interface SettingsReads
+{
+    readText: TextReader;
+    dirProbe: DirProbe;
+}
+
+// What a repair's tail reads from the disk, handed in by effects.ts: the catalog when the context has none, and Cursor's file.
+export interface RepairReads
+{
+    catalog: () => Catalog;
+    readCursorFile: (file: string) => CursorRead;
+}
 
 // The settings file the deny rules go in, and which of the wanted rules it lacks - `bad` for one that is not a settings object.
 export type ReadGuard = { file: string; bad: true; rules?: undefined } | { file: string; rules: string[]; bad?: undefined };
@@ -147,6 +171,15 @@ export interface FoundList
     state?: string | undefined;
 }
 // What a plan writes to one list file.
+// What a repair's tail takes beyond its steps: the entries to refill or re-point, the apps and forms to keep, and the re-pointing.
+export interface RepairOptions
+{
+    refresh?: { name: string; scope: string }[];
+    repoint?: { name: string; scope: string }[];
+    clientsFor?: Map<string, string[]> | undefined;
+    bridgeFor?: Set<string> | undefined;
+    normalize?: ((entry: ServerEntry) => ServerEntry) | undefined;
+}
 export interface ListPlan
 {
     family: Family;

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { apply } from '../scripts/apply/run.ts';
 import { buildInventory } from '../scripts/inventory/inventory.ts';
 import { plan } from '../scripts/plan/plan.ts';
-import { repairTail } from '../scripts/plan/repair-tail.ts';
+import { repairTail } from '../scripts/plan/effects.ts';
 import { world, writeJson } from './helpers.ts';
 import type { McpReplaceStep } from '../scripts/plan/types.ts';
 

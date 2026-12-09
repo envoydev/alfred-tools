@@ -11,7 +11,7 @@ import { fetchStep } from '../scripts/entries/names.ts';
 import { catalogMatch, launcher, launchArgs, pinnedVersion } from '../scripts/inventory/fingerprint.ts';
 import { renameSinceEnv } from '../scripts/keys/keys.ts';
 import { credentialPaths, maskCredentials } from '../scripts/core/kept.ts';
-import { launchesPackage } from '../scripts/plan/repair-tail.ts';
+import { launchesPackage } from '../scripts/plan/settings-guards.ts';
 import { bumpEntry } from '../scripts/update/offers-plugins.ts';
 import * as fixFunctions from '../scripts/fix/fix-functions.ts';
 import { ctxFor, ctxOf, detect, ptRoot, put, reg, seed } from './fix-helpers.ts';

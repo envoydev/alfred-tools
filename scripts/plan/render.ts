@@ -2,7 +2,7 @@
 import { BRIDGE_RENDER } from '../core/constants.ts';
 import { pathFor } from '../entries/platform.ts';
 import * as roots from '../roots/roots.ts';
-import { renderLine } from './repair-tail.ts';
+import { renderLine } from './plan-line.ts';
 import type { CursorWritePlanStep, KeyLine, Plan, PlanStep, Reconnect } from './types.ts';
 
 // ---- printing -------------------------------------------------------------------------------------------------------

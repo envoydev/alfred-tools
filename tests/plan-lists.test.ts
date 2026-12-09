@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cursorSteps, takenNames } from '../scripts/plan/cursor-steps.ts';
-import { renderLine, changedOutside } from '../scripts/plan/repair-tail.ts';
+import { changedOutside } from '../scripts/plan/repair-tail.ts';
+import { renderLine } from '../scripts/plan/plan-line.ts';
 import { cursorNameQuestion } from '../scripts/plan/asks-other.ts';
 import { listWrite } from '../scripts/apply/file-steps.ts';
 import * as cursorMcp from '../scripts/cursor/cursor-mcp.ts';
@@ -721,10 +722,10 @@ test('install names a listed server missing from Claude Code and re-adds nothing
         cli.runClaude(['mcp', 'remove', 'serena', '-s', 'local'], { cwd: w.project, env: w.env });
         cli.runClaude(['mcp', 'add-json', 'serena', JSON.stringify({ ...s!.entry, args: [...s!.entry.args!, '--mine'] }), '-s', 'local'], { cwd: w.project, env: w.env });
         const inv = inventoryLib.buildInventory({ project: w.project, env: w.env });
-        assert.deepStrictEqual(changedOutside(inv), ['serena was changed outside alfred-tools', 'memory is on the list but not in Claude Code - run /alfred-tools:fix']);
+        assert.deepStrictEqual(changedOutside(inv, catalogAll), ['serena was changed outside alfred-tools', 'memory is on the list but not in Claude Code - run /alfred-tools:fix']);
         const p = plan(inv, { clients: ['claude'], picks: { context7: { route: 'remote', scope: 'local' } } }, { home: w.home, env: w.env });
         assert.deepStrictEqual(p.errors, []);
-        assert.deepStrictEqual(p.outside, changedOutside(inv));
+        assert.deepStrictEqual(p.outside, changedOutside(inv, catalogAll));
         assert.ok(!p.steps.some((x) => (x as McpAddStep).name === 'memory' || (x as McpAddStep).name === 'serena'), 'neither is written');
         assert.ok(renderPlan(p).startsWith('serena was changed outside alfred-tools\nmemory is on the list but not in Claude Code - run /alfred-tools:fix\n'), renderPlan(p));
     }

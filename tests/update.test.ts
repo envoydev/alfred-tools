@@ -23,7 +23,7 @@ import { BRIDGE_VERSION } from '../scripts/copied/mcp-bridge.js';
 import { load } from '../scripts/catalog/catalog.ts';
 import * as account from '../scripts/core/account.ts';
 import { readAccount, accountFile } from '../scripts/core/account.ts';
-import { repairTail } from '../scripts/plan/repair-tail.ts';
+import { repairTail } from '../scripts/plan/effects.ts';
 import type { AddressInfo } from 'node:net';
 import type { World } from './types.ts';
 import { NOW, ago, fakeRegistry, noLsp, run, projectList, listEntryOf, localReg, reAdd, recordInstallIn, findLocalReg } from './update-helpers.ts';

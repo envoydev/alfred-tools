@@ -14,7 +14,7 @@ import { launcherForm, launcherRoute } from '../entries/launcher-form.ts';
 import { isServerEntry } from '../core/guards.ts';
 import { keyIn } from './registration.ts';
 import { useRoots, fileSteps } from '../plan/root-files.ts';
-import { repairTail } from '../plan/repair-tail.ts';
+import { repairTail } from '../plan/effects.ts';
 import { SCOPES } from '../plan/cursor-steps.ts';
 import { DRIFT_SETTLING, FIX_ID, LAUNCHER_SCOPES, ONE_VAR } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';

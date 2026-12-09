@@ -14,6 +14,7 @@ import { isRecord } from '../core/shapes.ts';
 import { isInventoryFile } from '../inventory/table.ts';
 import { isAnswersFile, isPicksFile, isStepFile } from './files/shapes.ts';
 import { printedWalk, walkOutput } from './walk-output.ts';
+import { walkHost } from './effects.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { Answers, FileRead, Picks, PlanArgs, RecordResult, WalkOutput } from './types.ts';
 
@@ -66,7 +67,7 @@ function persist(result: RecordResult, args: PlanArgs, inventory: Inventory, fil
 
 function printWalk(inventory: Inventory, picks: Picks, args: PlanArgs): number
 {
-    const output = walkOutput(inventory, picks, args);
+    const output = walkOutput(inventory, picks, args, walkHost());
     if ('waits' in output) { console.error(output.waits); return EXIT_CODE.stopped; }
     console.log(JSON.stringify(printedWalk(output), null, 2));
     return EXIT_CODE.ok;
@@ -78,7 +79,7 @@ function skipTarget(inventory: Inventory, picks: Picks, answers: Answers, args: 
     let rowOf: (target: string) => string | null | undefined = () => undefined;
     if (!(picks.rows ?? []).includes(named) && !(picks.targets ?? []).includes(named))
     {
-        const output = walkOutput(inventory, picks, args);
+        const output = walkOutput(inventory, picks, args, walkHost());
         if ('waits' in output) { console.error(output.waits); return EXIT_CODE.stopped; }
         rowOf = (target) => output.targets[target]?.row;
     }
@@ -110,7 +111,7 @@ export function runRecordMode(args: PlanArgs): number
     if (args.mode === 'skip') return args.pick === null ? refuse(REFUSAL.skipPick) : skipTarget(inventory, picks, answers, args, args.pick, files);
 
     // before anything is written: a folder under the former name waits to move, as for --questions
-    const output = walkOutput(inventory, picks, args);
+    const output = walkOutput(inventory, picks, args, walkHost());
     if ('waits' in output) { console.error(output.waits); return EXIT_CODE.stopped; }
     if (args.mode === 'rewind' && args.pick !== null) return persist(rewindPick(picks, answers, args.pick), args, inventory, files);
     if (args.mode === 'rewind')

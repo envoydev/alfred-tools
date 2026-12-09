@@ -34,7 +34,7 @@ import * as existingLib from '../scripts/inventory/existing.ts';
 import { BRIDGE_VERSION as BV } from '../scripts/copied/mcp-bridge.js';
 import { plan } from '../scripts/plan/plan.ts';
 import { apply } from '../scripts/apply/run.ts';
-import { configDirsWithPlugin } from '../scripts/plan/repair-tail.ts';
+import { configDirsWithPlugin } from '../scripts/plan/effects.ts';
 import * as kept from '../scripts/core/kept.ts';
 import type { Detected, Finding, MachineProbe, RunResult, FixCtx } from '../scripts/fix/types.ts';
 import type { CatalogRoute, FixRow } from '../scripts/catalog/types.ts';

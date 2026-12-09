@@ -8,7 +8,8 @@
 // project, so then the other dirs are every profile under the home (configDirsUnderHome), with the plugin or not.
 import { pathFor } from '../entries/platform.ts';
 import { inheritedLeftOwn } from '../inventory/existing.ts';
-import { configDirsUnderHome, configDirsWithPlugin, launchesPackage, settingsEnvStep, startTimeoutOf } from '../plan/repair-tail.ts';
+import { configDirsUnderHome, configDirsWithPlugin, startTimeoutOf } from '../plan/effects.ts';
+import { launchesPackage, settingsEnvStep } from '../plan/settings-guards.ts';
 import { START_TIMEOUT } from '../plan/start-timeout-constants.ts';
 import { isManaged } from './common.ts';
 import { FIX_ID } from './constants.ts';
