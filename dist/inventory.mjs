@@ -45,9 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs13 = __require("node:fs");
-    var os3 = __require("node:os");
-    var path14 = __require("node:path");
+    var fs14 = __require("node:fs");
+    var os4 = __require("node:os");
+    var path15 = __require("node:path");
     var crypto = __require("node:crypto");
     var HELPER_VERSION2 = 7;
     var SECRETS2 = ".mcps-secrets";
@@ -65,7 +65,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs13.readFileSync(file);
+        buf = fs14.readFileSync(file);
       } catch {
         return null;
       }
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path14.join(home, ".alfred-tools"), path14.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path14.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path15.join(home, ".alfred-tools"), path15.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path15.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -122,8 +122,8 @@ var require_mcp_headers = __commonJS({
       const parsed = parsePairs2(argv.slice(2));
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
-      const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf(__dirname, extraRoot ? path14.resolve(extraRoot) : null, home);
+      const home = env.HOME || env.USERPROFILE || os4.homedir();
+      const files = chainOf(__dirname, extraRoot ? path15.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -156,9 +156,9 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs13 = __require("node:fs");
-    var os3 = __require("node:os");
-    var path14 = __require("node:path");
+    var fs14 = __require("node:fs");
+    var os4 = __require("node:os");
+    var path15 = __require("node:path");
     var { spawn } = __require("node:child_process");
     var BRIDGE_VERSION2 = 5;
     var NEEDS_HELPER = 4;
@@ -269,8 +269,8 @@ var require_mcp_bridge = __commonJS({
       const keyPair = pairs.find((p) => p.var === keyName);
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
-      const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path14.resolve(globalRoot) : null, home);
+      const home = env.HOME || env.USERPROFILE || os4.homedir();
+      const files = h.chainOf(dir, globalRoot ? path15.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -322,7 +322,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path14.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path15.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -336,20 +336,20 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists) {
-      const base = path14.win32.basename(command).toLowerCase();
+      const base = path15.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path14.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path15.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path14.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path15.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs13.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs14.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -1654,8 +1654,90 @@ function keptOf(inventory, catalog = load()) {
   return { ...inventory, registrations: inventory.registrations.map(keep), ...inventory.pluginServers ? { pluginServers: inventory.pluginServers.map(keep) } : {} };
 }
 
+// scripts/usage/constants.ts
+var SESSION_COUNT = 10;
+var PROJECTS_FOLDER = "projects";
+var SUBAGENTS_FOLDER = "subagents";
+var TRANSCRIPT_EXTENSION = ".jsonl";
+var FOLDER_NAME_UNSAFE = /[^a-zA-Z0-9]/g;
+var FOLDER_NAME_DASH = "-";
+var TOOL_USE = "tool_use";
+var MCP_TOOL_PREFIX = "mcp__";
+var MCP_NAME_SEPARATOR = "__";
+
+// scripts/usage/count.ts
+var projectFolderName = (project) => project.replace(FOLDER_NAME_UNSAFE, FOLDER_NAME_DASH);
+function serverOf(block) {
+  if (!isRecord(block) || block["type"] !== TOOL_USE || typeof block["name"] !== "string" || !block["name"].startsWith(MCP_TOOL_PREFIX)) return null;
+  const rest = block["name"].slice(MCP_TOOL_PREFIX.length);
+  const end = rest.indexOf(MCP_NAME_SEPARATOR);
+  return end > 0 ? rest.slice(0, end) : null;
+}
+function callsIn(lines, into = {}) {
+  for (const line of lines) {
+    if (!line.includes(TOOL_USE)) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const message = isRecord(record) ? record["message"] : void 0;
+    const content = isRecord(message) ? message["content"] : void 0;
+    for (const block of Array.isArray(content) ? content : []) {
+      const server = serverOf(block);
+      if (server) into[server] = (into[server] ?? 0) + 1;
+    }
+  }
+  return into;
+}
+
 // scripts/inventory/table.ts
 var unreadableNote = (unreadable, separator, inherited, scopeWords) => `${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ""}${separator}${unreadable.scope === "inherited" ? inherited : LIST_UNREAD_NOTES.get(unreadable.scope) ?? scopeWords(unreadable.scope)}`;
+
+// scripts/usage/effects.ts
+import fs13 from "node:fs";
+import os3 from "node:os";
+import path14 from "node:path";
+var transcriptsIn = (dir) => {
+  try {
+    return fs13.readdirSync(dir).filter((name) => name.endsWith(TRANSCRIPT_EXTENSION)).map((name) => path14.join(dir, name));
+  } catch {
+    return [];
+  }
+};
+var realPath = (folder) => {
+  try {
+    return fs13.realpathSync(folder);
+  } catch {
+    return folder;
+  }
+};
+var modifiedMs = (file) => {
+  try {
+    return fs13.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+function readUsage(project, env) {
+  const configDir2 = env.CLAUDE_CONFIG_DIR || path14.join(os3.homedir(), ".claude");
+  const folders = [.../* @__PURE__ */ new Set([project, realPath(project)])].map((folder) => path14.join(configDir2, PROJECTS_FOLDER, projectFolderName(folder)));
+  const sessionsDir = folders.find((folder) => transcriptsIn(folder).length) ?? folders[0] ?? "";
+  const newest = transcriptsIn(sessionsDir).sort((left, right) => modifiedMs(right) - modifiedMs(left)).slice(0, SESSION_COUNT);
+  if (!newest.length) return null;
+  const calls = {};
+  for (const session of newest) {
+    const subagents = transcriptsIn(path14.join(session.slice(0, -TRANSCRIPT_EXTENSION.length), SUBAGENTS_FOLDER));
+    for (const file of [session, ...subagents]) {
+      try {
+        callsIn(fs13.readFileSync(file, "utf8").split("\n"), calls);
+      } catch {
+      }
+    }
+  }
+  return { sessions: newest.length, calls };
+}
 
 // scripts/inventory/command.ts
 function runInventoryCommand(argv) {
@@ -1675,8 +1757,9 @@ function runInventoryCommand(argv) {
     console.error("alfred-tools: the claude CLI is not on PATH - install Claude Code, then run this again.");
     return CLI_MISSING_EXIT_CODE;
   }
-  if (outFile) writeJsonNoFollow(outFile, keptOf(inventory));
-  else console.log(JSON.stringify(keptOf(inventory), null, 2));
+  const written = { ...keptOf(inventory), usage: readUsage(inventory.project, process.env) };
+  if (outFile) writeJsonNoFollow(outFile, written);
+  else console.log(JSON.stringify(written, null, 2));
   for (const unreadable of inventory.unreadable)
     console.error(`alfred-tools: ${unreadableNote(unreadable, " - ", "Claude Code skips that parent folder's servers too; nothing here writes to it.", (scope) => `the ${scope} scope is treated as unreadable and nothing will be written there.`)}`);
   const own = inventory.registrations.filter((registration) => registration.own).length;

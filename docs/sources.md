@@ -1941,3 +1941,18 @@ The facts the `lsp-binary` fix row rests on (`scripts/fix/machine.ts`, `tests/fi
   a tag, a commit or `HEAD` (the default branch), as `text/plain; charset=utf-8` - measured 2026-12-09 on a public repo's
   `package.json` at `HEAD` and at a branch, both HTTP 200. A private repo answers 404 without a token, so that plugin
   stays unchecked, with the reason as a note (`pluginVersionOf`, `scripts/catalog/registry.ts`).
+
+## Claude Code - where a folder's sessions are kept (measured 2026-12-09, Claude Code 2.1.340)
+
+- Claude Code keeps each session as `<config dir>/projects/<folder>/<session id>.jsonl`, `<config dir>` being
+  `CLAUDE_CONFIG_DIR` or `~/.claude` and `<folder>` the session's start folder with every character but a letter or a
+  digit made `-`; a session's subagents are `<session id>/subagents/*.jsonl` beside it. Measured on this machine's own
+  sessions.
+- Each line is one JSON record; a tool call is a block `{ "type": "tool_use", "id", "name", "input" }` in
+  `message.content` of a record whose `type` is `assistant` (measured the same way).
+- A server's tool is named `mcp__<server>__<tool>` (https://code.claude.com/docs/en/permissions, MCP rules such as
+  `mcp__puppeteer__puppeteer_navigate`). That a server name with a character other than a letter, a digit, `_` or `-` is
+  written with `_` is NOT measured; the catalog's names hold none.
+- The inventory reads only those tool names, from the newest 10 sessions (`scripts/usage/`), so configure's table can
+  name a managed server with no call in them: its tool names and instructions load into every session whether it is
+  used or not.

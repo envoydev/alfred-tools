@@ -1,5 +1,6 @@
 // The inventory: what is installed, as buildInventory reads it and the commands pass it between their steps in a temp
 // file (stored - do not rename: every field crosses that JSON boundary).
+import type { Usage } from '../usage/types.ts';
 import type { AccountProject, CliOptions, CliResult, Env, FileState, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog, Fingerprint } from '../catalog/types.ts';
 import type { InUse, MapRead, Workspace } from '../roots/types.ts';
@@ -129,6 +130,7 @@ export interface Inventory
     lists?: { project: InvList | null; global: InvList | null; [family: string]: InvList | null }; // stored - do not rename
     cursor?: { project: CursorOf; global: CursorOf }; // stored - do not rename
     workspace?: Workspace; // stored - do not rename
+    usage?: Usage | null; // stored - do not rename
 }
 
 // One installed thing of a row, as installedOf gives it.

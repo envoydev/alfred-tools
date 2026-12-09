@@ -702,6 +702,16 @@ var realOf = (folderPath) => {
 };
 var fromHere = (inventory, dir) => path8.relative(realOf(inventory.project), dir).split(path8.sep).join("/") || ".";
 
+// scripts/usage/constants.ts
+var MIN_SESSIONS = 3;
+var TOOL_NAME_UNSAFE = /[^a-zA-Z0-9_-]/g;
+var TOOL_NAME_UNDERSCORE = "_";
+var INHERITED_SCOPE = "inherited";
+
+// scripts/usage/count.ts
+var toolServerName = (name) => name.replace(TOOL_NAME_UNSAFE, TOOL_NAME_UNDERSCORE);
+var unusedServers = (registrations, calls) => registrations.filter((registration) => registration.rowId && !registration.own && registration.scope !== INHERITED_SCOPE && !calls[toolServerName(registration.name)]);
+
 // scripts/inventory/table.ts
 function pinOf(row, routeId, entry) {
   const routeDefinition = routeId === null ? void 0 : (row.routes || {})[routeId];
@@ -748,6 +758,9 @@ function renderTable(inventory, catalog = load()) {
   if (dropped.length) notes.push(`Retired from the catalog: ${dropped.map((registration) => `${registration.name} (${registration.scope}, retired in ${sinceOf(registration.retiredRow)})`).join(", ")} - /alfred-tools:update and /alfred-tools:fix offer to remove a managed one.`);
   const other = catalog.tools.filter((row) => !row.os.includes(inventory.os));
   if (other.length) notes.push(`Not offered on this OS (${inventory.os}): ${other.map((row) => row.label).join(", ")}.`);
+  const usage = inventory.usage;
+  const unused = usage && usage.sessions >= MIN_SESSIONS ? unusedServers(inventory.registrations, usage.calls) : [];
+  if (usage && unused.length) notes.push(`No tool call in the last ${usage.sessions} sessions in this folder: ${unused.map((registration) => `${registration.name} (${registration.scope})`).join(", ")} - each one's tools load into every session; /alfred-tools:configure 'Remove tools' takes one out, if you no longer need it.`);
   for (const unreadable of inventory.unreadable || [])
     notes.push(unreadableNote(unreadable, ": ", "Claude Code skips that parent folder's servers; nothing here writes to it.", (scope) => `the ${scope} scope is unreadable here, and nothing will be written to it.`));
   return [...out, ...notes.length ? ["", ...notes] : []].join("\n");

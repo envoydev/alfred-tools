@@ -5,6 +5,7 @@ import { checkedTarget, writeJsonNoFollow } from '../core/temp-write.ts';
 import { CLI_MISSING_EXIT_CODE, JSON_FILE_REFUSAL, REFUSED_EXIT_CODE } from './constants.ts';
 import { buildInventory, keptOf } from './inventory.ts';
 import { unreadableNote } from './table.ts';
+import { readUsage } from '../usage/effects.ts';
 
 export function runInventoryCommand(argv: string[]): number
 {
@@ -20,8 +21,10 @@ export function runInventoryCommand(argv: string[]): number
         console.error('alfred-tools: the claude CLI is not on PATH - install Claude Code, then run this again.');
         return CLI_MISSING_EXIT_CODE;
     }
-    if (outFile) writeJsonNoFollow(outFile, keptOf(inventory));
-    else console.log(JSON.stringify(keptOf(inventory), null, 2));
+    // the MCP calls in this folder's newest sessions, for the table's note on servers not used here (tool names only)
+    const written = { ...keptOf(inventory), usage: readUsage(inventory.project, process.env) };
+    if (outFile) writeJsonNoFollow(outFile, written);
+    else console.log(JSON.stringify(written, null, 2));
     for (const unreadable of inventory.unreadable)
         console.error(`alfred-tools: ${unreadableNote(unreadable, ' - ', "Claude Code skips that parent folder's servers too; nothing here writes to it.", (scope) => `the ${scope} scope is treated as unreadable and nothing will be written there.`)}`);
     const own = inventory.registrations.filter((registration) => registration.own).length;
