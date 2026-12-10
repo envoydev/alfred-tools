@@ -13,7 +13,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import * as cli from '../../scripts/core/claude-cli.ts';
-import { spawnArgs } from '../../scripts/core/cmd-line.ts';
 import * as account from '../../scripts/core/account.ts';
 import * as kept from '../../scripts/core/kept.ts';
 import * as roots from '../../scripts/roots/roots.ts';
@@ -28,7 +27,7 @@ import { keepWritten } from '../proof/matrix-keep.ts';
 import { makeCtx, checkUpdates } from '../../scripts/update/check.ts';
 import { applyUpdates } from '../../scripts/update/apply.ts';
 import * as inventory from '../../scripts/inventory/inventory.ts';
-import { NETWORK, START_MS, approveProjectServers, expand, skipAll, stop, which, trust, fill } from './matrix-helpers.ts';
+import { NETWORK, START_MS, approveProjectServers, cliLaunch, expand, runCli, skipAll, stop, which, trust, fill } from './matrix-helpers.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-cursor-'));
 const h = new Harness({ root });
@@ -142,12 +141,13 @@ test('M1 install for both: each entry is the same in its app files and its list;
     assert.deepStrictEqual(hh.realUntouched().changed, [], 'the real home and account are untouched');
 });
 
-// The one sign-in for both apps (spec M3, D5, F13): mcp-remote's real package, a stub vendor, and a stand-in browser
+// The one sign-in for both apps (spec M3, D5, F13): mcp-remote's real package, a stub vendor, and a browser - a stand-in
+// on macOS, the desktop's own on Windows where PT_WINDOWS_BROWSER=1
 test('M3 one sign-in for both apps: one /authorize for two starts, one refresh for two renewals, a second account signs in with none', { skip: skipAll, timeout: 900000 }, async (t) =>
 {
     // macOS: a stand-in for `open` on PATH. Windows: mcp-remote's opener starts PowerShell by its SYSTEMROOT path, so
     // nothing on PATH can stand in - the signed-in desktop's own browser does the leg, where the runner opts in
-    const realBrowser = process.platform === 'win32' && process.env['PT_WINDOWS_BROWSER'] === '1';
+    const realBrowser = process.platform === 'win32' && process.env.PT_WINDOWS_BROWSER === '1';
     if (process.platform !== 'darwin' && !realBrowser) return t.skip(process.platform === 'win32'
         ? 'NOT RUN: on Windows the browser leg is the desktop\'s own browser - set PT_WINDOWS_BROWSER=1 in a signed-in desktop session'
         : `NOT RUN: the stand-in browser replaces macOS's open; this is ${process.platform}`);
@@ -234,7 +234,7 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
 
 // M5's sign-in part (spec M5): on Windows the shared sign-in entry, with the `cmd /c npx` wrapper and a Windows
 // MCP_REMOTE_CONFIG_DIR, starts and registers its client with the stub under the name it carries - the JSON value passes
-// cmd's quoting whole (rulings 14, 15). The sign-in itself is M3's, on macOS.
+// cmd's quoting whole (rulings 14, 15). The sign-in itself is M3's.
 test('M5 Windows: the shared sign-in entry starts through cmd /c npx and registers its client with no app name', { skip: skipAll || (process.platform === 'win32' ? false : 'NOT RUN: Windows only - M5 runs in the Windows VM'), timeout: START_MS }, async (t) =>
 {
     const s = await fakeOauth.oauthStub({ ttl: 70 });
@@ -280,30 +280,9 @@ function cursorAgent()
 }
 const AGENT = cursorAgent();
 const noAgent = AGENT ? false : 'NOT RUN - Cursor CLI not found (set PT_CURSOR_AGENT or put cursor-agent on PATH)';
-// One `agent mcp ...` call in the case's throwaway home -> { status, out }
-// On Windows the CLI is cursor-agent.cmd, which Node starts only through the shell: one escaped line, as the plugin's
-// own starts build it, the path quoted where it holds a space
-const agentLaunch = (args: string[]) => process.platform === 'win32'
-    ? spawnArgs(/\s/.test(AGENT!) ? `"${AGENT!}"` : AGENT!, ['mcp', ...args], 'win32', true)
-    : { file: AGENT!, args: ['mcp', ...args], shell: false };
-const agent = (hh: Harness, cwd: string, args: string[]) =>
-{
-    const launch = agentLaunch(args);
-    const r = spawnSync(launch.file, launch.args, { cwd, env: hh.env, encoding: 'utf8', timeout: START_MS, shell: launch.shell });
-    return { status: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
-};
-// The same call while a stub in this process serves the server under test: spawnSync would block the event loop, so
-// the stub could not answer and Cursor's 60-second connect timeout would fail the case
-const agentWhileServing = (hh: Harness, cwd: string, args: string[]) => new Promise<{ status: number | null; out: string }>((resolve) =>
-{
-    const launch = agentLaunch(args);
-    const child = spawn(launch.file, launch.args, { cwd, env: hh.env, timeout: START_MS, shell: launch.shell });
-    let out = '';
-    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
-    child.stderr.on('data', (chunk: Buffer) => { out += chunk.toString(); });
-    child.on('error', (err) => resolve({ status: null, out: `${out}${err.message}` }));
-    child.on('close', (status) => resolve({ status, out }));
-});
+// One `agent mcp ...` call in the case's throwaway home -> { status, out }. Async: a stub in this process serves the
+// server under test, and a blocked event loop would fail Cursor's 60-second connect
+const agent = (hh: Harness, cwd: string, args: string[]) => runCli(cliLaunch(AGENT!, ['mcp', ...args]), { cwd, env: hh.env, timeoutMs: START_MS });
 const SIGNED_OUT = /log ?in|sign ?in|authenticat/i;
 
 test('M2 Cursor CLI: each server enabled starts and lists its tools; serena lists F7\'s six; context7 through the bridge; the files unchanged by enable', { skip: skipAll || noAgent, timeout: START_MS * 2 }, async (t) =>
@@ -333,17 +312,17 @@ test('M2 Cursor CLI: each server enabled starts and lists its tools; serena list
         const before = files.map((f) => fs.readFileSync(f, 'utf8'));
         for (const name of ['serena', 'context7'])
         {
-            const e = await agentWhileServing(hh, p, ['enable', name]);
+            const e = await agent(hh, p, ['enable', name]);
             if (SIGNED_OUT.test(e.out) && e.status !== 0) return t.skip(`NOT RUN: Cursor CLI needs a sign-in here (${e.out.trim().slice(0, 160)})`);
             assert.strictEqual(e.status, 0, e.out);
         }
         assert.deepStrictEqual(files.map((f) => fs.readFileSync(f, 'utf8')), before, 'Assumption 1: enable leaves both Cursor files byte-identical');
-        const serena = await agentWhileServing(hh, p, ['list-tools', 'serena']);
+        const serena = await agent(hh, p, ['list-tools', 'serena']);
         assert.strictEqual(serena.status, 0, serena.out);
         assert.deepStrictEqual(ALLOWED.filter((n) => !new RegExp(`\\b${n}\\b`).test(serena.out)), [], `serena lists F7's six:\n${serena.out}`);
         assert.deepStrictEqual(OTHERS.filter((n) => new RegExp(`\\b${n}\\b`).test(serena.out)), [], 'and no other');
         const s0 = s.seen.length;
-        const c7 = await agentWhileServing(hh, p, ['list-tools', 'context7']);
+        const c7 = await agent(hh, p, ['list-tools', 'context7']);
         assert.strictEqual(c7.status, 0, c7.out);
         const seen = s.seen.slice(s0);
         assert.ok(seen.some((x) => x.rpc === 'tools/list' && x.auth === 'expected'), `context7 reached the stub through the bridge with its key: ${JSON.stringify(seen)}`);
@@ -353,11 +332,11 @@ test('M2 Cursor CLI: each server enabled starts and lists its tools; serena list
 });
 
 // A workspace (spec D4a, F12): a root whose record names two child repos, serena at the root's project scope
-test('M7 a workspace under Cursor CLI: each child lists the root\'s serena, the root lists it once; a plain-folder member of a root repo lists the root\'s and gets the note', { skip: skipAll || noAgent, timeout: START_MS }, (t) =>
+test('M7 a workspace under Cursor CLI: each child lists the root\'s serena, the root lists it once; a plain-folder member of a root repo lists the root\'s and gets the note', { skip: skipAll || noAgent, timeout: START_MS }, async (t) =>
 {
     const hh = new Harness({ root: path.join(root, 'm7') });
     const writeRecord = (dir: string, doc: unknown) => writeJson(path.join(dir, '.alfred', 'workspace.json'), doc);
-    const listed = (cwd: string) => agent(hh, cwd, ['list']).out.split('\n').filter((l) => /^\s*serena\b/.test(l)).length;
+    const listed = async (cwd: string) => (await agent(hh, cwd, ['list'])).out.split('\n').filter((l) => /^\s*serena\b/.test(l)).length;
     for (const rootInGit of [false, true])
     {
         const ws = path.join(hh.projects, rootInGit ? 'ws-git' : 'ws-plain');
@@ -376,10 +355,10 @@ test('M7 a workspace under Cursor CLI: each child lists the root\'s serena, the 
         const r = hh.run(wsReal, { clients: ['claude', 'cursor'], picks: { serena: { scope: 'project' } } });
         assert.deepStrictEqual(r.plan.errors, [], r.rendered);
         assert.strictEqual(r.report.failed, null, r.text);
-        const first = agent(hh, wsReal, ['list']);
+        const first = await agent(hh, wsReal, ['list']);
         if (SIGNED_OUT.test(first.out) && first.status !== 0) return t.skip(`NOT RUN: Cursor CLI needs a sign-in here (${first.out.trim().slice(0, 160)})`);
-        assert.strictEqual(listed(wsReal), 1, `the root lists serena once:\n${first.out}`);
-        for (const c of children) assert.strictEqual(listed(path.join(wsReal, c)), 1, `${c} lists the root's serena (root ${rootInGit ? 'in git' : 'not in git'})`);
+        assert.strictEqual(await listed(wsReal), 1, `the root lists serena once:\n${first.out}`);
+        for (const c of children) assert.strictEqual(await listed(path.join(wsReal, c)), 1, `${c} lists the root's serena (root ${rootInGit ? 'in git' : 'not in git'})`);
         if (rootInGit)
         {
             const own = hh.run(path.join(wsReal, 'c'), { clients: ['claude', 'cursor'], picks: { memory: { scope: 'project' } } });

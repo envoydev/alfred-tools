@@ -7,13 +7,14 @@
 //
 //   npm run matrix        (slow on a first run: uvx and npx fetch each package into the throwaway home)
 //
-// A row this OS is not offered, a missing runtime, a token route with no token, or no network is NOT RUN, with the reason.
+// A row this OS is not offered, a missing runtime, a Docker daemon that is not running, or no network is NOT RUN, with
+// the reason. A token route with no token in the shell starts with a placeholder, as the case says.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import { plan } from '../../scripts/plan/plan.ts';
@@ -111,14 +112,16 @@ for (const c of LOCAL)
         if (!row.os.includes(process.platform)) return t.skip(`NOT RUN: ${c.row} is offered on ${row.os.join(', ')}, this is ${process.platform}`);
         const missing = c.needs.filter((b) => !which(b));
         if (missing.length) return t.skip(`NOT RUN: ${missing.join(', ')} not on PATH`);
-        // the shell's token goes where 0.2.0 reads a stdio key: the throwaway global root's .mcps-secrets, removed with the world
+        // the docker CLI on PATH says nothing of its daemon: a stopped Docker Desktop fails the image fetch
+        if (c.needs.includes('docker') && spawnSync('docker', ['info'], { stdio: 'ignore', timeout: 30000 }).status !== 0) return t.skip('NOT RUN: the Docker daemon is not running');
+        // the token - the shell's, or the placeholder below - goes where 0.2.0 reads a stdio key: the throwaway global root's .mcps-secrets, removed with the world
         // (the root folder does not exist before the install, so the test makes it before the first write)
         const secrets = path.join(h.home, '.alfred-tools', roots.FILES.secrets);
         const seeded = c.token || (c.fakeKey && !c.noKeyFile);
         if (seeded) fs.mkdirSync(path.dirname(secrets), { recursive: true });
         // the world is shared by the cases: the earlier case's file goes before the no-file case starts
         if (c.noKeyFile) fs.rmSync(secrets, { force: true });
-        // a start answers initialize without checking the token (measured 2026-12-10: Sentry MCP 0.51.0 and
+        // a start answers initialize without checking the token (docs/sources.md, measured 2026-12-10: Sentry MCP 0.51.0 and
         // github-mcp-server v2.3.0), so a placeholder built at run time stands in where the shell sets no real one
         const tokenValue = c.token ? process.env[c.token] || ['placeholder', c.row, 'token', 'a1b2c3d4e5f6'].join('-') : null;
         if (c.token && tokenValue) fill(secrets, c.token, tokenValue);

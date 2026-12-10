@@ -41,6 +41,7 @@ declare global
             ALFRED_TOOLS_ALFRED?: string | undefined;
             PT_BRIDGE_AUTH?: string | undefined;
             PT_CURSOR_AGENT?: string | undefined;
+            PT_WINDOWS_BROWSER?: string | undefined;
             PT_PROOF_DIR?: string | undefined;
             UV_CACHE_DIR?: string | undefined;
             CLAUDE_CODE_MCP_SERVER_NAME?: string | undefined;

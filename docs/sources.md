@@ -278,6 +278,9 @@ Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
   image config keeps Entrypoint `/server/github-mcp-server`, Cmd `stdio`; `GITHUB_PERSONAL_ACCESS_TOKEN` is still the
   variable (`cmd/github-mcp-server/main.go:70`, at the tag). The v2.2.0 and v2.3.0 notes name no change to `stdio` or
   the variable (https://github.com/github/github-mcp-server/releases). The binary fallback stays unpinned, as before.
+- Sentry MCP 0.51.0 and github-mcp-server v2.3.0 answer `initialize` with a placeholder token - MEASURED 2026-12-10
+  (matrix `starts`: Sentry on Windows, github on macOS): neither checks the token's value before it answers. So the `starts` cases run
+  with a placeholder where the shell sets no real token; a tool call with it stays unmeasured.
 
 ## GitHub MCP server - github/github-mcp-server
 
