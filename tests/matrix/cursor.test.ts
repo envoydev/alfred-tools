@@ -144,7 +144,12 @@ test('M1 install for both: each entry is the same in its app files and its list;
 // The one sign-in for both apps (spec M3, D5, F13): mcp-remote's real package, a stub vendor, and a stand-in browser
 test('M3 one sign-in for both apps: one /authorize for two starts, one refresh for two renewals, a second account signs in with none', { skip: skipAll, timeout: 900000 }, async (t) =>
 {
-    if (process.platform !== 'darwin') return t.skip(`NOT RUN: the stand-in browser replaces macOS's open; this is ${process.platform}`);
+    // macOS: a stand-in for `open` on PATH. Windows: mcp-remote's opener starts PowerShell by its SYSTEMROOT path, so
+    // nothing on PATH can stand in - the signed-in desktop's own browser does the leg, where the runner opts in
+    const realBrowser = process.platform === 'win32' && process.env['PT_WINDOWS_BROWSER'] === '1';
+    if (process.platform !== 'darwin' && !realBrowser) return t.skip(process.platform === 'win32'
+        ? 'NOT RUN: on Windows the browser leg is the desktop\'s own browser - set PT_WINDOWS_BROWSER=1 in a signed-in desktop session'
+        : `NOT RUN: the stand-in browser replaces macOS's open; this is ${process.platform}`);
     // mcp-remote renews a token 60 s before it ends (TOKEN_EXPIRY_MARGIN_MS): a 70 s token is due 10 s after it is issued
     const s = await fakeOauth.oauthStub({ ttl: 70 });
     try
@@ -168,12 +173,12 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
             const f = await hh.fetch(r.report.fetchFile);
             if (f.warnings.some((w) => NETWORK.test(w))) return t.skip(`NOT RUN: no network (${f.warnings[0]!.slice(0, 160)})`);
         }
-        // the stand-in browser, first on PATH
+        // the stand-in browser, first on PATH (macOS); on Windows the desktop's browser, which writes no log
         const bin = path.join(hh.root, 'browser-bin');
         fs.mkdirSync(bin, { recursive: true });
         fs.writeFileSync(path.join(bin, 'open'), fakeOauth.BROWSER_SCRIPT, { mode: 0o755 });
         const browserLog = path.join(hh.root, 'browser.log');
-        const env = { ...hh.env, PATH: `${bin}${path.delimiter}${hh.env.PATH}`, PT_BROWSER_LOG: browserLog };
+        const env = realBrowser ? { ...hh.env } : { ...hh.env, PATH: `${bin}${path.delimiter}${hh.env.PATH}`, PT_BROWSER_LOG: browserLog };
         const LIST = [{ method: 'tools/list', params: {} }];
         const both = () => Promise.all([session(c, p, LIST, env), session(k, p, LIST, env)]);
         const toolsOf = (g: Session) => (g.ok ? g.results![1]!.tools.map((x) => x.name) : g.why);
@@ -181,7 +186,7 @@ test('M3 one sign-in for both apps: one /authorize for two starts, one refresh f
         // 1. both apps start together, signed out: one browser leg
         const first = await both();
         if (first.some((g) => !g.ok && NETWORK.test(g.why!) && !/127\.0\.0\.1/.test(g.why!))) return t.skip(`NOT RUN: no network (${first.map((g) => g.why).join(' | ').slice(0, 200)})`);
-        t.diagnostic(`first start: hits ${JSON.stringify(s.hits)}, grants ${JSON.stringify(s.grants)}; browser: ${fs.existsSync(browserLog) ? fs.readFileSync(browserLog, 'utf8').trim() : 'never opened'}`);
+        t.diagnostic(`first start: hits ${JSON.stringify(s.hits)}, grants ${JSON.stringify(s.grants)}; browser: ${realBrowser ? 'the desktop\'s own' : fs.existsSync(browserLog) ? fs.readFileSync(browserLog, 'utf8').trim() : 'never opened'}`);
         assert.deepStrictEqual(first.map(toolsOf), [['probe_tool'], ['probe_tool']], 'both list tools');
         assert.strictEqual(s.hits['/authorize'], 1, 'one sign-in for the two starts');
         // the client the vendor registered - the name a service shows beside the user's (rulings 14, 15)
