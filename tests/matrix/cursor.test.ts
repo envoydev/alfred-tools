@@ -384,7 +384,7 @@ test('M7 a workspace under Cursor CLI: each child lists the root\'s serena, the 
         {
             const own = hh.run(path.join(wsReal, 'c'), { clients: ['claude', 'cursor'], picks: { memory: { scope: 'project' } } });
             assert.deepStrictEqual(own.plan.errors, [], own.rendered);
-            assert.match(own.rendered, /is a folder of .*'s git repo; Cursor's CLI reads .*\.cursor\/mcp\.json there/);
+            assert.match(own.rendered, /is a folder of .*'s git repo; Cursor's CLI reads .*\.cursor[\\/]mcp\.json there/);
         }
     }
     assert.deepStrictEqual(hh.realUntouched().changed, [], 'the real home and account are untouched');
