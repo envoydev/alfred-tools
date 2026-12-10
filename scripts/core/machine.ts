@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { machineLaunchOf } from './cmd-line.ts';
+import { machineLaunchOf, shimOfLaunch } from './cmd-line.ts';
 import { WHICH_EXTENSIONS } from './constants.ts';
 import type { Env, MachineProbe } from './types.ts';
 
@@ -35,8 +35,10 @@ export function realMachine({ env = process.env, platform = process.platform }: 
         // `options.cwd` and `options.env` (merged over the machine's) are for the audit, which runs in a temp folder
         run: (cmd: string, args: string[], options: { cwd?: string; env?: Env } = {}) =>
         {
-            const launch = machineLaunchOf(cmd, args, platform);
-            return spawnSync(launch.file, launch.args, { encoding: 'utf8', env: { ...env, ...(options.env || {}) }, cwd: options.cwd, shell: launch.shell, windowsHide: true });
+            const runEnv = { ...env, ...(options.env || {}) };
+            const shim = platform === 'win32' ? shimOfLaunch(cmd, args, runEnv, fs.existsSync, options.cwd) : undefined;
+            const launch = machineLaunchOf(cmd, args, platform, shim);
+            return spawnSync(launch.file, launch.args, { encoding: 'utf8', env: runEnv, cwd: options.cwd, shell: launch.shell, windowsHide: true });
         },
         nodeVersion: process.versions.node,
     };

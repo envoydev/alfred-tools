@@ -36,6 +36,13 @@ test('a run of npm or npx on Windows passes one escaped command line and no args
     assert.deepStrictEqual(machineLaunchOf('npm', args, 'darwin'), { file: 'npm', args, shell: false });
 });
 
+test('a Windows npm that resolves to a real program, not a shim, gets one caret level, as fetch and the sign-in start give it', () =>
+{
+    const args = ['audit', '--json'];
+    assert.deepStrictEqual(machineLaunchOf('npm', args, 'win32', false), spawnArgs('npm', args, 'win32', false));
+    assert.notStrictEqual(machineLaunchOf('npm', args, 'win32', false).file, machineLaunchOf('npm', args, 'win32', true).file);
+});
+
 test('a run of npm on Windows raises no DEP0190 warning', { skip: process.platform === 'win32' ? false : 'Windows only: npm needs the shell there' }, async () =>
 {
     const warnings: string[] = [];

@@ -44,7 +44,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Install Claude Code
-        run: npm install -g --ignore-scripts "@anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}"
+        run: npm install -g --allow-scripts=@anthropic-ai/claude-code "@anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}"
 
       - name: claude --version
         run: claude --version

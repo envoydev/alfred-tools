@@ -47,7 +47,7 @@ var require_mcp_headers = __commonJS({
     "use strict";
     var fs6 = __require("node:fs");
     var os3 = __require("node:os");
-    var path9 = __require("node:path");
+    var path10 = __require("node:path");
     var crypto = __require("node:crypto");
     var HELPER_VERSION2 = 7;
     var SECRETS2 = ".mcps-secrets";
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path9.join(home, ".alfred-tools"), path9.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path9.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path10.join(home, ".alfred-tools"), path10.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path10.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -123,7 +123,7 @@ var require_mcp_headers = __commonJS({
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf(__dirname, extraRoot ? path9.resolve(extraRoot) : null, home);
+      const files = chainOf(__dirname, extraRoot ? path10.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -158,7 +158,7 @@ var require_mcp_bridge = __commonJS({
     "use strict";
     var fs6 = __require("node:fs");
     var os3 = __require("node:os");
-    var path9 = __require("node:path");
+    var path10 = __require("node:path");
     var { spawn } = __require("node:child_process");
     var BRIDGE_VERSION2 = 7;
     var NEEDS_HELPER = 4;
@@ -277,7 +277,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path9.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path10.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -330,7 +330,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path9.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path10.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -344,17 +344,17 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists) {
-      const base = path9.win32.basename(command).toLowerCase();
+      const base = path10.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path9.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path10.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path9.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path10.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
       const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs6.existsSync) : { command: parsed.command, args: parsed.args };
@@ -454,6 +454,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // scripts/core/constants.ts
+var PATH_LIST_SEPARATOR = ";";
+var DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+var PATH_SEPARATOR_PATTERN = /[\\/]/;
+var QUOTED_PATH_ENTRY_PATTERN = /^"(.*)"$/;
+var SHIM_FILE_PATTERN = /\.(?:cmd|bat)$/i;
 var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
 var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
 var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
@@ -604,10 +609,11 @@ function readRegistration(name, scope, project, env) {
 
 // scripts/core/machine.ts
 import fs4 from "node:fs";
-import path4 from "node:path";
+import path5 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
 
 // scripts/core/cmd-line.ts
+import path4 from "node:path";
 function argvQuote(arg) {
   let out = '"';
   let slashes2 = 0;
@@ -623,10 +629,34 @@ function argvQuote(arg) {
 }
 var cmdArgOnce = (arg) => argvQuote(arg).replace(CMD_META_PATTERN, "^$1");
 var cmdArg = (arg) => cmdArgOnce(arg).replace(CMD_META_PATTERN, "^$1");
+function envValue(env, name) {
+  const last = Object.keys(env).filter((key) => key.toUpperCase() === name).at(-1);
+  return last === void 0 ? void 0 : env[last];
+}
+function resolveOnPath(name, env, exists, cwd) {
+  const hasPath = PATH_SEPARATOR_PATTERN.test(name);
+  const hasExtension = path4.extname(name) !== "";
+  const asWritten = cwd === void 0 || path4.isAbsolute(name) ? name : path4.resolve(cwd, name);
+  if ((hasPath || hasExtension) && exists(asWritten)) return asWritten;
+  if (hasPath) return null;
+  const extensions = [...hasExtension ? [""] : [], ...(envValue(env, "PATHEXT") || DEFAULT_PATHEXT).split(PATH_LIST_SEPARATOR).filter(Boolean)];
+  const directories = [...cwd === void 0 ? [] : [cwd], ...(envValue(env, "PATH") ?? "").split(PATH_LIST_SEPARATOR).map((directory) => directory.replace(QUOTED_PATH_ENTRY_PATTERN, "$1")).filter(Boolean)];
+  for (const directory of directories) {
+    for (const extension of extensions) {
+      const file = path4.join(directory, `${name}${extension}`);
+      if (exists(file)) return file;
+    }
+  }
+  return null;
+}
 var throughCmd = (command, args) => CMD_PROGRAM_PATTERN.test(command) && CMD_RUN_FLAG_PATTERN.test(args[0] || "");
 function launchOf(command, args) {
   const [name = command, ...rest] = throughCmd(command, args) ? args.slice(1) : [command, ...args];
   return { name, rest };
+}
+function shimOfLaunch(command, args, env, exists, cwd) {
+  const resolved = resolveOnPath(launchOf(command, args).name, env, exists, cwd);
+  return resolved === null ? void 0 : SHIM_FILE_PATTERN.test(resolved);
 }
 function spawnArgs(command, args, platform, shim) {
   if (platform !== "win32") return { file: command, args, shell: false };
@@ -634,15 +664,15 @@ function spawnArgs(command, args, platform, shim) {
   const doubled = shim ?? SHIM_NAME_PATTERN.test(name);
   return { file: [name, ...rest.map(doubled ? cmdArg : cmdArgOnce)].join(" "), args: [], shell: true };
 }
-function machineLaunchOf(command, args, platform) {
-  if (platform === "win32" && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform);
+function machineLaunchOf(command, args, platform, shim) {
+  if (platform === "win32" && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform, shim);
   return { file: command, args, shell: false };
 }
 
 // scripts/core/machine.ts
 function findOnPath(names, extensions, env, platform) {
   const key = Object.keys(env).find((variableName) => variableName.toUpperCase() === "PATH");
-  const pathApi = platform === "win32" ? path4.win32 : path4.posix;
+  const pathApi = platform === "win32" ? path5.win32 : path5.posix;
   for (const dir of String(key && env[key] || "").split(pathApi.delimiter).filter(Boolean))
     for (const name of names)
       for (const extension of extensions) {
@@ -667,8 +697,10 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
     which: (name) => findOnPath([name], platform === "win32" ? WHICH_EXTENSIONS : [""], env, platform),
     // `options.cwd` and `options.env` (merged over the machine's) are for the audit, which runs in a temp folder
     run: (cmd, args, options = {}) => {
-      const launch = machineLaunchOf(cmd, args, platform);
-      return spawnSync2(launch.file, launch.args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: launch.shell, windowsHide: true });
+      const runEnv = { ...env, ...options.env || {} };
+      const shim = platform === "win32" ? shimOfLaunch(cmd, args, runEnv, fs4.existsSync, options.cwd) : void 0;
+      const launch = machineLaunchOf(cmd, args, platform, shim);
+      return spawnSync2(launch.file, launch.args, { encoding: "utf8", env: runEnv, cwd: options.cwd, shell: launch.shell, windowsHide: true });
     },
     nodeVersion: process.versions.node
   };
@@ -677,20 +709,20 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
 // scripts/prereq/prereq.ts
 import fs5 from "node:fs";
 import os2 from "node:os";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // scripts/entries/platform.ts
-import path5 from "node:path";
-var pathFor = (platform) => platform === "win32" ? path5.win32 : path5.posix;
+import path6 from "node:path";
+var pathFor = (platform) => platform === "win32" ? path6.win32 : path6.posix;
 
 // scripts/keys/keys.ts
 var import_mcp_headers = __toESM(require_mcp_headers(), 1);
-import path6 from "node:path";
-var KEY_FILES = [path6.join(ROOT_NAME, ".secrets"), path6.join(FORMER_ROOT_NAME, ".secrets")];
+import path7 from "node:path";
+var KEY_FILES = [path7.join(ROOT_NAME, ".secrets"), path7.join(FORMER_ROOT_NAME, ".secrets")];
 var SECRETS = FILES.secrets;
 
 // scripts/roots/roots.ts
-import path7 from "node:path";
+import path8 from "node:path";
 
 // scripts/entries/entry.ts
 var import_mcp_bridge = __toESM(require_mcp_bridge(), 1);
@@ -701,7 +733,7 @@ var helper = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge2 = __toESM(require_mcp_bridge(), 1);
 var ROOT_FILE_NAMES = [FILES.secrets, FILES.helper, FILES.bridge, FILES.list, FILES.record, FILES.serenaContext, ".secrets"];
 var READ_GUARD = { signIns: `Read(//**/${FILES.signIns}/**)`, secrets: `Read(//**/${FILES.secrets})` };
-var COPIED_FOLDER = path7.join("scripts", "copied");
+var COPIED_FOLDER = path8.join("scripts", "copied");
 
 // scripts/apply/serena-config.ts
 var FOLDER_KEY = "project_serena_folder_location";
@@ -804,10 +836,10 @@ function browser(context, which) {
 }
 function auditPrereqs(packageSpec, context) {
   const machine = context.machine;
-  const dir = fs5.mkdtempSync(path8.join(os2.tmpdir(), AUDIT_DIR_PREFIX));
+  const dir = fs5.mkdtempSync(path9.join(os2.tmpdir(), AUDIT_DIR_PREFIX));
   const tail = (result) => String(result && (result.stderr || result.stdout) || "no output").trim().split("\n").slice(-2).join(" | ");
   try {
-    fs5.writeFileSync(path8.join(dir, "package.json"), JSON.stringify({ name: "pt-audit", version: "1.0.0", private: true, dependencies: { [packageSpec.name]: packageSpec.version } }));
+    fs5.writeFileSync(path9.join(dir, "package.json"), JSON.stringify({ name: "pt-audit", version: "1.0.0", private: true, dependencies: { [packageSpec.name]: packageSpec.version } }));
     const lock = machine.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-fund", "--no-audit"], { cwd: dir, env: { npm_config_before: packageSpec.cutoff } });
     if (!lock || lock.status !== 0) return { ok: false, note: `audit not run: npm install --package-lock-only failed: ${tail(lock)}` };
     const auditRun = machine.run("npm", ["audit", "--json"], { cwd: dir });

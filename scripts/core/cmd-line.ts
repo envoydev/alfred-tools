@@ -91,9 +91,10 @@ export function spawnArgs(command: string, args: string[], platform: string, shi
 }
 
 // How the machine probe runs a command: npm and npx on Windows go through the shell as spawnArgs' one escaped line, since
-// an args array with `shell: true` is joined unescaped (Node's DEP0190); any other command runs plain, with no shell.
-export function machineLaunchOf(command: string, args: string[], platform: string): { file: string; args: string[]; shell: boolean }
+// an args array with `shell: true` is joined unescaped (Node's DEP0190); `shim` is shimOfLaunch's answer, so a real
+// npm.exe gets one caret level. Any other command runs plain, with no shell.
+export function machineLaunchOf(command: string, args: string[], platform: string, shim?: boolean): { file: string; args: string[]; shell: boolean }
 {
-    if (platform === 'win32' && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform);
+    if (platform === 'win32' && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform, shim);
     return { file: command, args, shell: false };
 }
