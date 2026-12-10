@@ -1,7 +1,7 @@
 // The Windows command line a runtime or client is started with: argument quoting for cmd.exe, shared by every script that
 // spawns something through the shell (claude-cli.ts, fetch, sign-in).
 import path from 'node:path';
-import { CMD_META_PATTERN, CMD_PROGRAM_PATTERN, CMD_RUN_FLAG_PATTERN, DEFAULT_PATHEXT, PATH_LIST_SEPARATOR, PATH_SEPARATOR_PATTERN, QUOTED_PATH_ENTRY_PATTERN, SHIM_FILE_PATTERN, SHIM_NAME_PATTERN } from './constants.ts';
+import { CMD_META_PATTERN, CMD_PROGRAM_PATTERN, CMD_RUN_FLAG_PATTERN, DEFAULT_PATHEXT, PATH_LIST_SEPARATOR, PATH_SEPARATOR_PATTERN, QUOTED_PATH_ENTRY_PATTERN, SHELL_RUN_PATTERN, SHIM_FILE_PATTERN, SHIM_NAME_PATTERN } from './constants.ts';
 
 // One argument as the Windows argv rules read it - the node npm's claude.cmd starts parses its line this way: wrapped in
 // quotes, a run of backslashes before a quote doubled plus one for the quote, a run before the closing quote doubled,
@@ -88,4 +88,12 @@ export function spawnArgs(command: string, args: string[], platform: string, shi
     const { name, rest } = launchOf(command, args);
     const doubled = shim ?? SHIM_NAME_PATTERN.test(name);
     return { file: [name, ...rest.map(doubled ? cmdArg : cmdArgOnce)].join(' '), args: [], shell: true };
+}
+
+// How the machine probe runs a command: npm and npx on Windows go through the shell as spawnArgs' one escaped line, since
+// an args array with `shell: true` is joined unescaped (Node's DEP0190); any other command runs plain, with no shell.
+export function machineLaunchOf(command: string, args: string[], platform: string): { file: string; args: string[]; shell: boolean }
+{
+    if (platform === 'win32' && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform);
+    return { file: command, args, shell: false };
 }

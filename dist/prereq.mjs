@@ -454,6 +454,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // scripts/core/constants.ts
+var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
+var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
+var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
+var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
 var WHICH_EXTENSIONS = ["", ".exe", ".cmd", ".bat"];
 var SHELL_RUN_PATTERN = /^(npm|npx)$/;
 var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
@@ -602,6 +606,40 @@ function readRegistration(name, scope, project, env) {
 import fs4 from "node:fs";
 import path4 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
+
+// scripts/core/cmd-line.ts
+function argvQuote(arg) {
+  let out = '"';
+  let slashes2 = 0;
+  for (const character of String(arg)) {
+    if (character === "\\") {
+      slashes2++;
+      continue;
+    }
+    out += character === '"' ? `${"\\".repeat(slashes2 * 2 + 1)}"` : `${"\\".repeat(slashes2)}${character}`;
+    slashes2 = 0;
+  }
+  return `${out}${"\\".repeat(slashes2 * 2)}"`;
+}
+var cmdArgOnce = (arg) => argvQuote(arg).replace(CMD_META_PATTERN, "^$1");
+var cmdArg = (arg) => cmdArgOnce(arg).replace(CMD_META_PATTERN, "^$1");
+var throughCmd = (command, args) => CMD_PROGRAM_PATTERN.test(command) && CMD_RUN_FLAG_PATTERN.test(args[0] || "");
+function launchOf(command, args) {
+  const [name = command, ...rest] = throughCmd(command, args) ? args.slice(1) : [command, ...args];
+  return { name, rest };
+}
+function spawnArgs(command, args, platform, shim) {
+  if (platform !== "win32") return { file: command, args, shell: false };
+  const { name, rest } = launchOf(command, args);
+  const doubled = shim ?? SHIM_NAME_PATTERN.test(name);
+  return { file: [name, ...rest.map(doubled ? cmdArg : cmdArgOnce)].join(" "), args: [], shell: true };
+}
+function machineLaunchOf(command, args, platform) {
+  if (platform === "win32" && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform);
+  return { file: command, args, shell: false };
+}
+
+// scripts/core/machine.ts
 function findOnPath(names, extensions, env, platform) {
   const key = Object.keys(env).find((variableName) => variableName.toUpperCase() === "PATH");
   const pathApi = platform === "win32" ? path4.win32 : path4.posix;
@@ -628,7 +666,10 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
     },
     which: (name) => findOnPath([name], platform === "win32" ? WHICH_EXTENSIONS : [""], env, platform),
     // `options.cwd` and `options.env` (merged over the machine's) are for the audit, which runs in a temp folder
-    run: (cmd, args, options = {}) => spawnSync2(cmd, args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: platform === "win32" && SHELL_RUN_PATTERN.test(cmd), windowsHide: true }),
+    run: (cmd, args, options = {}) => {
+      const launch = machineLaunchOf(cmd, args, platform);
+      return spawnSync2(launch.file, launch.args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: launch.shell, windowsHide: true });
+    },
     nodeVersion: process.versions.node
   };
 }

@@ -480,6 +480,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // scripts/core/constants.ts
+var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
 var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
 var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
 var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
@@ -667,6 +668,20 @@ function argvQuote(arg) {
 var cmdArgOnce = (arg) => argvQuote(arg).replace(CMD_META_PATTERN, "^$1");
 var cmdArg = (arg) => cmdArgOnce(arg).replace(CMD_META_PATTERN, "^$1");
 var throughCmd = (command, args) => CMD_PROGRAM_PATTERN.test(command) && CMD_RUN_FLAG_PATTERN.test(args[0] || "");
+function launchOf(command, args) {
+  const [name = command, ...rest] = throughCmd(command, args) ? args.slice(1) : [command, ...args];
+  return { name, rest };
+}
+function spawnArgs(command, args, platform, shim) {
+  if (platform !== "win32") return { file: command, args, shell: false };
+  const { name, rest } = launchOf(command, args);
+  const doubled = shim ?? SHIM_NAME_PATTERN.test(name);
+  return { file: [name, ...rest.map(doubled ? cmdArg : cmdArgOnce)].join(" "), args: [], shell: true };
+}
+function machineLaunchOf(command, args, platform) {
+  if (platform === "win32" && SHELL_RUN_PATTERN.test(command)) return spawnArgs(command, args, platform);
+  return { file: command, args, shell: false };
+}
 
 // scripts/core/claude-cli.ts
 function runClaude(args, { cwd, env, input, timeout = CLI_TIMEOUT_MS } = {}) {
@@ -849,7 +864,10 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
     },
     which: (name) => findOnPath([name], platform === "win32" ? WHICH_EXTENSIONS : [""], env, platform),
     // `options.cwd` and `options.env` (merged over the machine's) are for the audit, which runs in a temp folder
-    run: (cmd, args, options = {}) => spawnSync3(cmd, args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: platform === "win32" && SHELL_RUN_PATTERN.test(cmd), windowsHide: true }),
+    run: (cmd, args, options = {}) => {
+      const launch = machineLaunchOf(cmd, args, platform);
+      return spawnSync3(launch.file, launch.args, { encoding: "utf8", env: { ...env, ...options.env || {} }, cwd: options.cwd, shell: launch.shell, windowsHide: true });
+    },
     nodeVersion: process.versions.node
   };
 }
@@ -1095,7 +1113,7 @@ function launcherParts(entry) {
   const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
   return { path: bridgePath, envVar, keyName, optional: optional === RUN.optional, globalRoot, inner };
 }
-var launchOf = (entry) => launcherParts(entry)?.inner ?? entry;
+var launchOf2 = (entry) => launcherParts(entry)?.inner ?? entry;
 function relaunchedArgs(args, parts) {
   const at2 = args.findIndex(isBridgePath);
   if (at2 < 0) return [...args];
@@ -1425,7 +1443,7 @@ function mergeSettings(entry, route, pairs) {
   out.env = { ...out.env || {}, ...pairs };
   const args = out.args;
   const image = route.image;
-  if (launchOf(out).command === "docker" && Array.isArray(args) && image) {
+  if (launchOf2(out).command === "docker" && Array.isArray(args) && image) {
     const at2 = args.findIndex((argument) => typeof argument === "string" && argument.startsWith(`${image.name}:`));
     const passed = new Set(args.filter((_argument, i) => args[i - 1] === "-e"));
     const add2 = Object.keys(pairs).filter((variableName) => !passed.has(variableName)).flatMap((variableName) => ["-e", variableName]);
@@ -1956,7 +1974,7 @@ var isMarketplaceListRow = (value) => isRecord(value) && typeof value["name"] ==
 // scripts/inventory/fingerprint.ts
 import path10 from "node:path";
 function launchTokens(entry) {
-  const launch = launchOf(entry);
+  const launch = launchOf2(entry);
   const command = String(launch.command || "");
   const args = Array.isArray(launch.args) ? launch.args.map(String) : [];
   if (/^cmd(\.exe)?$/i.test(path10.basename(command))) {
@@ -1995,7 +2013,7 @@ function matchesFingerprint(entry, fingerprint) {
   };
   const signIn = signInParts(entry);
   if (signIn) return byUrl(signIn.url);
-  const launch = launchOf(entry);
+  const launch = launchOf2(entry);
   if (launch.url || launch.type === "http" || launch.type === "sse") return byUrl(launch.url);
   const { command, args } = launchTokens(entry);
   if (fingerprint.command) return path10.basename(command).replace(/\.(exe|cmd)$/i, "") === fingerprint.command;
@@ -5345,12 +5363,12 @@ function windowsArmPythonFix(entry, finding2) {
 function windowsNpxCmdDetect(context) {
   if (context.platform !== "win32") return [];
   return eachReg(context, "windows-npx-cmd", (registration) => {
-    if (path25.basename(String(launchOf(registration.entry).command || "")).replace(/\.(exe|cmd)$/i, "") !== "npx") return null;
+    if (path25.basename(String(launchOf2(registration.entry).command || "")).replace(/\.(exe|cmd)$/i, "") !== "npx") return null;
     return finding("windows-npx-cmd", registration, "npx is launched directly on native Windows", { note: "a precaution: Claude Code no longer documents the cmd /c wrapper and this build has not proved it on a Windows machine" });
   });
 }
 function windowsNpxCmdFix(entry) {
-  const launch = launchOf(entry);
+  const launch = launchOf2(entry);
   return withLaunch(entry, { ...launch, command: "cmd", args: ["/c", "npx", ...launch.args || []] });
 }
 var NO_WEBMCP_SINCE = "0.0.83";
@@ -5768,7 +5786,7 @@ var npmFetchArgv = (packageSpec) => ["npm", "exec", "--yes", "--package", packag
 var UVX_VALUE = /* @__PURE__ */ new Set(["--python", "-p", "--exclude-newer", "--from", "--with", "--with-requirements", "--with-editable", "--index", "--index-url", "--extra-index-url"]);
 function fetchOf(name, entry, rowId) {
   if (!entry || !entry.command) return null;
-  const launch = launchOf(entry);
+  const launch = launchOf2(entry);
   const bridge = bridgeParts(launch);
   if (bridge) {
     if (!bridge.packageSpec) return null;
@@ -8622,7 +8640,7 @@ function editedEntry(base, answers, current, edit, context, out) {
     } else if (header) out.notes.push(`${row.id}: '${current.name}' sends its key from an Authorization header - /alfred-tools:fix moves it into .mcps-secrets, read by mcp-headers.js (key-to-helper)`);
     else entry.headersHelper = helperFor(route, scope, context, keyName, edit.toolSettings, (helperParts(current.entry.headersHelper) || { pairs: null }).pairs);
   } else if (launcher2 && launcherRoute(route, routeId, current.scope)) {
-    if (scope === "project" || !sendNow) entry = launchOf(entry);
+    if (scope === "project" || !sendNow) entry = launchOf2(entry);
     else {
       const place = launcherPlace(scope, context);
       entry.args = relaunchedArgs(entry.args || [], { ...launcher2, path: place.bridgePath, globalRoot: place.globalRoot, keyName: keyName ?? launcher2.keyName });

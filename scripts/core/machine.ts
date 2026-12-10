@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { SHELL_RUN_PATTERN, WHICH_EXTENSIONS } from './constants.ts';
+import { machineLaunchOf } from './cmd-line.ts';
+import { WHICH_EXTENSIONS } from './constants.ts';
 import type { Env, MachineProbe } from './types.ts';
 
 // A context's existence check, or the disk's when the context brings none (a test passes its own).
@@ -32,7 +33,11 @@ export function realMachine({ env = process.env, platform = process.platform }: 
         realpath: (file: string) => { try { return fs.realpathSync(file); } catch { return null; } },
         which: (name: string) => findOnPath([name], platform === 'win32' ? WHICH_EXTENSIONS : [''], env, platform),
         // `options.cwd` and `options.env` (merged over the machine's) are for the audit, which runs in a temp folder
-        run: (cmd: string, args: string[], options: { cwd?: string; env?: Env } = {}) => spawnSync(cmd, args, { encoding: 'utf8', env: { ...env, ...(options.env || {}) }, cwd: options.cwd, shell: platform === 'win32' && SHELL_RUN_PATTERN.test(cmd), windowsHide: true }),
+        run: (cmd: string, args: string[], options: { cwd?: string; env?: Env } = {}) =>
+        {
+            const launch = machineLaunchOf(cmd, args, platform);
+            return spawnSync(launch.file, launch.args, { encoding: 'utf8', env: { ...env, ...(options.env || {}) }, cwd: options.cwd, shell: launch.shell, windowsHide: true });
+        },
         nodeVersion: process.versions.node,
     };
 }
