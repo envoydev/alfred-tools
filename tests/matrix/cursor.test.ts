@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import * as cli from '../../scripts/core/claude-cli.ts';
+import { spawnArgs } from '../../scripts/core/cmd-line.ts';
 import * as account from '../../scripts/core/account.ts';
 import * as kept from '../../scripts/core/kept.ts';
 import * as roots from '../../scripts/roots/roots.ts';
@@ -280,16 +281,23 @@ function cursorAgent()
 const AGENT = cursorAgent();
 const noAgent = AGENT ? false : 'NOT RUN - Cursor CLI not found (set PT_CURSOR_AGENT or put cursor-agent on PATH)';
 // One `agent mcp ...` call in the case's throwaway home -> { status, out }
+// On Windows the CLI is cursor-agent.cmd, which Node starts only through the shell: one escaped line, as the plugin's
+// own starts build it, the path quoted where it holds a space
+const agentLaunch = (args: string[]) => process.platform === 'win32'
+    ? spawnArgs(/\s/.test(AGENT!) ? `"${AGENT!}"` : AGENT!, ['mcp', ...args], 'win32', true)
+    : { file: AGENT!, args: ['mcp', ...args], shell: false };
 const agent = (hh: Harness, cwd: string, args: string[]) =>
 {
-    const r = spawnSync(AGENT!, ['mcp', ...args], { cwd, env: hh.env, encoding: 'utf8', timeout: START_MS });
+    const launch = agentLaunch(args);
+    const r = spawnSync(launch.file, launch.args, { cwd, env: hh.env, encoding: 'utf8', timeout: START_MS, shell: launch.shell });
     return { status: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
 };
 // The same call while a stub in this process serves the server under test: spawnSync would block the event loop, so
 // the stub could not answer and Cursor's 60-second connect timeout would fail the case
 const agentWhileServing = (hh: Harness, cwd: string, args: string[]) => new Promise<{ status: number | null; out: string }>((resolve) =>
 {
-    const child = spawn(AGENT!, ['mcp', ...args], { cwd, env: hh.env, timeout: START_MS });
+    const launch = agentLaunch(args);
+    const child = spawn(launch.file, launch.args, { cwd, env: hh.env, timeout: START_MS, shell: launch.shell });
     let out = '';
     child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
     child.stderr.on('data', (chunk: Buffer) => { out += chunk.toString(); });
