@@ -111,7 +111,6 @@ for (const c of LOCAL)
         if (!row.os.includes(process.platform)) return t.skip(`NOT RUN: ${c.row} is offered on ${row.os.join(', ')}, this is ${process.platform}`);
         const missing = c.needs.filter((b) => !which(b));
         if (missing.length) return t.skip(`NOT RUN: ${missing.join(', ')} not on PATH`);
-        if (c.token && !process.env[c.token]) return t.skip(`NOT RUN: the route needs ${c.token}, which this shell does not set (a real token; the plugin writes none)`);
         // the shell's token goes where 0.2.0 reads a stdio key: the throwaway global root's .mcps-secrets, removed with the world
         // (the root folder does not exist before the install, so the test makes it before the first write)
         const secrets = path.join(h.home, '.alfred-tools', roots.FILES.secrets);
@@ -119,7 +118,10 @@ for (const c of LOCAL)
         if (seeded) fs.mkdirSync(path.dirname(secrets), { recursive: true });
         // the world is shared by the cases: the earlier case's file goes before the no-file case starts
         if (c.noKeyFile) fs.rmSync(secrets, { force: true });
-        if (c.token) fill(secrets, c.token, process.env[c.token]!);
+        // a start answers initialize without checking the token (measured 2026-12-10: Sentry MCP 0.51.0 and
+        // github-mcp-server v2.3.0), so a placeholder built at run time stands in where the shell sets no real one
+        const tokenValue = c.token ? process.env[c.token] || ['placeholder', c.row, 'token', 'a1b2c3d4e5f6'].join('-') : null;
+        if (c.token && tokenValue) fill(secrets, c.token, tokenValue);
         // a fake value, built at run time: the start proves the launcher reads it, and the account file must never hold it
         const fakeValue = c.fakeKey ? ['fake', c.row, 'value', 'a1b2c3d4e5f6'].join('-') : null;
         if (c.fakeKey && fakeValue && !c.noKeyFile) fill(secrets, c.fakeKey, fakeValue);
@@ -131,12 +133,13 @@ for (const c of LOCAL)
         assert.strictEqual(r.report.failed, null, r.text);
         const reg = h.inventory(p).registrations.find((x) => x.name === name && x.scope === 'local');
         assert.ok(reg, 'read back from the account file');
-        if (fakeValue)
+        const keyValue = fakeValue || tokenValue;
+        if (keyValue)
         {
             // a keyed stdio route at Local scope is `node <bridge> --run <ENV>=<KEY_NAME> -- <inner launch>`, with no value in it
             assert.notStrictEqual(launcherParts(reg.entry), null, `${c.row}: the registration is a launcher: ${JSON.stringify(reg.entry.args)}`);
             assert.strictEqual(reg.entry.command, 'node');
-            assert.ok(!fs.readFileSync(account.accountFile(h.env), 'utf8').includes(fakeValue), 'the account file holds no key value');
+            assert.ok(!fs.readFileSync(account.accountFile(h.env), 'utf8').includes(keyValue), 'the account file holds no key value');
             if (c.noKeyFile) assert.ok(!fs.existsSync(secrets), 'no key file exists when the launcher starts');
         }
         if (c.row === 'serena')
