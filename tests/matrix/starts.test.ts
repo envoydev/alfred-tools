@@ -18,9 +18,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import * as catalogLib from '../../scripts/catalog/catalog.ts';
 import { plan } from '../../scripts/plan/plan.ts';
+import { checkPrereqs } from '../../scripts/prereq/prereq.ts';
+import { realMachine } from '../../scripts/core/machine.ts';
 import * as roots from '../../scripts/roots/roots.ts';
 import * as account from '../../scripts/core/account.ts';
-import { launcherParts } from '../../scripts/entries/launcher.ts';
+import { launchOf, launcherParts } from '../../scripts/entries/launcher.ts';
 import type { McpAddStep } from '../../scripts/plan/types.ts';
 import type { Inventory } from '../../scripts/inventory/types.ts';
 import type { ServerEntry } from '../../scripts/core/types.ts';
@@ -102,16 +104,21 @@ const LOCAL = [
     { row: 'windows-control', needs: ['uvx'] },
     { row: 'sentry', route: 'local', needs: ['npx'], token: 'SENTRY_ACCESS_TOKEN' },
     { row: 'github', route: 'local', needs: ['docker'], token: 'GITHUB_PERSONAL_ACCESS_TOKEN' },
+    // no Docker on the machine: the plan takes the route's binary fallback, the vendor's github-mcp-server on PATH
+    { row: 'github', route: 'local', needs: ['github-mcp-server'], token: 'GITHUB_PERSONAL_ACCESS_TOKEN', binary: true },
 ];
 
 for (const c of LOCAL)
 {
     const row = catalog.byId.get(c.row)!;
-    test(`starts: ${c.row}${c.route ? ` (${c.route})` : ''}${c.noKeyFile ? ' with no key file' : ''} answers initialize, launched from its registration as read`, { skip: skipAll, timeout: START_MS + 120000 }, async (t) =>
+    test(`starts: ${c.row}${c.route ? ` (${c.route})` : ''}${c.binary ? ' binary fallback' : ''}${c.noKeyFile ? ' with no key file' : ''} answers initialize, launched from its registration as read`, { skip: skipAll, timeout: START_MS + 120000 }, async (t) =>
     {
         if (!row.os.includes(process.platform)) return t.skip(`NOT RUN: ${c.row} is offered on ${row.os.join(', ')}, this is ${process.platform}`);
         const missing = c.needs.filter((b) => !which(b));
         if (missing.length) return t.skip(`NOT RUN: ${missing.join(', ')} not on PATH`);
+        // the machine facts the install command copies from prereq.ts into its answers (docker: false picks the binary)
+        const machine = checkPrereqs([{ row: c.row, route: c.route ?? null }], { platform: process.platform, env: process.env, home: os.homedir(), machine: realMachine() }, catalog).machine;
+        if (c.binary && machine.docker !== false) return t.skip('NOT RUN: docker is on PATH, so the plan takes the image route, not the binary fallback');
         // the docker CLI on PATH says nothing of its daemon: a stopped Docker Desktop fails the image fetch
         if (c.needs.includes('docker') && spawnSync('docker', ['info'], { stdio: 'ignore', timeout: 30000 }).status !== 0) return t.skip('NOT RUN: the Docker daemon is not running');
         // the token - the shell's, or the placeholder below - goes where 0.2.0 reads a stdio key: the throwaway global root's .mcps-secrets, removed with the world
@@ -129,9 +136,9 @@ for (const c of LOCAL)
         const fakeValue = c.fakeKey ? ['fake', c.row, 'value', 'a1b2c3d4e5f6'].join('-') : null;
         if (c.fakeKey && fakeValue && !c.noKeyFile) fill(secrets, c.fakeKey, fakeValue);
 
-        const name = `start-${c.row}${c.noKeyFile ? '-nokey' : ''}`;
+        const name = `start-${c.row}${c.binary ? '-bin' : ''}${c.noKeyFile ? '-nokey' : ''}`;
         const p = h.project(name);
-        const r = h.run(p, { picks: { [c.row]: { scope: 'local', name, ...(c.route ? { route: c.route } : {}), ...(c.fakeKey ? { token: true } : {}) } } });
+        const r = h.run(p, { machine, picks: { [c.row]: { scope: 'local', name, ...(c.route ? { route: c.route } : {}), ...(c.fakeKey ? { token: true } : {}) } } });
         assert.deepStrictEqual(r.plan.errors, []);
         assert.strictEqual(r.report.failed, null, r.text);
         const reg = h.inventory(p).registrations.find((x) => x.name === name && x.scope === 'local');
@@ -145,26 +152,36 @@ for (const c of LOCAL)
             assert.ok(!fs.readFileSync(account.accountFile(h.env), 'utf8').includes(keyValue), 'the account file holds no key value');
             if (c.noKeyFile) assert.ok(!fs.existsSync(secrets), 'no key file exists when the launcher starts');
         }
+        if (c.binary) assert.deepStrictEqual([launchOf(reg.entry).command, ...(launchOf(reg.entry).args || [])], ['github-mcp-server', 'stdio'], 'the launcher starts the binary');
         if (c.row === 'serena')
         {
             // never open a browser tab on the machine running the matrix (fetch.ts starts it too)
             const a = reg.entry.args!;
             if (a[a.indexOf('--enable-web-dashboard') + 1] !== 'false') return t.skip('NOT RUN: the registration does not turn the web dashboard off, so starting it would open a browser');
         }
-        // fetch.ts as the command runs it: the fetch, the first start with no 30-second limit, the status
-        assert.ok(r.report.fetchFile, `apply wrote no fetch file:\n${r.text}`);
-        const f = await h.fetch(r.report.fetchFile);
-        if (f.warnings.some((w) => NETWORK.test(w))) return t.skip(`NOT RUN: no network (${f.warnings[0]!.slice(0, 160)})`);
-        // a desktop server in a session with no desktop (a service account, an SSH or prlctl session): fetched, never started
-        if (f.warnings.some((w) => /No active interactive desktop/.test(w))) return t.skip('NOT RUN: no interactive desktop in this session (the fetch ran)');
-        assert.deepStrictEqual(f.warnings, [], f.text);
-        t.diagnostic(`${c.row}: ${f.text.split('\n').filter((l) => /ok |skip |: Status/.test(l)).map((l) => l.trim()).join('; ')}`);
-        assert.match(f.status[0]!.out, /Connected/, `claude mcp get after fetch.ts: ${f.status[0]!.out}`);
+        if (c.binary)
+        {
+            // a binary on PATH has nothing to fetch: apply's own read-back through `claude mcp get` is the status
+            assert.strictEqual(r.report.fetchFile, null, `apply wrote a fetch file for a binary:\n${r.text}`);
+            assert.match(r.text, new RegExp(`${name}: Status: .*Connected`), r.text);
+        }
+        else
+        {
+            // fetch.ts as the command runs it: the fetch, the first start with no 30-second limit, the status
+            assert.ok(r.report.fetchFile, `apply wrote no fetch file:\n${r.text}`);
+            const f = await h.fetch(r.report.fetchFile);
+            if (f.warnings.some((w) => NETWORK.test(w))) return t.skip(`NOT RUN: no network (${f.warnings[0]!.slice(0, 160)})`);
+            // a desktop server in a session with no desktop (a service account, an SSH or prlctl session): fetched, never started
+            if (f.warnings.some((w) => /No active interactive desktop/.test(w))) return t.skip('NOT RUN: no interactive desktop in this session (the fetch ran)');
+            assert.deepStrictEqual(f.warnings, [], f.text);
+            t.diagnostic(`${c.row}: ${f.text.split('\n').filter((l) => /ok |skip |: Status/.test(l)).map((l) => l.trim()).join('; ')}`);
+            assert.match(f.status[0]!.out, /Connected/, `claude mcp get after fetch.ts: ${f.status[0]!.out}`);
+        }
         // then a start as the next session makes it, inside the start limit the session will have
         const got = await initialize(reg.entry, p);
         if (!got.ok && NETWORK.test(got.why!)) return t.skip(`NOT RUN: no network (${got.why!.slice(0, 160)})`);
         assert.ok(got.ok, `${c.row} did not start: ${got.why}`);
-        t.diagnostic(`${c.row} on ${process.platform}: ${`${got.info!.name || '?'} ${got.info!.version || ''}`.trim()}, answered in ${(got.ms / 1000).toFixed(1)}s after fetch.ts`);
+        t.diagnostic(`${c.row} on ${process.platform}: ${`${got.info!.name || '?'} ${got.info!.version || ''}`.trim()}, answered in ${(got.ms / 1000).toFixed(1)}s${c.binary ? '' : ' after fetch.ts'}`);
         // the limit Claude Code will use: MCP_TIMEOUT in the throwaway settings, which the install wrote (start-timeout), else 30 s
         const limitMs = startLimitMs(h.account);
         assert.ok(got.ms <= limitMs, `${c.row} answered in ${got.ms} ms, past Claude Code's ${limitMs} ms, even after fetch.ts`);
