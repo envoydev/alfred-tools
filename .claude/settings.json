@@ -7,6 +7,9 @@
       "Read(*.pfx)",
       "Read(*.p12)",
       "Read(*.key)"
+    ],
+    "allow": [
+      "Bash(node .claude/kit/plan-time.mjs *)"
     ]
   },
   "enabledPlugins": {
