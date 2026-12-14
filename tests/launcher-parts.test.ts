@@ -269,6 +269,23 @@ test("pointsIntoRoot reads a launcher as this plugin's root", () =>
     finally { w.clean(); }
 });
 
+test("pointsIntoRoot reads an Atlassian client-name sign-in as this plugin's root, with or without its bridge file yet", () =>
+{
+    const w = world();
+    try
+    {
+        const entry: ServerEntry = { command: 'node', args: [`${ptRoot(w)}/mcp-bridge.js`, '--client-name', 'ATLASSIAN_CLIENT_NAME', '--', 'npx', '-y', 'mcp-remote@0.16.0', 'https://mcp.atlassian.com/v2/mcp'], env: { MCP_REMOTE_CONFIG_DIR: `${ptRoot(w)}/sign-in` } };
+        const registration = { name: 'atlassian', scope: 'local', entry };
+        const machine = { platform: process.platform, project: w.project, home: w.home };
+        assert.strictEqual(rootsLib.pointsIntoRoot(registration, { registrations: [] }, machine), ptRoot(w), 'no file yet: its launch names a key');
+        bridgeNumbered(ptRoot(w), BRIDGE_VERSION);
+        assert.strictEqual(rootsLib.pointsIntoRoot(registration, { registrations: [] }, machine), ptRoot(w));
+        put(path.join(ptRoot(w), 'mcp-bridge.js'), 'module.exports = {};\n');
+        assert.strictEqual(rootsLib.pointsIntoRoot(registration, { registrations: [] }, machine), null, 'a bridge the user made is not this plugin\'s');
+    }
+    finally { w.clean(); }
+});
+
 // ---- the launcher form: a built entry wrapped for the bridge's run mode ------------------------------------------------
 
 const catalog = load();

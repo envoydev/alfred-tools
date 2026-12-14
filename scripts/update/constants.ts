@@ -19,6 +19,8 @@ export const REMOVAL_WORDS: Readonly<Record<string, string>> = Object.freeze({
     'retired-plugin': 'Uninstall the retired plugin',
     'helper-foreign-file': 'Delete the left key helper',
 });
+// The words a note line of the apply starts with: the same note line is printed once in a run.
+export const NOTE_PREFIX = 'note   ';
 // The ids of an apply that runs no offer, and the step that says so.
 export const NO_OFFER = 'none';
 export const ALL_OFFERS = 'all';

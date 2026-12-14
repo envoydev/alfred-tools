@@ -3,6 +3,7 @@
 import { pathFor } from '../../entries/platform.ts';
 import { logicalRoot, formatRoot } from '../../entries/locations.ts';
 import { contextArgAt } from '../../entries/entry.ts';
+import { clientNameParts } from '../../entries/launcher.ts';
 import { fetchStep } from '../../entries/names.ts';
 import { excludeArgAt } from '../../entries/exclude.ts';
 import * as roots from '../../roots/roots.ts';
@@ -27,7 +28,10 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     // keeps the package, such as a location or a name, fetches nothing
     const fetch = fetchStep(name, entry, row.id, current && current.entry);
     const contextFile = entry.args?.[contextArgAt(entry)];
-    const uses: RootUses = { helper: Boolean(entry.headersHelper) || bridge || launcher, bridge: bridge || launcher || form === 'two', serenaContext: contextFile === undefined ? undefined : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : undefined, keyFile, keyName, keyNames, data: dataAbs };
+    // a sign-in started through the bridge's client-name mode needs the bridge and its helper in the root, and the key's name there
+    const named = clientNameParts(entry);
+    const nameUse = named && signInRoot !== null ? { keyFile: pathFor(context.platform).join(signInRoot, roots.FILES.secrets), keyName: named.keyName, keyNames: [named.keyName] } : { keyFile, keyName, keyNames };
+    const uses: RootUses = { helper: Boolean(entry.headersHelper) || bridge || launcher || named !== null, bridge: bridge || launcher || form === 'two' || named !== null, serenaContext: contextFile === undefined ? undefined : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : undefined, ...nameUse, data: dataAbs };
     // the shared sign-in's folder sits in the family's root: the root is written (its .gitignore) like any other
     const signInUse = () => { if (signInRoot !== null) context.uses.push({ family: roots.familyOf(scope), root: signInRoot }); };
     // the apps and the form this registration is listed with (plan/lists.ts)

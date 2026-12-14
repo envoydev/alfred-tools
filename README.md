@@ -337,8 +337,13 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
   service such as a tracker shows that name beside yours on what it writes. Since 0.13.3 alfred-tools registers it with
   no name, a local link in place of mcp-remote's project link, and no software id. GitLab refuses an empty name and puts
   its own '[Unverified Dynamic Application]' before any name, so a GitLab sign-in registers as 'Claude Code'.
-  From 0.13.2 or earlier, `/alfred-tools:update` offers `sign-in-name`: the server moves to the nameless sign-in in a
-  new folder, and you sign in once more. The old folder (`<root>/mcp-remote-v1/`, or `<root>/oauth/` from 0.13.1-0.13.2)
+  Atlassian's v2 sign-in refuses an empty name too, so since 0.13.6 an Atlassian sign-in registers under the name you
+  write as `ATLASSIAN_CLIENT_NAME=<your name>` in the root's `.mcps-secrets`. Its entry starts through
+  `node <root>/mcp-bridge.js`, which reads the name at each start, so `.mcp.json` holds no name. Until the line has a
+  value, the server stops with one line that names the key and the file.
+  From 0.13.2 or earlier, or with a name written into the entry from 0.13.3-0.13.5, `/alfred-tools:update` offers
+  `sign-in-name`: once the name is in `.mcps-secrets`, the server moves to the current sign-in in a new folder, and you
+  sign in once more. The old folder (`<root>/mcp-remote-v1/`, or `<root>/oauth/` from 0.13.1-0.13.2)
   is then unused, and you may delete it.
 - **Atlassian v2.** New installs use `https://mcp.atlassian.com/v2/mcp`, Atlassian's recommended endpoint; from
   2027-03-01 a v1 connection serves v2's tools, and a client may have to sign in afresh. For a server still on a v1

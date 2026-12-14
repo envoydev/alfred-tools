@@ -114,6 +114,26 @@ export interface CursorPinOffer extends OfferBase
     old: ServerEntry; // stored - do not rename
     entry: ServerEntry; // stored - do not rename
 }
+// A workspace member's Cursor copy of a listed server, behind the list on its mcp-remote pin: written from the list, with no
+// newer release to move to.
+export interface CursorSyncOffer extends OfferBase
+{
+    kind: 'cursor-sync'; // stored - do not rename
+    name: string; // stored - do not rename
+    scope: string; // stored - do not rename
+    row: string | null; // stored - do not rename
+    family: Family; // stored - do not rename
+    list: string; // stored - do not rename
+    file: string; // stored - do not rename
+    folder: string; // stored - do not rename
+    server: ListServer; // stored - do not rename
+    package: string; // stored - do not rename
+    from: string; // stored - do not rename
+    to: string; // stored - do not rename
+    cutoff: string; // stored - do not rename
+    old: ServerEntry; // stored - do not rename
+    entry: ServerEntry; // stored - do not rename
+}
 // A helper, bridge or serena-context copy with a lower number than this plugin's.
 export interface FileOffer extends OfferBase
 {
@@ -134,7 +154,7 @@ export interface UpgradeOffer extends OfferBase
     notes?: string[]; // stored - do not rename
     declineId?: string; // stored - do not rename
 }
-export type Offer = PluginOffer | McpOffer | CursorPinOffer | FileOffer | UpgradeOffer;
+export type Offer = PluginOffer | McpOffer | CursorPinOffer | CursorSyncOffer | FileOffer | UpgradeOffer;
 
 // Update's Cursor offer for one root: the servers set up for Claude Code, the names Cursor's file holds already, and the
 // list-import offer it waits on.

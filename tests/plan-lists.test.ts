@@ -17,7 +17,7 @@ import { load } from '../scripts/catalog/catalog.ts';
 import { plan } from '../scripts/plan/plan.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
 import { launcherParts } from '../scripts/entries/launcher.ts';
-import { signInParts, signInFormOf } from '../scripts/entries/sign-in.ts';
+import { signInFormOf } from '../scripts/entries/sign-in.ts';
 import { FILES, READ_GUARD } from '../scripts/roots/roots.ts';
 import * as wsLib from '../scripts/roots/workspace.ts';
 import * as kept from '../scripts/core/kept.ts';
@@ -32,6 +32,7 @@ import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { Roots } from '../scripts/entries/types.ts';
 import type { CursorWritePlanStep, DenyReadStep, ListCtx, ListDrop, ListWriteStep, McpAddStep, McpMoveStep, McpRemoveStep, McpReplaceStep, Plan, PlanOut } from '../scripts/plan/types.ts';
+import type { EnsureKeyNameStep } from '../scripts/plan/steps/types.ts';
 import type { McpsList } from '../scripts/mcps-list/types.ts';
 import { stepCtx } from './apply-helpers.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
@@ -363,18 +364,25 @@ const upsertsOf = (p: Plan) => p.steps.filter((s): s is ListWriteStep => s.op ==
 const HELPER_C7 = { ...C7, headersHelper: `node ${GROOT}/mcp-headers.js CONTEXT7_API_KEY Bearer` };
 const ATL_URL = 'https://mcp.atlassian.com/v2/mcp';
 
+const metadataOf = (name: string) => JSON.stringify({ client_name: name, client_uri: 'http://localhost', software_id: '', software_version: '' });
+const CLIENT_OF: Record<string, string> = { gitlab: metadataOf('Claude Code'), sentry: metadataOf('') };
+const ATL_BRIDGED = ['-y', `mcp-remote@${MR.version}`, ATL_URL];
+
 for (const [id, url] of [['gitlab', 'https://gitlab.com/api/v4/mcp'], ['atlassian', ATL_URL], ['sentry', 'https://mcp.sentry.dev/mcp']] as [string, string][])
 {
-    test(`${id} with no key, for both apps: both get the same mcp-remote entry, no app name (GitLab: Claude Code), its sign-in in the root's sign-in/`, { skip: POSIX_FIXTURE }, () => {
+    test(`${id} with no key, for both apps: both get the same mcp-remote entry, no app name (GitLab: Claude Code, Atlassian: the name in .mcps-secrets, through the bridge), its sign-in in the root's sign-in/`, { skip: POSIX_FIXTURE }, () => {
         const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { [id]: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
         assert.deepStrictEqual(p.errors, []);
         const add = (p.steps.find((s) => s.op === 'mcp-add') as McpAddStep);
-        assert.deepStrictEqual(add.entry, { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, url, '--static-oauth-client-metadata', id === 'gitlab' ? '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}' : '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}'], env: { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: `${GROOT}/sign-in` } });
+        const env = { npm_config_before: MR.cutoff, MCP_REMOTE_CONFIG_DIR: `${GROOT}/sign-in` };
+        assert.deepStrictEqual(add.entry, id === 'atlassian'
+            ? { type: 'stdio', command: 'node', args: [`${GROOT}/mcp-bridge.js`, '--client-name', 'ATLASSIAN_CLIENT_NAME', '--', 'npx', ...ATL_BRIDGED], env }
+            : { type: 'stdio', command: 'npx', args: ['-y', `mcp-remote@${MR.version}`, url, '--static-oauth-client-metadata', CLIENT_OF[id]], env });
         const [u] = upsertsOf(p);
         assert.deepStrictEqual([u!.server.clients, u!.server.form, u!.server.cursorEntry], [['claude', 'cursor'], 'signin', undefined]);
         assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.file), ['/Users/me/.cursor/mcp.json']);
         assert.deepStrictEqual(p.oauth.map((o) => [o.name, o.signin]), [[id, true]]);
-        assert.ok(renderPlan(p).includes(`OAuth: ${id}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${GROOT}/sign-in/mcp-remote-v1/ and serves both, its client registered with no app name (GitLab needs one: 'Claude Code').`), renderPlan(p));
+        assert.ok(renderPlan(p).includes(`OAuth: ${id}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${GROOT}/sign-in/mcp-remote-v1/ and serves both, its client registered with no app name (GitLab needs one: 'Claude Code', and Atlassian the name you write in .mcps-secrets as ATLASSIAN_CLIENT_NAME).`), renderPlan(p));
     });
 }
 
@@ -427,15 +435,13 @@ test('an entry with other headers is Claude Code only, with the reason', { skip:
     assert.ok(upsertsOf(p).every((u) => !u.server.clients.includes('cursor')));
 });
 
-test('adding Cursor to an http atlassian entry plans mcp-replace, list-write and cursor-write, with the sign-in line', { skip: POSIX_FIXTURE }, () => {
+test('adding Cursor to an http atlassian entry with no name in .mcps-secrets keeps it Claude Code only and says what to write', { skip: POSIX_FIXTURE }, () => {
     const http = { type: 'http', url: ATL_URL };
     const i = hinv({ registrations: [hreg('atlassian', 'atlassian', http)], lists: { project: null, global: { file: GLOBAL_LIST, servers: [hlisted('atlassian', 'atlassian', http, ['claude'])], own: [] } } });
     const p = plan(i, { change: { 'mcp:atlassian~user': { row: 'atlassian', clients: ['claude', 'cursor'] } } }, HOPTS);
     assert.deepStrictEqual(p.errors, []);
-    const rep = (p.steps.find((s) => s.op === 'mcp-replace') as McpReplaceStep);
-    assert.ok(signInParts(rep.entry), JSON.stringify(rep.entry));
-    for (const op of ['list-write', 'cursor-write'] as Plan['steps'][number]['op'][]) assert.ok(ops(p).includes(op), ops(p).join());
-    assert.ok(p.notes.includes(`atlassian: sign in once more - the sign-in now lives in ${GROOT}/sign-in/mcp-remote-v1/, serves both apps, and registers with no app name`), p.notes.join('\n'));
+    assert.deepStrictEqual(ops(p).filter((o) => ['mcp-replace', 'cursor-write', 'write-bridge'].includes(o)), [], ops(p).join());
+    assert.ok(p.notes.includes(`atlassian: set up for Claude Code only for now - write your name as ATLASSIAN_CLIENT_NAME=<your name> in ${GROOT}/.mcps-secrets, then configure adds Cursor`), p.notes.join('\n'));
 });
 
 test('taking Cursor off a shared entry plans mcp-replace back to http, with the /mcp line', { skip: POSIX_FIXTURE }, () => {
@@ -464,9 +470,11 @@ test('a root where git would commit sign-in/mcp-remote-v1/ gets the Claude-only 
 });
 
 test('a plan writing a shared sign-in entry adds the sign-in rule; one with ensure-key-name adds the key-file rule', { skip: POSIX_FIXTURE }, () => {
-    const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
+    const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { sentry: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
     const d = (p.steps.find((s) => s.op === 'deny-read') as DenyReadStep);
     assert.deepStrictEqual([d.file, d.rules], ['/Users/me/.claude/settings.json', [READ_GUARD.signIns]]);
+    const atlassian = plan(hinv(), { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
+    assert.deepStrictEqual((atlassian.steps.find((s) => s.op === 'deny-read') as DenyReadStep).rules, [READ_GUARD.signIns, READ_GUARD.secrets], 'its name line is in .mcps-secrets, which a session may not read');
     assert.strictEqual(ops(p).indexOf('deny-read'), ops(p).indexOf('list-write') - 1, 'last before list-write');
     assert.ok(renderPlan(p).includes(`   adds ${READ_GUARD.signIns} to permissions.deny in /Users/me/.claude/settings.json  (keeps AI sessions out of the sign-in tokens and the key file)`), renderPlan(p));
     const k = plan(hinv(), { picks: { context7: { route: 'remote', scope: 'user', token: true } } }, HOPTS);
@@ -578,7 +586,7 @@ test('workspace: a member copy edited or removed by hand is left as it is when t
     const out = outOf({ ...listWriteOf(w, [srv('serena')]), drops: [{ key: 'mcp:memory~project', after: null }] });
     const steps = cursorSteps(w.inv, w.ctx, out, {});
     assert.deepStrictEqual(steps.find((s) => s.file === w.cf(w.m.a))!.skip, ['serena']);
-    assert.ok(out.notes.includes(`serena: Cursor's copy was changed by hand - left; run /alfred-tools:fix`), out.notes.join('\n'));
+    assert.ok(out.notes.includes(`serena: Cursor's copy in ${w.cf(w.m.a)} was changed by hand - left; run /alfred-tools:fix`), out.notes.join('\n'));
     runFiles(w, out, steps);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(w.cf(w.m.a), 'utf8')).mcpServers.serena, JSON.parse(editedA).mcpServers.serena, 'the hand edit stays');
     assert.ok(!cursorNames(w.cf(w.m.a))!.includes('memory'), 'the dropped root entry still leaves');
@@ -730,4 +738,15 @@ test('install names a listed server missing from Claude Code and re-adds nothing
         assert.ok(renderPlan(p).startsWith('serena was changed outside alfred-tools\nmemory is on the list but not in Claude Code - run /alfred-tools:fix\n'), renderPlan(p));
     }
     finally { w.clean(); }
+});
+
+test('atlassian with no key for both apps writes the bridge and its helper into the root, the key name line empty, and says where to write the name', { skip: POSIX_FIXTURE }, () => {
+    const p = plan(hinv(), { clients: ['claude', 'cursor'], picks: { atlassian: { route: 'remote', scope: 'user', token: false } } }, HOPTS);
+    assert.deepStrictEqual(p.errors, []);
+    assert.ok(ops(p).includes('write-bridge') && ops(p).includes('write-helper'), ops(p).join());
+    const names = p.steps.filter((s): s is EnsureKeyNameStep => s.op === 'ensure-key-name');
+    assert.deepStrictEqual(names.map((s) => [s.file, s.names]), [[`${GROOT}/.mcps-secrets`, ['ATLASSIAN_CLIENT_NAME']]], 'names only, no value');
+    assert.ok(ops(p).includes('deny-read'), 'a key name is written, so the key file is guarded');
+    assert.ok(p.notes.some((note) => note.startsWith(`atlassian: write your name as ATLASSIAN_CLIENT_NAME=<your name> in ${GROOT}/.mcps-secrets`)), p.notes.join('\n'));
+    assert.ok(!JSON.stringify(p.steps).includes('client_name'), 'no client name is written anywhere in the plan');
 });

@@ -156,6 +156,7 @@ const BRIDGE_SHA256: Record<number, string> = {
     5: '57f7c9b3e449fff8223233712e8a3399da1aceb7357e017947d34417c6a92fed', // its comments name today's .ts files
     6: '52841ecf3ca7c7561b63d5639ec9483abbafd3a9b4ae1d3e9587c88a5c9bc510', // mcp-remote's client named 'Claude Code' (ruling 14)
     7: '2d79075ed62494560a7c179c3ece805220429e6d15c2a7a9b2cf0dc2cad153c4', // no client name, a local link (ruling 15)
+    8: '3869fc69b3037e30c9b5d1fab8d65bd054c18c63f70d754e15196ef92b4905cf', // the client-name mode: --client-name KEY -- <launch>, for Atlassian's name
 };
 {
     const rel = path.join('scripts', 'copied', 'mcp-bridge.js');
@@ -180,6 +181,11 @@ const BRIDGE_SHA256: Record<number, string> = {
         const inBridge = line.exec(text)?.[1];
         need(inBridge && inBridge === line.exec(helperText)?.[1], `${rel}: ${rule} is not the helper's ${rule} - the two pair grammars must match`);
     }
+    // the client name's cleaning rule is the plugin's, copied: the bridge cleans the name it reads at each start
+    const constantsSrc = fs.readFileSync(path.join(root, 'scripts', 'entries', 'constants.ts'), 'utf8');
+    const unsafeInPlugin = /^export const UNSAFE_NAME_CHARACTERS = (\/.+\/g);$/m.exec(constantsSrc)?.[1];
+    const unsafeInBridge = /^const UNSAFE_NAME = (\/.+\/g);$/m.exec(text)?.[1];
+    need(unsafeInBridge && unsafeInBridge === unsafeInPlugin, `${rel}: UNSAFE_NAME is not scripts/entries/constants.ts UNSAFE_NAME_CHARACTERS - the two cleaning rules must match`);
     const keysSrc = fs.readFileSync(path.join(root, 'scripts', 'keys', 'keys.ts'), 'utf8');
     const pattern = /const isCredentialName = \(name(?::\s*\w+)?\)(?::\s*\w+)? => (\/[^/]+\/[a-z]*)\.test/.exec(keysSrc);
     need(pattern && String(bridge.CREDENTIAL) === pattern[1], `${rel}: CREDENTIAL is not keys.ts isCredentialName's pattern`);

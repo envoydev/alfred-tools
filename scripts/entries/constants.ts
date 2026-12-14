@@ -44,8 +44,10 @@ export const PAIR_SEPARATOR = /[=:]/;
 
 // mcp-remote's OAuth client (ruling 15, the user, 2026-12-10: no app name at all). The flag overrides the client metadata
 // mcp-remote sends when it registers (docs/sources.md, 'mcp-remote - the name a service sees'): no name, a local link in
-// place of its project link, and no software id. A server whose registration refuses an empty name (GitLab: 'client_name
-// is too long', and it puts its own '[Unverified Dynamic Application]' before any name) keeps the name 'Claude Code'.
+// place of its project link, and no software id. Two servers refuse an empty name. GitLab ('client_name is too long', and
+// it puts its own '[Unverified Dynamic Application]' before any name) keeps the name 'Claude Code'. Atlassian's v2 auth
+// server (HTTP 400 invalid_client, 'Could not create dynamic client'; docs/sources.md, 2026-12-14) gets the user's own name
+// from .mcps-secrets (0.13.6, CLIENT_NAME below), through the bridge, never from a registration.
 // The client is saved per URL and reused whatever the flag says, so this form keeps its sign-in in a folder of its own,
 // <root>/sign-in/ (FILES.signInHome); 0.13.1-0.13.2 used <root>/oauth/ (FILES.namedSignInHome).
 export const SIGN_IN_CLIENT = {
@@ -54,4 +56,20 @@ export const SIGN_IN_CLIENT = {
     nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
     named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
     namedPath: /\/api\/v4\/mcp\/?$/,
+    userNamedHost: 'mcp.atlassian.com',
 } as const;
+
+// Atlassian's sign-in starts through the bridge's client-name mode (bridge 8, the user's ruling 2026-12-14, 'Let's add in MCP
+// secrets the name for the account'): `node <path>/mcp-bridge.js --client-name <KEY_NAME> [<global root>] -- <command> <args>...`.
+// The bridge reads KEY_NAME from .mcps-secrets at each start, cleans it (UNSAFE_NAME_CHARACTERS) and appends the client
+// metadata flag to the command. The name is a person's, never a credential: the key's name carries none of keys.ts's
+// credential words.
+// The names a product registers under: Claude Code's own, and mcp-remote's default where no client metadata is given. Neither is the
+// user's, so an Atlassian sign-in holding one inline waits for the name in .mcps-secrets as one holding none does.
+export const PRODUCT_CLIENT_NAMES: readonly string[] = ['Claude Code', 'MCP CLI Proxy'];
+export const CLIENT_NAME = { flag: '--client-name', keyName: 'ATLASSIAN_CLIENT_NAME', end: '--' } as const;
+
+// Characters a client name never holds: cmd.exe acts on & | < > ^ % outside quotes, and on ! where delayed expansion is on, and the escaped quotes of the JSON flip
+// its quote state inside `cmd /c npx ...` (Windows); a double quote and a control character have no place in a name either.
+// A copy of it is in scripts/copied/mcp-bridge.js, which cleans the name at each start (tests/lint.ts checks they are equal).
+export const UNSAFE_NAME_CHARACTERS = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;

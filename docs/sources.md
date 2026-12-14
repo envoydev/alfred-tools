@@ -2006,3 +2006,34 @@ One dynamic client registration each, with no account, the body mcp-remote sends
 - GitLab (`https://gitlab.com/oauth/register`): an empty or blank name is refused (`invalid_client_metadata`,
   'client_name is too long'); a name is stored as `[Unverified Dynamic Application] <name>`.
 - What a service shows for a client with no name - on a Jira comment, say - is NOT RUN: it needs a signed-in account.
+
+## Atlassian v2 - the registration refuses an empty client name (2026-12-14)
+
+Atlassian's v2 endpoint `https://mcp.atlassian.com/v2/mcp` names an authorization server on
+`https://auth.atlassian.com/<id>`, and that server's dynamic client registration is not the v1 endpoint the 2026-12-10
+section measured:
+
+- With the 0.13.3 metadata (`client_name` "") it answered HTTP 400, `invalid_client`, 'Could not create dynamic
+  client'. mcp-remote printed it as `RegistrationRejectedError: Dynamic Client Registration rejected (HTTP 400)`.
+- With a person's name as `client_name`, and the rest of the metadata as before, the registration passed and the
+  sign-in finished.
+- Measured through mcp-remote 0.17.4 on Windows 11, in a real signed-in session (a user account, not a throwaway
+  one). Not re-measured on macOS or Linux: the registration is the server's, and the client sends the same body.
+- The 2026-12-10 result - an empty name accepted - was v1's register endpoint (`mcp.atlassian.com/v1/register`). It is
+  not a result for v2's authorization server.
+- So since 0.13.6 an Atlassian URL registers its client under the name the user writes in `.mcps-secrets` as
+  `ATLASSIAN_CLIENT_NAME` (the user's ruling, 2026-12-14, 'Let's add in MCP secrets the name for the account'): the
+  registration runs `node <root>/mcp-bridge.js --client-name ATLASSIAN_CLIENT_NAME [<global root>] -- npx -y
+  mcp-remote@<pin> <url>`, and bridge 8 reads the value at each start, drops `& | < > ^ % ! "` (`!` is cmd's under delayed expansion) and control characters,
+  makes white space one space, and appends `--static-oauth-client-metadata` with that name to the command. No name is
+  in `.mcp.json`, the account file, the list or Cursor's file, and the bridge prints none. With no value, or nothing
+  left after the cleaning, it exits 1 with one line naming the key and its files before mcp-remote starts. GitLab keeps
+  'Claude Code', and every other server stays nameless.
+- A working Atlassian entry moves onto this form only where the name is usable (the first value the chain holds, cleaned, is
+  not empty), the root's key file is not one git would commit, and the root's bridge copy is the plugin's own: fix and
+  update block the finding with the line to write or the fix to run, configure keeps the entry and says so, and update's
+  Cursor offer leaves it Claude Code only with a note in the check. A fresh install writes the form either way. A v1 entry
+  holding an empty or product name inline waits for the name too, since v2 refuses it; one holding a person's own name
+  keeps starting in its inline form on v2.
+- The key's name carries no credential word (`TOKEN|SECRET|PASSWORD|KEY|AUTH`), since the name sits in a command line
+  and a process list: the bridge refuses a credential-looking name in this mode.

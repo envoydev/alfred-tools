@@ -18,7 +18,7 @@ import { existsOf } from '../core/machine.ts';
 import { rootOfEntry, alfredData } from '../entries/locations.ts';
 import { pathFor } from '../entries/platform.ts';
 import { helperParts, bridgeParts, bridgeFileOf, helperNameOf } from '../entries/entry.ts';
-import { launcherParts } from '../entries/launcher.ts';
+import { clientNameParts, launcherParts } from '../entries/launcher.ts';
 import { NAME_RULE } from '../keys/keys.ts';
 import * as helper from '../copied/mcp-headers.js';
 import { load } from '../catalog/catalog.ts';
@@ -333,15 +333,15 @@ export function resolveRoots(inventory: InventoryView, answers: Partial<Record<F
 export function pointsIntoRoot(registration: RootReg, inventory: InventoryView, context: RootsCtx): string | null
 {
     const pathApi = pathFor(context.platform);
-    // a bridge (0.4.0) or a stdio key launcher: this plugin's when its file has a number line, or - no file yet - when its
-    // launch names a key (a launcher always does)
+    // a bridge (0.4.0), a stdio key launcher or a client-name sign-in: this plugin's when its file has a number line, or - no file
+    // yet - when its launch names a key (a launcher and a client-name sign-in always do)
     const bridgeFile = bridgeFileOf(registration.entry);
     if (bridgeFile)
     {
         const bridge = bridgeParts(registration.entry);
         const absolutePath = absOf(bridgeFile, context);
         const { state, number } = shippedState('bridge', absolutePath, existsOf(context));
-        const named = bridge ? Boolean(bridge.keyName && NAME_RULE.test(bridge.keyName)) : launcherParts(registration.entry) !== null;
+        const named = bridge ? Boolean(bridge.keyName && NAME_RULE.test(bridge.keyName)) : launcherParts(registration.entry) !== null || clientNameParts(registration.entry) !== null;
         const ours = state === 'absent' ? named : number !== null;
         return ours ? pathApi.dirname(absolutePath) : null;
     }

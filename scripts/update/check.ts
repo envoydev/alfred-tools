@@ -6,7 +6,7 @@
 // retired-declined=<id>~<scope>,...] [--tmp <dir>] changes the install. Each takes --project, --no-refresh and --data:
 // the plugin's data folder, whose roots map finds the records - a server left on its own (spec D6) is skipped.
 //
-// An offer id is `plugin:<plugin id>~<scope>`, `mcp:<name>~<scope>`, `cursor-pin:<name>~<scope>` (Cursor's bridge copy),
+// An offer id is `plugin:<plugin id>~<scope>`, `mcp:<name>~<scope>`, `cursor-pin:<name>~<scope>` (Cursor's bridge copy), `cursor-sync:<name>~<scope>:<member folder>` (a workspace member's copy behind the list),
 // `cursor-offer:<root>`, `helper:<file>` (an
 // mcp-headers.js copy older than this plugin's), `bridge:<file>`, `context:<file>` (serena's, 0.5.0), or `upgrade:<fix id>:<name>~<scope>` (`:<path>` for a
 // file or folder finding, `:<plugin id>~<scope>` for retired-plugin); `all` is every offer whose newer version is known. A plugin whose
@@ -29,9 +29,11 @@ import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import * as account from '../core/account.ts';
 import { pluginOffers } from './offers-plugins.ts';
 import { mcpOffers, cursorPinOffers } from './offers-pins.ts';
+import { cursorSyncOffers } from './offers-members.ts';
 import { helperOffers, upgradeOffers } from './offers-files.ts';
 import * as rename from '../fix/rename.ts';
 import { signInNames } from './sign-in-moves.ts';
+import { splitByName } from './offers-name.ts';
 import { FAMILIES } from '../roots/roots.ts';
 import type { Env, MachineProbe } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
@@ -56,6 +58,7 @@ export async function checkUpdates(context: UpdateCtx): Promise<UpdateCheck>
     await pluginOffers(context, out);
     await mcpOffers(context, out);
     await cursorPinOffers(context, out);
+    cursorSyncOffers(context, out);
     helperOffers(context, out);
     upgradeOffers(context, out);
     // a plugin offered for uninstall is not offered an update beside it
@@ -93,10 +96,13 @@ function cursorOffers(context: UpdateCtx, out: UpdateCheck): void
         if (listed.some((server) => (server.clients || []).includes('cursor'))) continue;
         const pending = out.offers.find((offer) => offer.fix === 'list-import' && offer.family === family);
         const brought = ((pending && pending.servers) || []).filter((server) => !listed.some((listedServer) => listedServer.name === server.name && listedServer.scope === server.scope));
-        const servers = [...listed, ...brought].filter((server) => (server.clients || ['claude']).includes('claude'));
+        const claudeServers = [...listed, ...brought].filter((server) => (server.clients || ['claude']).includes('claude'));
         const file = list && !list.old ? list.file : pending ? pending.listFile : null;
-        if (!servers.length || !file) continue;
+        if (!claudeServers.length || !file) continue;
         const root = path.dirname(file);
+        const { offered: servers, notes } = splitByName(claudeServers, { root, globalFile: context.inventory.lists?.global?.file ?? null, platform: context.inventory.os });
+        out.notes.push(...notes);
+        if (!servers.length) continue;
         const upserts = servers.map((server) => ({ server: { ...server, clients: ['claude', 'cursor'] }, cursorFile: null }));
         const taken = takenNames(context.inventory, { ...cursorContext, catalog: context.catalog }, upserts);
         out.cursorOffers.push({ id: `cursor-offer:${root}`, family, root, list: file, servers: servers.map((server) => ({ name: server.name, scope: server.scope })), taken, needs: pending && brought.length ? pending.id : null, signIns: signInNames(servers, context.catalog) });
@@ -129,6 +135,7 @@ export function renderUpdates(out: UpdateCheck): string
     table('Catalog plugins:', out.offers.filter((offer) => offer.kind === 'plugin' && offer.group === 'catalog'));
     table('Other plugins:', out.offers.filter((offer) => offer.kind === 'plugin' && offer.group === 'other'));
     table('MCP servers (pin -> newest release at least 7 days old):', out.offers.filter((offer) => offer.kind === 'mcp' || offer.kind === 'cursor-pin'));
+    table('Workspace members\' Cursor copies behind the list (pin -> the list\'s):', out.offers.filter((offer) => offer.kind === 'cursor-sync'));
     table('Key helpers:', out.offers.filter((offer) => offer.kind === 'helper' || offer.kind === 'bridge' || offer.kind === 'context'));
     const upgrades = out.offers.filter((offer) => offer.kind === 'upgrade');
     if (upgrades.length)

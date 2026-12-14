@@ -6,11 +6,11 @@ import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Current, Machine, Root } from '../entries/types.ts';
 import type { Installed } from '../inventory/types.ts';
 import type { OwnEntry, Live, ListServer } from '../mcps-list/types.ts';
-import type { Family } from '../roots/types.ts';
-import type { CursorRead } from '../cursor/types.ts';
+import type { Family, Workspace } from '../roots/types.ts';
+import type { CursorRead, Managed } from '../cursor/types.ts';
 import type { LocationAnswer } from './files/types.ts';
 import type { Question } from './questions/types.ts';
-import type { ListDrop, ListUpsert, OwnPlan, PlanStep, Taken } from './steps/types.ts';
+import type { CursorWritePlanStep, ListDrop, ListUpsert, OwnPlan, PlanStep, Taken } from './steps/types.ts';
 
 export type * from './files/types.ts';
 export type * from './questions/types.ts';
@@ -281,4 +281,27 @@ export interface ToolAsk
     questions: Question[];
     answers: Record<string, LocationAnswer>;
     only: LocationAnswer | null;
+}
+
+// How a plan settles the names a Cursor file already holds that its list does not mark for Cursor: 'keep' runs `onKeep`,
+// 'replace' is pushed to `replace`, and no answer is a plan error.
+export type SettleTaken = (taken: Taken[], replace: string[], onKeep: (takenEntry: Taken) => void) => void;
+// What memberSteps reads of the project's list change: the workspace, the root's list file and its servers before and after,
+// the upserts, and how a taken name is settled.
+// What memberSteps returns: the member steps, and each member file's managed set after the write.
+export interface MemberPlan
+{
+    steps: CursorWritePlanStep[];
+    managed: Map<string, Map<string, Managed>>;
+}
+export interface MemberInput
+{
+    record: Workspace;
+    target: string;
+    listFile: string | null | undefined;
+    beforeServers: ListServer[];
+    afterServers: ListServer[];
+    upserts: ListUpsert[];
+    family: Family;
+    settle: SettleTaken;
 }

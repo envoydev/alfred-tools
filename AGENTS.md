@@ -106,7 +106,11 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   2026-11-19, 'Do these: ... G1/G2'): github, sentry and context7 `local` at Local and Global start through
   `node <root>/mcp-bridge.js --run <ENV>=<KEY_NAME>[?] [<global root>] -- <launch>` (bridge 4), which reads the key from
   the stdio chain at each start and gives it to the server's environment only; the registration holds the name, never
-  the value.
+  the value. The third exception (the user's ruling, 2026-12-14, 'Let's add in MCP secrets the name for the account'):
+  Atlassian's shared sign-in starts through `node <root>/mcp-bridge.js --client-name ATLASSIAN_CLIENT_NAME [<global root>]
+  -- npx -y mcp-remote@<pin> <url>` (bridge 8), which reads the user's name from `.mcps-secrets` at each start, cleans it
+  and adds it as the OAuth client's name - Atlassian's v2 auth server refuses an empty one. The registration holds the
+  key's name, never the name; with no value the bridge exits 1 before mcp-remote starts.
 - **Identity is the launch, not the name.** A registration is matched to a catalog row by its fingerprint (the package
   in `args`, or the URL host plus path). That is how a custom per-project name works with no ledger. A registration
   that matches no row is the user's and is never touched. The exceptions to 'no ledger': the list `<root>/mcps.json`
@@ -140,9 +144,11 @@ CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, 
   the URL's names through the helper's reader, and passes the key to mcp-remote in its environment only.
 - **A sign-in is mcp-remote's, kept in the root** (0.5.0, the user's rulings 12 and 13, 2026-11-13). A keyless OAuth
   route set up for both apps runs mcp-remote with `MCP_REMOTE_CONFIG_DIR` set to the root, so one sign-in in
-  `<root>/sign-in/mcp-remote-v1/` serves Claude Code and Cursor, its OAuth client registered with no app name (0.13.3,
+  `<root>/sign-in/mcp-remote-v1/` serves Claude Code and Cursor, its OAuth client registered with no app name, except GitLab
+  ('Claude Code') and Atlassian (the name the user writes in `.mcps-secrets` as `ATLASSIAN_CLIENT_NAME`, added by the
+  bridge at each start, since 0.13.6), both of which refuse an empty name (0.13.3,
   ruling 15; 'Claude Code' in 0.13.1-0.13.2, ruling 14: mcp-remote's own name, 'MCP CLI Proxy', showed beside the
-  user's on what it wrote; GitLab, which refuses an empty name, keeps 'Claude Code'). The plugin never reads, prints or copies those files; the
+  user's on what it wrote). The plugin never reads, prints or copies those files; the
   root's `.gitignore` covers the folder, and where git would commit it the server is set up for Claude Code only.
   Two `permissions.deny` rules in the user's Claude Code settings keep sessions out: `Read(//**/mcp-remote-v1/**)` and
   `Read(//**/.mcps-secrets)`. They reach Claude Code's file tools and the Bash file commands it recognizes (`cat`,

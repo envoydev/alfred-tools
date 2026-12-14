@@ -44,3 +44,8 @@ export const USAGE =
     '       plan.mjs --rewind <inventory.json> <picks.json> <answers.json> [<pick>] [--data <dir>] [--connectors <Name>,<Name>]\n' +
     '       plan.mjs --skip <inventory.json> <picks.json> <answers.json> <pick> [--data <dir>]';
 
+
+// A Cursor copy that is only behind its list entry (behind-copy.ts): the env value that holds the cut-off, and the shape of a
+// pinned package argument - `<package>@<version>`.
+export const CUTOFF_ENV = 'npm_config_before';
+export const PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;

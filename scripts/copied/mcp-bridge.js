@@ -1,4 +1,4 @@
-// alfred-tools mcp-bridge 7
+// alfred-tools mcp-bridge 8
 'use strict';
 // The bridge a hosted route of runtime 'bridge' registers (0.4.0): `node <root>/mcp-bridge.js <url template> <KEY_NAME>
 // <SCHEME> <package@version> [<global root>] [--header NAME=VAR | --header NAME:value]...`. A hosted server whose URL holds a per-project value - Sentry's
@@ -31,12 +31,19 @@
 // in the global root, the first non-empty value wins - and starts the command with the value as ENV in the child's
 // environment only; the registration holds names, never a value. `?` makes the key optional: with none, the child starts
 // without it. A usage error exits 2 before any file is read; a required key with no value exits 1 before the command starts.
+//
+// The client-name mode (bridge 8): `node mcp-bridge.js --client-name <KEY_NAME> [<global root>] -- <command> [<args>...]` starts
+// a sign-in client with its OAuth client registered under the user's own name, which a server that refuses an empty one
+// (Atlassian's) needs. At each start it reads KEY_NAME from the run mode's chain, cleans the value - the characters cmd.exe
+// acts on and control characters dropped, white space made one space - and appends `--static-oauth-client-metadata <JSON>`
+// to the command. The registration holds the key's name, never the name; the bridge prints no value. A missing key, or one
+// with nothing left after cleaning, exits 1 with one line naming the key and its files before the command starts.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const BRIDGE_VERSION = 7;
+const BRIDGE_VERSION = 8;
 const NEEDS_HELPER = 4;
 // a copy of scripts/keys/keys.ts isCredentialName's test (tests/lint.ts checks the two are equal)
 const CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
@@ -66,6 +73,11 @@ const RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 const RESERVED_ENV = /^PT_BRIDGE_/;
 const SECRETS = '.mcps-secrets';
 const RUN_USAGE = 'usage: node mcp-bridge.js --run <ENV>=<KEY_NAME>[?] [<root>] -- <command> [<args>...]';
+const CLIENT_NAME_FLAG = '--client-name';
+const CLIENT_NAME_USAGE = 'usage: node mcp-bridge.js --client-name <KEY_NAME> [<root>] -- <command> [<args>...]';
+const CLIENT_URI = 'http://localhost';
+// a copy of scripts/entries/constants.ts UNSAFE_NAME_CHARACTERS (tests/lint.ts checks the two are equal)
+const UNSAFE_NAME = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
 const EXIT = { usage: 2, failed: 1 };
 
 // The template's origin and path segments. -> { origin, segments } | null (not http(s), a brace in the origin, a query or
@@ -304,15 +316,58 @@ function runLaunch(argv, env, { dir, platform, helper, exists } = {})
     };
 }
 
+// A name read from .mcps-secrets, usable in a launch line: the characters cmd would act on and control characters cut out,
+// white space made one space, the ends trimmed. A copy of scripts/entries/client-name.ts cleanedName.
+function cleanedName(name)
+{
+    return String(name).replace(UNSAFE_NAME, '').replace(/\s+/g, ' ').trim();
+}
+
+// The client-name mode's arguments, as they follow `--client-name`; no file is read.
+// -> { keyName, globalRoot, command, args } | { error, code }
+function parseClientName(argv)
+{
+    const usage = { error: CLIENT_NAME_USAGE, code: EXIT.usage };
+    const keyName = argv[0];
+    if (!keyName || !NAME_RULE.test(keyName) || CREDENTIAL.test(keyName)) return usage;
+    const end = argv.indexOf(RUN_END);
+    if (end < 0) return usage;
+    const between = argv.slice(1, end);
+    const command = argv[end + 1];
+    const args = argv.slice(end + 2);
+    if (between.length > 1 || !command || args.includes(CLIENT_FLAG)) return usage;
+    if (!args.every((a) => ARG_RULE.test(a))) return usage;
+    return { keyName, globalRoot: between[0] || null, command, args };
+}
+
+// What to start for the client-name mode, read from argv (after `--client-name`) and the key chain; nothing is started here.
+// -> { command, args, childEnv, keyName, keyFile, startName } | { error, code }
+function clientNameLaunch(argv, env, { dir, platform, helper } = {})
+{
+    const parsed = parseClientName(argv);
+    if (parsed.error) return parsed;
+    const h = helper || require('./mcp-headers.js');
+    const files = runChain(dir, parsed.globalRoot ? path.resolve(parsed.globalRoot) : null);
+    const found = h.valueIn(parsed.keyName, files);
+    if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(', ')}`, code: EXIT.failed };
+    const name = cleanedName(found.value);
+    if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
+    const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: '', software_version: '' });
+    const tail = [...parsed.args, CLIENT_FLAG, metadata];
+    const start = platform === 'win32' ? winLaunch(parsed.command, tail, env, fs.existsSync) : { command: parsed.command, args: tail };
+    return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
+}
+
 const fail = (text, code = EXIT.failed) => { process.stderr.write(`mcp-bridge: ${String(text).replace(/[\r\n]+/g, ' ')}\n`); process.exit(code); };
 
 function main()
 {
     const argv = process.argv.slice(2);
-    const run = argv[0] === RUN_FLAG;
+    const named = argv[0] === CLIENT_NAME_FLAG;
+    const run = argv[0] === RUN_FLAG || named;
     if (run)
     {
-        const checked = parseRun(argv.slice(1));
+        const checked = named ? parseClientName(argv.slice(1)) : parseRun(argv.slice(1));
         if (checked.error) fail(checked.error, checked.code);
     }
     let helper = null;
@@ -325,7 +380,7 @@ function main()
     try
     {
         const options = { dir: __dirname, platform: process.platform, helper };
-        r = run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
+        r = named ? clientNameLaunch(argv.slice(1), process.env, options) : run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
     }
     catch { r = { error: 'could not read the key files' }; }
     if (r.error) fail(r.error, r.code);
@@ -337,4 +392,4 @@ function main()
 
 if (require.main === module) main();
 
-module.exports = { BRIDGE_VERSION, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames, fillTemplate, launch, runChain, parseRun, runLaunch };
+module.exports = { BRIDGE_VERSION, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, CLIENT_NAME_FLAG, templateNames, fillTemplate, launch, runChain, parseRun, runLaunch, cleanedName, parseClientName, clientNameLaunch };

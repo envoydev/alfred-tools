@@ -7,8 +7,8 @@ import { parsePairs } from '../copied/mcp-headers.js';
 import { pathFor, pythonRequest, slashes } from './platform.ts';
 import { alfredSerenaHome, applyRoot, familyOf, rootOf, rootOfEntry } from './locations.ts';
 import { FILES } from '../core/constants.ts';
-import { ALWAYS_LOAD_KEY, API_KEY_FLAG, BRIDGE_SLOT, EXECUTABLE_PATH_FLAG, HEADER_FLAG, NODE_COMMAND, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
-import { isBridgePath, isNodeCommand, launcherParts, launchOf } from './launcher.ts';
+import { ALWAYS_LOAD_KEY, API_KEY_FLAG, BRIDGE_SLOT, CLIENT_NAME, EXECUTABLE_PATH_FLAG, HEADER_FLAG, NODE_COMMAND, PAIR_SEPARATOR, RUN, SCRIPT_FILE } from './constants.ts';
+import { clientNameParts, isBridgePath, isNodeCommand, launcherParts, launchOf } from './launcher.ts';
 import { signInParts } from './sign-in.ts';
 import { withExclude } from './exclude.ts';
 import { routeField, routeNamed } from '../catalog/rows.ts';
@@ -232,8 +232,8 @@ export function launcherPlace(scope: string, context: Machine): LauncherPlace
     return { bridgePath: bridgePathFor(scope, context), globalRoot: scope === 'local' ? context.roots?.global ?? null : null };
 }
 
-// The bridge file an entry runs: a URL bridge's or a launcher's. null for any other entry.
-export const bridgeFileOf = (entry: ServerEntry | null | undefined): string | null => bridgeParts(entry)?.path ?? launcherParts(entry)?.path ?? null;
+// The bridge file an entry runs: a URL bridge's, a launcher's or a client-name sign-in's. null for any other entry.
+export const bridgeFileOf = (entry: ServerEntry | null | undefined): string | null => bridgeParts(entry)?.path ?? launcherParts(entry)?.path ?? clientNameParts(entry)?.path ?? null;
 
 // serena's context file (D7): in the entry's SERENA_HOME when serena's own settings there are the plugin's to keep (an
 // editable home), else in the scope's family root; absolute at every scope. With no entry it is the root's.
@@ -275,7 +275,7 @@ export function bridgeParts(entry: ServerEntry | null | undefined): BridgeParts 
     const at = args.findIndex(isBridgePath);
     const bridgePath = args[at];
     const template = args[at + 1];
-    if (at < 0 || bridgePath === undefined || !template || template === RUN.flag) return null;
+    if (at < 0 || bridgePath === undefined || !template || template === RUN.flag || template === CLIENT_NAME.flag) return null;
     const [keyName = null, scheme = null, packageSpec = null, ...after] = args.slice(at + 2);
     const read = pairsAsRead(after);
     return { path: bridgePath, template, keyName, scheme, packageSpec: packageSpec, globalRoot: read.root, pairs: read.pairs };

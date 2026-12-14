@@ -212,3 +212,23 @@ export interface FixRun
     gone: boolean;
     tmp: string | null;
 }
+
+// Where an Atlassian sign-in's bridge, helper and name line go for a registration at one scope, and what stops the move now: the
+// family's root, the key files the bridge reads, the reason git would commit the key file (which also holds the name line back),
+// and the first reason the move waits (null where it may go).
+export interface NamePlace
+{
+    root: string | null;
+    files: string[];
+    ignore: string | null;
+    blocked: string | null;
+}
+
+// An Atlassian sign-in found in an older form, with where its bridge form would go: the registration, list entry or server it is
+// on, its route, and the place.
+export interface NameWanting
+{
+    target: { rowId: string | null; name: string; scope: string };
+    route: string | null | undefined;
+    place: NamePlace;
+}

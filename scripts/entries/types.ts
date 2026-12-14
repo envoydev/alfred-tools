@@ -117,12 +117,24 @@ export interface LauncherPlace
     globalRoot: string | null;
 }
 
-// The shared sign-in form's URL, its folder and the mcp-remote pin.
+// A sign-in started through the bridge's client-name mode: `node <path>/mcp-bridge.js --client-name <KEY_NAME> [<global root>] --
+// <command> <args>...`. `inner` is the launch after `--`, with the entry's env.
+export interface ClientNameParts
+{
+    path: string;
+    keyName: string;
+    globalRoot: string | null;
+    inner: ServerEntry;
+}
+
+// The shared sign-in form's URL, its folder and the mcp-remote pin; `bridge` holds the client-name launch around it, null for
+// the form that runs npx itself.
 export interface SignInParts
 {
     url: string;
     dir: string;
     pin: string;
+    bridge: ClientNameParts | null;
 }
 
 // A plan step that fetches what a written registration launches into the runtime's cache.

@@ -29,6 +29,7 @@ import { RestoreBlocked, driftAnswersOf, waitsForDrift } from './key-to-launcher
 import { clientDriftDetect } from './lists.ts';
 import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
 import { retiredServerSteps } from './retired-server.ts';
+import { bridgeUsesOf } from './sign-in-name.ts';
 import { FIX_ID } from './constants.ts';
 import { errorMessage } from '../core/guards.ts';
 import { deepEqual } from '../core/json-file.ts';
@@ -347,6 +348,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         // the bridge, the bridge beside it
         if (entry.headersHelper && !helperParts(registration.entry.headersHelper) && fileCtx.roots) useRoots(fileCtx, registration.scope, { helper: true, bridge: list.some((finding) => finding.cursor), keyFile: null, keyName: null, data: null });
         else if (launcherParts(entry) && !launcherParts(registration.entry) && fileCtx.roots) useRoots(fileCtx, registration.scope, { helper: true, bridge: true, keyFile: null, keyName: null, data: null });
+        else if (bridgeUsesOf(registration.entry, entry, context.platform) && fileCtx.roots) useRoots(fileCtx, registration.scope, { helper: true, bridge: true, ...bridgeUsesOf(registration.entry, entry, context.platform), data: null });
         // serena's context file (D7) is written into its folder - its home, else the root - before the registration names it
         const contextAt = contextArgAt(entry);
         const contextArg = (entry.args || [])[contextAt];

@@ -1,8 +1,18 @@
 // The named values fix/ reads.
+import { CLIENT_NAME } from '../entries/constants.ts';
 import type { SwitchFlag, ValueFlag } from './types.ts';
 
 // A token field that is one ${VAR} and nothing else; its one group is the variable's name.
 export const ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
+
+// What a sign-in-name finding says where an Atlassian sign-in needs its name and .mcps-secrets holds no value for it.
+export const nameBlockOf = (file: string): string => `write your name as ${CLIENT_NAME.keyName}=<name> in ${file}, then run /alfred-tools:update`;
+
+// What it says where the bridge or the key file the move needs cannot be used as they are.
+export const rootIgnoreBlockOf = (reason: string): string => `${reason} - run /alfred-tools:fix (root-ignore) first`;
+export const bridgeEditedBlockOf = (root: string): string => `mcp-bridge.js in ${root} changed since alfred-tools wrote it - run /alfred-tools:fix (helper-stale) first`;
+export const rootMismatchBlockOf = (own: string, family: string, root: string): string => `its sign-in is kept in ${own}, not in the ${family} root ${root}, where the bridge goes - run /alfred-tools:configure to move it there`;
+export const noRootBlockOf = (family: string): string => `no ${family} root folder is known, so the bridge has nowhere to go - run /alfred-tools:configure to set one`;
 
 // The fix rows fix/'s code names, by their catalog/fixes.json id.
 export const FIX_ID = {

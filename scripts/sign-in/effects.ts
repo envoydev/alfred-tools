@@ -1,5 +1,5 @@
 // The one file of sign-in/ that reaches the machine: it reads the registration, starts the client - its stdout dropped, its
-// stderr read line by line in memory for the sign-in link, nothing it prints kept - and checks for the stored sign-in by
+// stderr read line by line in memory for the sign-in link and the last few error lines, which only a failed exit prints - and checks for the stored sign-in by
 // name, never opening it. mcp-remote's own client signs in outside Claude Code's 30-second start limit.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,8 +8,8 @@ import * as account from '../core/account.ts';
 import { shimOfLaunch, spawnArgs } from '../core/cmd-line.ts';
 import { isCurrentSignIn, signInParts } from '../entries/sign-in.ts';
 import { watchAuthorize } from './authorize-link.ts';
-import { failureOf, signInCommand, tokensFileOf } from './sign-in.ts';
-import { KILL_GRACE_MS, LINE, RUN_TIMEOUT_MS, SIGNAL_EXIT_CODE, STDERR_GRACE_MS, TASKKILL_TREE, TIMEOUT_ERROR_CODE } from './constants.ts';
+import { failureOf, reasonLineOf, signInCommand, tokensFileOf } from './sign-in.ts';
+import { KILL_GRACE_MS, LINE, REASON_LINE_LIMIT, RUN_TIMEOUT_MS, SIGNAL_EXIT_CODE, STDERR_GRACE_MS, TASKKILL_TREE, TIMEOUT_ERROR_CODE } from './constants.ts';
 import type { ChildProcess } from 'node:child_process';
 import type { CommandIo, CommandOptions, RunResult, SignalTarget, SignInOptions, SignInResult, SignInRun } from './types.ts';
 
@@ -98,13 +98,21 @@ export async function signIn(name: string, scope: string, { env, run, project = 
     if (!launch || !parts) return { ok: false, line: LINE.notSharedForm };
     if (!isCurrentSignIn(entry)) return { ok: false, line: LINE.notNamed };
     const watch = watchAuthorize();
+    // the last few lines that say what went wrong, kept in memory for a failed exit and printed nowhere else
+    const reasons: string[] = [];
     const onStderrLine = (line: string) =>
     {
+        const reason = reasonLineOf(line);
+        if (reason !== null)
+        {
+            reasons.push(reason);
+            if (reasons.length > REASON_LINE_LIMIT) reasons.shift();
+        }
         const link = watch.feed(line);
         if (link) print(`${name}: no browser opened - open this link to sign in: ${link}`);
     };
     const result = await run(launch.command, launch.args, { cwd: project, env: { ...env, ...launch.env }, timeoutMs: RUN_TIMEOUT_MS }, onStderrLine);
-    if (result.error || result.signal || result.status !== 0) return { ok: false, line: failureOf(result, watch.link()) };
+    if (result.error || result.signal || result.status !== 0) return { ok: false, line: failureOf(result, watch.link(), reasons) };
     if (!fs.existsSync(tokensFileOf(parts.dir, parts.url))) return { ok: false, line: LINE.noTokens };
     return { ok: true, line: LINE.signedIn };
 }

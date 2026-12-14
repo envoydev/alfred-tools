@@ -406,11 +406,11 @@ test('a root under a type-module package.json runs with its own commonjs package
 
 test('the bridge requires only node: modules and ./mcp-headers.js, and its CREDENTIAL pattern takes a key name, not a URL name', () => {
     const src = fs.readFileSync(BRIDGE, 'utf8');
-    assert.match(src.split(/\r?\n/)[0]!, /^\/\/ alfred-tools mcp-bridge 7$/, 'the first line, CRLF or LF (roots.ts SHIPPED_LINE reads both)');
+    assert.match(src.split(/\r?\n/)[0]!, /^\/\/ alfred-tools mcp-bridge 8$/, 'the first line, CRLF or LF (roots.ts SHIPPED_LINE reads both)');
     const reqs = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
     assert.ok(reqs.length && reqs.every((r) => r!.startsWith('node:') || r === './mcp-headers.js'), reqs.join(', '));
     const b = copiedBridge;
-    assert.strictEqual(b.BRIDGE_VERSION, 7);
+    assert.strictEqual(b.BRIDGE_VERSION, 8);
     assert.strictEqual(b.NEEDS_HELPER, 4);
     assert.ok(b.CREDENTIAL.test('MY_API_KEY') && !b.CREDENTIAL.test('SENTRY_ORG'));
     assert.strictEqual(copiedHelper.HELPER_VERSION, 7);

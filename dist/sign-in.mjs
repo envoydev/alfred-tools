@@ -193,13 +193,46 @@ function spawnArgs(command, args, platform, shim) {
 var slashes = (pathText) => pathText.replace(/\\/g, "/");
 
 // scripts/entries/constants.ts
+var NODE_COMMAND = "node";
 var SIGN_IN_CLIENT = {
   flag: "--static-oauth-client-metadata",
   name: "Claude Code",
   nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
   named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
-  namedPath: /\/api\/v4\/mcp\/?$/
+  namedPath: /\/api\/v4\/mcp\/?$/,
+  userNamedHost: "mcp.atlassian.com"
 };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+
+// scripts/entries/client-name.ts
+function needsUserName(url) {
+  try {
+    return new URL(url).hostname === SIGN_IN_CLIENT.userNamedHost;
+  } catch {
+    return false;
+  }
+}
+
+// scripts/entries/launcher.ts
+import path3 from "node:path";
+var isNodeCommand = (command) => path3.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
+var isBridgePath = (argument) => slashes(argument).split("/").pop() === FILES.bridge;
+function clientNameParts(entry) {
+  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
+  const args = entry.args.map(String);
+  const at = args.findIndex(isBridgePath);
+  const bridgePath = args[at];
+  const keyName = args[at + 2];
+  if (at < 0 || bridgePath === void 0 || args[at + 1] !== CLIENT_NAME.flag || !keyName) return null;
+  const end = args.indexOf(CLIENT_NAME.end, at + 3);
+  if (end < 0 || end > at + 4) return null;
+  const command = args[end + 1];
+  if (!command) return null;
+  const globalRoot = end === at + 4 ? args[at + 3] || null : null;
+  const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
+  return { path: bridgePath, keyName, globalRoot, inner };
+}
+var clientNameArgs = (parts, command, args) => [parts.path, CLIENT_NAME.flag, parts.keyName, ...parts.globalRoot ? [parts.globalRoot] : [], CLIENT_NAME.end, command, ...args];
 
 // scripts/entries/sign-in.ts
 function signInMetadataOf(url) {
@@ -208,21 +241,30 @@ function signInMetadataOf(url) {
 function isCurrentSignIn(entry) {
   const parts = signInParts(entry);
   if (!entry || !parts) return false;
+  if (slashes(parts.dir).split("/").at(-1) !== FILES.signInHome) return false;
+  if (needsUserName(parts.url)) return parts.bridge?.keyName === CLIENT_NAME.keyName;
   const args = (entry.args || []).map(String);
   const at = args.indexOf(SIGN_IN_CLIENT.flag);
-  const last = slashes(parts.dir).split("/").at(-1);
-  return at >= 0 && args[at + 1] === signInMetadataOf(parts.url) && last === FILES.signInHome;
+  return parts.bridge === null && at >= 0 && args[at + 1] === signInMetadataOf(parts.url);
 }
-function signInParts(entry) {
-  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
-  let cmd = entry.command;
-  let args = entry.args.map(String);
-  if (throughCmd(cmd, args)) {
-    cmd = args[1] || "";
+function npxLaunchOf(entry) {
+  const bridge = clientNameParts(entry);
+  const launch = bridge ? bridge.inner : entry;
+  if (!launch || typeof launch !== "object" || typeof launch.command !== "string" || !Array.isArray(launch.args)) return null;
+  let command = launch.command;
+  let args = launch.args.map(String);
+  if (throughCmd(command, args)) {
+    command = args[1] || "";
     args = args.slice(2);
   }
-  const slashed = slashes(cmd);
+  const slashed = slashes(command);
   if (slashed.slice(slashed.lastIndexOf("/") + 1).replace(/\.(cmd|exe)$/i, "").toLowerCase() !== "npx") return null;
+  return { args, bridge };
+}
+function signInParts(entry) {
+  const launched = npxLaunchOf(entry);
+  if (!entry || !launched) return null;
+  const { args } = launched;
   const at = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
   const pin = args[at];
   if (at < 0 || pin === void 0) return null;
@@ -236,7 +278,7 @@ function signInParts(entry) {
   }
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
-  return typeof dir === "string" && dir ? { url, dir, pin } : null;
+  return typeof dir === "string" && dir ? { url, dir, pin, bridge: launched.bridge } : null;
 }
 
 // scripts/sign-in/constants.ts
@@ -265,6 +307,15 @@ var PID_PREFIX_PATTERN = /^\[\d+\]\s*/;
 var LINK_PROTOCOL = "https:";
 var UNSAFE_LINK_CHARACTER = /[\s\u0000-\u001f\u007f-\u009f]/;
 var MAX_LINE_LENGTH = 65536;
+var REASON_PATTERN = /error|rejected|refused|denied|invalid|failed|no value for|no usable name/i;
+var STACK_LINE_PATTERN = /^(?:\[\d+\])?\s+at\s/;
+var URL_QUERY_PATTERN = /\?\S*/g;
+var SECRET_PATTERN = /\b(code|state|\w*token|\w*secret|code_verifier|password)["']?\s*[=:]\s*\S+/gi;
+var REDACTED = "<redacted>";
+var CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
+var REASON_LINE_LIMIT = 3;
+var REASON_LENGTH_LIMIT = 300;
+var REASON_SEPARATOR = " | ";
 var KILL_GRACE_MS = 5e3;
 var STDERR_GRACE_MS = 2e3;
 var SIGNAL_EXIT_CODE = /* @__PURE__ */ new Map([["SIGINT", 130], ["SIGTERM", 143]]);
@@ -302,25 +353,32 @@ function watchAuthorize() {
 
 // scripts/sign-in/sign-in.ts
 import crypto from "node:crypto";
-import path3 from "node:path";
+import path4 from "node:path";
 function signInCommand(entry, platform) {
   const parts = signInParts(entry);
   if (!parts) return null;
-  const args = [...NPX_FLAGS, parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS), SIGN_IN_CLIENT.flag, signInMetadataOf(parts.url)];
-  const [shell, runFlag] = CMD_RUN;
-  const launch = platform === "win32" ? { command: shell, args: [runFlag, NPX, ...args] } : { command: NPX, args };
+  const client = [...NPX_FLAGS, parts.pin, CLIENT_BIN, parts.url, AUTH_TIMEOUT_FLAG, String(AUTH_TIMEOUT_SECONDS)];
   const env = {};
   for (const [variableName, value] of Object.entries(entry.env || {})) if (typeof value === "string") env[variableName] = value;
+  if (parts.bridge) return { command: NODE_COMMAND, args: clientNameArgs(parts.bridge, NPX, client), env };
+  const args = [...client, SIGN_IN_CLIENT.flag, signInMetadataOf(parts.url)];
+  const [shell, runFlag] = CMD_RUN;
+  const launch = platform === "win32" ? { command: shell, args: [runFlag, NPX, ...args] } : { command: NPX, args };
   return { ...launch, env };
 }
-var tokensFileOf = (dir, url) => path3.join(dir, FILES.signIns, `${crypto.createHash("md5").update(url).digest("hex")}${TOKENS_SUFFIX}`);
-function failureOf(result, link) {
+var tokensFileOf = (dir, url) => path4.join(dir, FILES.signIns, `${crypto.createHash("md5").update(url).digest("hex")}${TOKENS_SUFFIX}`);
+function reasonLineOf(rawLine) {
+  if (rawLine.length > MAX_LINE_LENGTH || STACK_LINE_PATTERN.test(rawLine)) return null;
+  const text = rawLine.replace(PID_PREFIX_PATTERN, "").replace(URL_QUERY_PATTERN, "").replace(SECRET_PATTERN, `$1=${REDACTED}`).replace(CONTROL_CHARACTER_PATTERN, "").trim();
+  return REASON_PATTERN.test(text) ? text.slice(0, REASON_LENGTH_LIMIT) : null;
+}
+function failureOf(result, link, reasons = []) {
   if (result.error && errorCode(result.error) === TIMEOUT_ERROR_CODE) {
     return `sign-in failed: gave up after ${AUTH_TIMEOUT_SECONDS} s waiting for the browser sign-in${link ? ` - the link was ${link}; run it again and open the link it prints` : ""}`;
   }
   if (result.error) return `sign-in failed: ${result.error.message}`;
   if (result.signal) return `sign-in failed: the client was stopped by ${result.signal} (it waits ${AUTH_TIMEOUT_SECONDS} s for the browser)`;
-  return `sign-in failed: exit ${result.status}`;
+  return `sign-in failed: exit ${result.status}${reasons.length ? ` - ${reasons.join(REASON_SEPARATOR)}` : ""}`;
 }
 
 // scripts/sign-in/effects.ts
@@ -398,12 +456,18 @@ async function signIn(name, scope, { env, run, project = process.cwd(), print = 
   if (!launch || !parts) return { ok: false, line: LINE.notSharedForm };
   if (!isCurrentSignIn(entry)) return { ok: false, line: LINE.notNamed };
   const watch = watchAuthorize();
+  const reasons = [];
   const onStderrLine = (line) => {
+    const reason = reasonLineOf(line);
+    if (reason !== null) {
+      reasons.push(reason);
+      if (reasons.length > REASON_LINE_LIMIT) reasons.shift();
+    }
     const link = watch.feed(line);
     if (link) print(`${name}: no browser opened - open this link to sign in: ${link}`);
   };
   const result = await run(launch.command, launch.args, { cwd: project, env: { ...env, ...launch.env }, timeoutMs: RUN_TIMEOUT_MS }, onStderrLine);
-  if (result.error || result.signal || result.status !== 0) return { ok: false, line: failureOf(result, watch.link()) };
+  if (result.error || result.signal || result.status !== 0) return { ok: false, line: failureOf(result, watch.link(), reasons) };
   if (!fs2.existsSync(tokensFileOf(parts.dir, parts.url))) return { ok: false, line: LINE.noTokens };
   return { ok: true, line: LINE.signedIn };
 }

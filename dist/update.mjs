@@ -45,9 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs37 = __require("node:fs");
+    var fs38 = __require("node:fs");
     var os3 = __require("node:os");
-    var path40 = __require("node:path");
+    var path42 = __require("node:path");
     var crypto3 = __require("node:crypto");
     var HELPER_VERSION5 = 7;
     var SECRETS2 = ".mcps-secrets";
@@ -65,7 +65,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs37.readFileSync(file);
+        buf = fs38.readFileSync(file);
       } catch {
         return null;
       }
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf2(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path40.join(home, ".alfred-tools"), path40.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path40.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path42.join(home, ".alfred-tools"), path42.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path42.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto3.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -123,7 +123,7 @@ var require_mcp_headers = __commonJS({
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf2(__dirname, extraRoot ? path40.resolve(extraRoot) : null, home);
+      const files = chainOf2(__dirname, extraRoot ? path42.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -156,11 +156,11 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs37 = __require("node:fs");
+    var fs38 = __require("node:fs");
     var os3 = __require("node:os");
-    var path40 = __require("node:path");
+    var path42 = __require("node:path");
     var { spawn } = __require("node:child_process");
-    var BRIDGE_VERSION5 = 7;
+    var BRIDGE_VERSION5 = 8;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -184,6 +184,10 @@ var require_mcp_bridge = __commonJS({
     var RESERVED_ENV = /^PT_BRIDGE_/;
     var SECRETS2 = ".mcps-secrets";
     var RUN_USAGE = "usage: node mcp-bridge.js --run <ENV>=<KEY_NAME>[?] [<root>] -- <command> [<args>...]";
+    var CLIENT_NAME_FLAG = "--client-name";
+    var CLIENT_NAME_USAGE = "usage: node mcp-bridge.js --client-name <KEY_NAME> [<root>] -- <command> [<args>...]";
+    var CLIENT_URI = "http://localhost";
+    var UNSAFE_NAME = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
     var EXIT = { usage: 2, failed: 1 };
     function partsOf(template) {
       if (typeof template !== "string") return null;
@@ -277,7 +281,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path40.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path42.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -330,7 +334,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path40.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path42.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -344,20 +348,20 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists2) {
-      const base = path40.win32.basename(command).toLowerCase();
+      const base = path42.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists2(path40.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists2(path42.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists: exists2 } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path40.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path42.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists2 || fs37.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists2 || fs38.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -367,6 +371,36 @@ var require_mcp_bridge = __commonJS({
         startName: parsed.command
       };
     }
+    function cleanedName2(name) {
+      return String(name).replace(UNSAFE_NAME, "").replace(/\s+/g, " ").trim();
+    }
+    function parseClientName(argv) {
+      const usage = { error: CLIENT_NAME_USAGE, code: EXIT.usage };
+      const keyName = argv[0];
+      if (!keyName || !NAME_RULE2.test(keyName) || CREDENTIAL.test(keyName)) return usage;
+      const end = argv.indexOf(RUN_END);
+      if (end < 0) return usage;
+      const between = argv.slice(1, end);
+      const command = argv[end + 1];
+      const args = argv.slice(end + 2);
+      if (between.length > 1 || !command || args.includes(CLIENT_FLAG)) return usage;
+      if (!args.every((a) => ARG_RULE.test(a))) return usage;
+      return { keyName, globalRoot: between[0] || null, command, args };
+    }
+    function clientNameLaunch(argv, env, { dir, platform, helper: helper2 } = {}) {
+      const parsed = parseClientName(argv);
+      if (parsed.error) return parsed;
+      const h = helper2 || require_mcp_headers();
+      const files = runChain(dir, parsed.globalRoot ? path42.resolve(parsed.globalRoot) : null);
+      const found = h.valueIn(parsed.keyName, files);
+      if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
+      const name = cleanedName2(found.value);
+      if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
+      const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
+      const tail = [...parsed.args, CLIENT_FLAG, metadata];
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs38.existsSync) : { command: parsed.command, args: tail };
+      return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
+    }
     var fail = (text, code = EXIT.failed) => {
       process.stderr.write(`mcp-bridge: ${String(text).replace(/[\r\n]+/g, " ")}
 `);
@@ -374,9 +408,10 @@ var require_mcp_bridge = __commonJS({
     };
     function main() {
       const argv = process.argv.slice(2);
-      const run = argv[0] === RUN_FLAG;
+      const named = argv[0] === CLIENT_NAME_FLAG;
+      const run = argv[0] === RUN_FLAG || named;
       if (run) {
-        const checked = parseRun(argv.slice(1));
+        const checked = named ? parseClientName(argv.slice(1)) : parseRun(argv.slice(1));
         if (checked.error) fail(checked.error, checked.code);
       }
       let helper2 = null;
@@ -391,7 +426,7 @@ var require_mcp_bridge = __commonJS({
       let r;
       try {
         const options = { dir: __dirname, platform: process.platform, helper: helper2 };
-        r = run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
+        r = named ? clientNameLaunch(argv.slice(1), process.env, options) : run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
       } catch {
         r = { error: "could not read the key files" };
       }
@@ -407,7 +442,7 @@ var require_mcp_bridge = __commonJS({
       child.on("exit", (code, signal) => process.exit(signal ? 1 : code === null ? 1 : code));
     }
     if (__require.main === module) main();
-    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION5, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames3, fillTemplate, launch, runChain, parseRun, runLaunch };
+    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION5, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, CLIENT_NAME_FLAG, templateNames: templateNames3, fillTemplate, launch, runChain, parseRun, runLaunch, cleanedName: cleanedName2, parseClientName, clientNameLaunch };
   }
 });
 
@@ -464,7 +499,7 @@ function exitWhenSettled(result, script) {
 }
 
 // scripts/update/command.ts
-import path39 from "node:path";
+import path41 from "node:path";
 
 // scripts/inventory/inventory.ts
 import fs12 from "node:fs";
@@ -791,38 +826,38 @@ function maskCredentials(entry, row) {
   return out;
 }
 var childAt = (node, segment) => Array.isArray(node) ? node[Number(segment)] : isRecord(node) ? node[String(segment)] : void 0;
-var valueAt = (node, path40) => path40.reduce(childAt, node);
+var valueAt = (node, path42) => path42.reduce(childAt, node);
 function restore(entry, source, row) {
   const kept = maskCredentials(source || {}, row);
   const sourceArgs = source && Array.isArray(source.args) ? source.args : [];
   const used = /* @__PURE__ */ new Set();
   let error = null;
-  const fill2 = (node, path40) => {
+  const fill2 = (node, path42) => {
     if (typeof node === "string") {
       if (!node.includes(MARKER)) return node;
-      if (path40.length === 2 && path40[0] === "args") {
+      if (path42.length === 2 && path42[0] === "args") {
         const j = (kept.args || []).findIndex((keptArg, i) => !used.has(i) && keptArg === node);
         if (j < 0) {
-          error = error || `args[${path40[1]}] holds a kept value the registration no longer has`;
+          error = error || `args[${path42[1]}] holds a kept value the registration no longer has`;
           return node;
         }
         used.add(j);
         return sourceArgs[j];
       }
-      if (valueAt(kept, path40) !== node) {
-        error = error || `${path40.join(".")} holds a kept value the registration no longer has`;
+      if (valueAt(kept, path42) !== node) {
+        error = error || `${path42.join(".")} holds a kept value the registration no longer has`;
         return node;
       }
-      return valueAt(source, path40);
+      return valueAt(source, path42);
     }
-    fillChildren(node, path40);
+    fillChildren(node, path42);
     return node;
   };
-  const fillChildren = (node, path40) => {
+  const fillChildren = (node, path42) => {
     if (Array.isArray(node)) node.forEach((item, i) => {
-      node[i] = fill2(item, [...path40, i]);
+      node[i] = fill2(item, [...path42, i]);
     });
-    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill2(value, [...path40, key]);
+    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill2(value, [...path42, key]);
   };
   const out = structuredClone(entry);
   fillChildren(out, []);
@@ -832,12 +867,12 @@ var holdsKept = (node) => JSON.stringify(node === void 0 ? null : node).includes
 function credentialPaths(entry, row) {
   const masked2 = maskCredentials(entry, row);
   const out = [];
-  const walk = (node, kept, path40) => {
+  const walk = (node, kept, path42) => {
     if (typeof node === "string") {
-      if (node !== kept || node.includes(MARKER)) out.push(path40.join("."));
+      if (node !== kept || node.includes(MARKER)) out.push(path42.join("."));
       return;
     }
-    if (node && typeof node === "object") for (const key of Object.keys(node)) walk(childAt(node, key), childAt(kept, key), [...path40, key]);
+    if (node && typeof node === "object") for (const key of Object.keys(node)) walk(childAt(node, key), childAt(kept, key), [...path42, key]);
   };
   walk(entry, masked2, []);
   return out;
@@ -1122,8 +1157,12 @@ var SIGN_IN_CLIENT = {
   name: "Claude Code",
   nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
   named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
-  namedPath: /\/api\/v4\/mcp\/?$/
+  namedPath: /\/api\/v4\/mcp\/?$/,
+  userNamedHost: "mcp.atlassian.com"
 };
+var PRODUCT_CLIENT_NAMES = ["Claude Code", "MCP CLI Proxy"];
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var UNSAFE_NAME_CHARACTERS = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
 
 // scripts/entries/launcher.ts
 var isNodeCommand = (command) => path8.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
@@ -1145,6 +1184,22 @@ function launcherParts(entry) {
   const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
   return { path: bridgePath, envVar, keyName, optional: optional === RUN.optional, globalRoot, inner };
 }
+function clientNameParts(entry) {
+  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
+  const args = entry.args.map(String);
+  const at2 = args.findIndex(isBridgePath);
+  const bridgePath = args[at2];
+  const keyName = args[at2 + 2];
+  if (at2 < 0 || bridgePath === void 0 || args[at2 + 1] !== CLIENT_NAME.flag || !keyName) return null;
+  const end = args.indexOf(CLIENT_NAME.end, at2 + 3);
+  if (end < 0 || end > at2 + 4) return null;
+  const command = args[end + 1];
+  if (!command) return null;
+  const globalRoot = end === at2 + 4 ? args[at2 + 3] || null : null;
+  const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
+  return { path: bridgePath, keyName, globalRoot, inner };
+}
+var clientNameArgs = (parts, command, args) => [parts.path, CLIENT_NAME.flag, parts.keyName, ...parts.globalRoot ? [parts.globalRoot] : [], CLIENT_NAME.end, command, ...args];
 var launchOf2 = (entry) => launcherParts(entry)?.inner ?? entry;
 function relaunchedArgs(args, parts) {
   const at2 = args.findIndex(isBridgePath);
@@ -1323,6 +1378,16 @@ function renameSinceEnv(entry, route, to) {
 var import_mcp_bridge = __toESM(require_mcp_bridge(), 1);
 var import_mcp_headers2 = __toESM(require_mcp_headers(), 1);
 
+// scripts/entries/client-name.ts
+function needsUserName(url) {
+  try {
+    return new URL(url).hostname === SIGN_IN_CLIENT.userNamedHost;
+  } catch {
+    return false;
+  }
+}
+var cleanedName = (name) => name.replace(UNSAFE_NAME_CHARACTERS, "").replace(/\s+/g, " ").trim();
+
 // scripts/entries/sign-in.ts
 function mcpRemotePackage(catalog) {
   const packageSpec = catalog.byId.get("sentry")?.routes.bridge?.package;
@@ -1331,15 +1396,23 @@ function mcpRemotePackage(catalog) {
 }
 function signInFormOf(url, root2, catalog, context) {
   const packageSpec = mcpRemotePackage(catalog);
-  const args = ["-y", `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
   const platform = context?.platform ?? "";
+  const env = { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, platform) };
+  const npxArgs = ["-y", `${packageSpec.name}@${packageSpec.version}`, url];
+  if (needsUserName(url)) return bridgedSignIn(npxArgs, { root: root2, platform, globalRoot: context?.globalRoot ?? null, env });
+  const args = [...npxArgs, SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
   const launch = platform === "win32" ? { command: "cmd", args: ["/c", "npx", ...args] } : { command: "npx", args };
-  return { type: "stdio", ...launch, env: { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, platform) } };
+  return { type: "stdio", ...launch, env };
+}
+function bridgedSignIn(npxArgs, place) {
+  const path42 = pathFor(place.platform).join(place.root, FILES.bridge);
+  return { type: "stdio", command: NODE_COMMAND, args: clientNameArgs({ path: path42, keyName: CLIENT_NAME.keyName, globalRoot: place.globalRoot }, "npx", npxArgs), env: place.env };
 }
 function signInMetadataOf(url) {
   return SIGN_IN_CLIENT.namedPath.test(url.split(/[?#]/)[0] ?? url) ? SIGN_IN_CLIENT.named : SIGN_IN_CLIENT.nameless;
 }
 function signInLabelOf(url) {
+  if (needsUserName(url)) return `as the name you write in .mcps-secrets as ${CLIENT_NAME.keyName} (Atlassian needs one)`;
   return signInMetadataOf(url) === SIGN_IN_CLIENT.named ? `as '${SIGN_IN_CLIENT.name}' (the server needs a name)` : "with no app name";
 }
 var signInHomeOf = (root2, platform) => pathFor(platform).join(root2, FILES.signInHome);
@@ -1351,37 +1424,61 @@ function signInRootOf(dir) {
 function isCurrentSignIn(entry) {
   const parts = signInParts(entry);
   if (!entry || !parts) return false;
+  if (slashes(parts.dir).split("/").at(-1) !== FILES.signInHome) return false;
+  if (needsUserName(parts.url)) return parts.bridge?.keyName === CLIENT_NAME.keyName;
   const args = (entry.args || []).map(String);
   const at2 = args.indexOf(SIGN_IN_CLIENT.flag);
-  const last = slashes(parts.dir).split("/").at(-1);
-  return at2 >= 0 && args[at2 + 1] === signInMetadataOf(parts.url) && last === FILES.signInHome;
+  return parts.bridge === null && at2 >= 0 && args[at2 + 1] === signInMetadataOf(parts.url);
 }
 function currentSignInOf(entry, options) {
   const parts = signInParts(entry);
-  if (!entry || !parts) return null;
+  const launched = npxLaunchOf(entry);
+  if (!entry || !parts || !launched) return null;
   const url = options.url ?? parts.url;
+  const root2 = options.root ?? signInRootOf(parts.dir);
   const kept = [];
-  const args = (entry.args || []).map(String);
-  for (let index = 0; index < args.length; index += 1) {
-    if (args[index] === SIGN_IN_CLIENT.flag) {
+  for (let index = 0; index < launched.args.length; index += 1) {
+    if (launched.args[index] === SIGN_IN_CLIENT.flag) {
       index += 1;
       continue;
     }
-    kept.push(args[index] === parts.url ? url : String(args[index]));
+    kept.push(launched.args[index] === parts.url ? url : String(launched.args[index]));
   }
-  const root2 = options.root ?? signInRootOf(parts.dir);
-  return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, signInMetadataOf(url)], env: { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, options.platform) } };
+  const env = { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, options.platform) };
+  if (needsUserName(url)) return { ...entry, ...bridgedSignIn(kept, { root: root2, platform: options.platform, globalRoot: options.globalRoot ?? parts.bridge?.globalRoot ?? null, env }), env };
+  if (parts.bridge) return null;
+  return { ...entry, args: [...(entry.args || []).map(String).filter((_argument, index, all) => all[index] !== SIGN_IN_CLIENT.flag && all[index - 1] !== SIGN_IN_CLIENT.flag).map((argument) => argument === parts.url ? url : argument), SIGN_IN_CLIENT.flag, signInMetadataOf(url)], env };
 }
-function signInParts(entry) {
-  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
-  let cmd = entry.command;
-  let args = entry.args.map(String);
-  if (throughCmd(cmd, args)) {
-    cmd = args[1] || "";
+function holdsPersonalName(entry) {
+  const args = npxLaunchOf(entry)?.args ?? [];
+  const metadata = args[args.indexOf(SIGN_IN_CLIENT.flag) + 1];
+  if (args.indexOf(SIGN_IN_CLIENT.flag) < 0 || metadata === void 0) return false;
+  try {
+    const named = JSON.parse(metadata);
+    const name = typeof named === "object" && named !== null && "client_name" in named ? named.client_name : null;
+    return typeof name === "string" && name.trim() !== "" && !PRODUCT_CLIENT_NAMES.includes(name);
+  } catch {
+    return false;
+  }
+}
+function npxLaunchOf(entry) {
+  const bridge = clientNameParts(entry);
+  const launch = bridge ? bridge.inner : entry;
+  if (!launch || typeof launch !== "object" || typeof launch.command !== "string" || !Array.isArray(launch.args)) return null;
+  let command = launch.command;
+  let args = launch.args.map(String);
+  if (throughCmd(command, args)) {
+    command = args[1] || "";
     args = args.slice(2);
   }
-  const slashed = slashes(cmd);
+  const slashed = slashes(command);
   if (slashed.slice(slashed.lastIndexOf("/") + 1).replace(/\.(cmd|exe)$/i, "").toLowerCase() !== "npx") return null;
+  return { args, bridge };
+}
+function signInParts(entry) {
+  const launched = npxLaunchOf(entry);
+  if (!entry || !launched) return null;
+  const { args } = launched;
   const at2 = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
   const pin = args[at2];
   if (at2 < 0 || pin === void 0) return null;
@@ -1395,7 +1492,7 @@ function signInParts(entry) {
   }
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
-  return typeof dir === "string" && dir ? { url, dir, pin } : null;
+  return typeof dir === "string" && dir ? { url, dir, pin, bridge: launched.bridge } : null;
 }
 
 // scripts/entries/exclude.ts
@@ -1572,7 +1669,7 @@ function bridgePathFor(scope, context) {
 function launcherPlace(scope, context) {
   return { bridgePath: bridgePathFor(scope, context), globalRoot: scope === "local" ? context.roots?.global ?? null : null };
 }
-var bridgeFileOf = (entry) => bridgeParts(entry)?.path ?? launcherParts(entry)?.path ?? null;
+var bridgeFileOf = (entry) => bridgeParts(entry)?.path ?? launcherParts(entry)?.path ?? clientNameParts(entry)?.path ?? null;
 function contextPathFor(scope, context, entry = null) {
   const pathApi = pathFor(context.platform);
   const home = entry && entry.env && entry.env.SERENA_HOME;
@@ -1598,7 +1695,7 @@ function bridgeParts(entry) {
   const at2 = args.findIndex(isBridgePath);
   const bridgePath = args[at2];
   const template = args[at2 + 1];
-  if (at2 < 0 || bridgePath === void 0 || !template || template === RUN.flag) return null;
+  if (at2 < 0 || bridgePath === void 0 || !template || template === RUN.flag || template === CLIENT_NAME.flag) return null;
   const [keyName = null, scheme = null, packageSpec = null, ...after] = args.slice(at2 + 2);
   const read2 = pairsAsRead(after);
   return { path: bridgePath, template, keyName, scheme, packageSpec, globalRoot: read2.root, pairs: read2.pairs };
@@ -3079,7 +3176,7 @@ function makeTempDir() {
 }
 
 // scripts/update/check.ts
-import path37 from "node:path";
+import path39 from "node:path";
 
 // scripts/catalog/registry.ts
 var DAY = 864e5;
@@ -3157,6 +3254,41 @@ function heldLine(pkgName, held, days = AGE_DAYS) {
 
 // scripts/plan/cursor-steps.ts
 import fs14 from "node:fs";
+
+// scripts/plan/constants.ts
+var MAX_OPTIONS = 4;
+var MAX_QUESTIONS = 4;
+var MAX_NAME_LENGTH = 64;
+var NAME_UNSAFE_RUN = /[^A-Za-z0-9_-]+/g;
+var EDGE_DASHES = /^-+|-+$/g;
+var PROJECT_NAME_FALLBACK = "project";
+var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
+var CUTOFF_ENV = "npm_config_before";
+var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
+
+// scripts/plan/behind-copy.ts
+function pinOf(argument) {
+  const [, name, version] = PINNED_ARGUMENT.exec(argument) ?? [];
+  return name !== void 0 && version !== void 0 ? { name, version } : null;
+}
+function argumentBehind(argument, listed) {
+  if (argument === listed) return "same";
+  const copyPin = pinOf(argument);
+  const listedPin = pinOf(listed);
+  return copyPin && listedPin && copyPin.name === listedPin.name && compareVersions(copyPin.version, listedPin.version) === -1 ? "older" : "other";
+}
+function isBehindCopy(copy, listed) {
+  const { args: copyArgs, env: copyEnv, ...copyRest } = copy;
+  const { args: listedArgs, env: listedEnv, ...listedRest } = listed;
+  if (!deepEqual(copyRest, listedRest) || !Array.isArray(copyArgs) || !Array.isArray(listedArgs) || copyArgs.length !== listedArgs.length) return false;
+  const verdicts = copyArgs.map((argument, index) => argumentBehind(String(argument), String(listedArgs[index])));
+  if (verdicts.includes("other") || !verdicts.includes("older")) return false;
+  const { [CUTOFF_ENV]: copyCutoff, ...copyOtherEnv } = copyEnv ?? {};
+  const { [CUTOFF_ENV]: listedCutoff, ...listedOtherEnv } = listedEnv ?? {};
+  if (!deepEqual(copyOtherEnv, listedOtherEnv)) return false;
+  if (copyCutoff === void 0 || listedCutoff === void 0) return copyCutoff === listedCutoff;
+  return copyCutoff < listedCutoff;
+}
 
 // scripts/plan/required.ts
 function required(value, missing) {
@@ -3430,26 +3562,53 @@ function sourcesOf(inventory, context, folder, ancestors, { own, listed } = {}) 
   return { sources, lists: sources.map((source) => ({ file: source.file, scopes: source.scopes })) };
 }
 var sameKeys = (before, after) => before.size === after.size && [...before.keys()].every((key) => after.has(key));
+var workspaceRecordOf = (inventory, context) => inventory.workspace !== void 0 ? inventory.workspace : context.project ? workspaceOf(context.project, context.env || {}) : null;
+var settleOf = (out, named) => (taken, replace, onKeep) => {
+  for (const takenEntry of taken) {
+    const answer = named[`${takenEntry.name}@${takenEntry.file}`];
+    if (answer === "keep") onKeep(takenEntry);
+    else if (answer === "replace") replace.push(takenEntry.name);
+    else {
+      out.errors.push(`cursor: ${takenEntry.file} already has ${takenEntry.name} - answer cursor-name-${takenEntry.name}@${takenEntry.file}`);
+      out.taken = [...out.taken || [], takenEntry];
+    }
+  }
+};
+function memberSteps(inventory, context, out, { record, target, listFile, beforeServers, afterServers, upserts, family, settle }) {
+  const steps = [];
+  const managed = /* @__PURE__ */ new Map();
+  for (const member of membersBelow(record, context.project)) {
+    const memberFile = fileFor("project", { ...context, project: member.folder });
+    const memberRefusal = refusal(readCursor(memberFile));
+    if (memberRefusal) {
+      out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
+      continue;
+    }
+    const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: listFile, servers: beforeServers }]]);
+    const memberBefore = managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
+    const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
+    const memberReplace = [];
+    const memberSkip = [];
+    const memberFresh = upserts.filter((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
+    settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
+    const memberAfter = managedSet(memberSources.sources);
+    managed.set(memberFile, memberAfter);
+    const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
+    const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
+    steps.push({ op: "cursor-write", file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [.../* @__PURE__ */ new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
+  }
+  return { steps, managed };
+}
 function cursorSteps(inventory, context, out, answers = {}) {
   const pathApi = pathFor(context.platform);
   const named = answers.cursorNames || {};
   const steps = [];
-  const workspaceRecord = inventory.workspace !== void 0 ? inventory.workspace : context.project ? workspaceOf(context.project, context.env || {}) : null;
+  const workspaceRecord = workspaceRecordOf(inventory, context);
   const workspaceHere = workspaceRecord && workspaceRecord.root ? { record: workspaceRecord, root: workspaceRecord.root } : null;
   const strip = (upsert) => {
     upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== "cursor") };
   };
-  const settle = (taken, replace, onKeep) => {
-    for (const takenEntry of taken) {
-      const answer = named[`${takenEntry.name}@${takenEntry.file}`];
-      if (answer === "keep") onKeep(takenEntry);
-      else if (answer === "replace") replace.push(takenEntry.name);
-      else {
-        out.errors.push(`cursor: ${takenEntry.file} already has ${takenEntry.name} - answer cursor-name-${takenEntry.name}@${takenEntry.file}`);
-        out.taken = [...out.taken || [], takenEntry];
-      }
-    }
-  };
+  const settle = settleOf(out, named);
   for (const family of FAMILIES) {
     const writes = out.steps.filter((step) => step.op === "list-write" && step.family === family);
     if (!writes.length) continue;
@@ -3493,25 +3652,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
     const projectOnly = (servers) => managedSet([{ file: target, scopes: ["project"], servers }]);
     const projectTouched = upserts.some((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project");
     if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers))))
-      for (const member of membersBelow(workspaceHere.record, context.project)) {
-        const memberFile = fileFor("project", { ...context, project: member.folder });
-        const memberRefusal = refusal(readCursor(memberFile));
-        if (memberRefusal) {
-          out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
-          continue;
-        }
-        const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: current && current.file, servers: beforeServers }]]);
-        const memberBefore = managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
-        const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
-        const memberReplace = [];
-        const memberSkip = [];
-        const memberFresh = upserts.filter((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
-        settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
-        const memberAfter = managedSet(memberSources.sources);
-        const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
-        const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
-        steps.push({ op: "cursor-write", file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [.../* @__PURE__ */ new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
-      }
+      steps.push(...memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle }).steps);
     if (!after.size) continue;
     if ([...after.values()].some((managed) => managed.scope === "local") && gitIgnores(file) === false)
       out.notes.push(".cursor/mcp.json now holds this machine's local servers; add it to .gitignore to keep them private");
@@ -3539,6 +3680,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
 }
 var reapproveLine = (names) => `Cursor asks you to approve ${names.join(", ")} again - it re-asks whenever an entry changes`;
 var keepOf = (catalog, value, row) => maskCredentials(value, row === null ? void 0 : catalog.byId.get(row));
+var sameOrBehind = (copy, listed) => deepEqual(copy, listed) || isBehindCopy(copy, listed);
 function heldCopies(file, before, after, context, out) {
   const catalog = context.catalog || load();
   const have = serversOf(readCursor(file));
@@ -3551,9 +3693,9 @@ function heldCopies(file, before, after, context, out) {
     if (copy === void 0) {
       hold.push(name);
       out.notes.push(`${name} is on the list for Cursor but not in ${file} - left; run /alfred-tools:fix`);
-    } else if (!deepEqual(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row))) {
+    } else if (!sameOrBehind(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row))) {
       hold.push(name);
-      out.notes.push(`${name}: Cursor's copy was changed by hand - left; run /alfred-tools:fix`);
+      out.notes.push(`${name}: Cursor's copy in ${file} was changed by hand - left; run /alfred-tools:fix`);
     }
   }
   return hold;
@@ -3672,15 +3814,6 @@ function scopesFor(row, routeId) {
 function recommendedScope(row, routeId) {
   return scopesFor(row, routeId).includes("project") ? "project" : "local";
 }
-
-// scripts/plan/constants.ts
-var MAX_OPTIONS = 4;
-var MAX_QUESTIONS = 4;
-var MAX_NAME_LENGTH = 64;
-var NAME_UNSAFE_RUN = /[^A-Za-z0-9_-]+/g;
-var EDGE_DASHES = /^-+|-+$/g;
-var PROJECT_NAME_FALLBACK = "project";
-var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
 
 // scripts/plan/asks-picks.ts
 function chunk(list, size) {
@@ -3933,6 +4066,7 @@ var REMOVAL_WORDS = Object.freeze({
   "retired-plugin": "Uninstall the retired plugin",
   "helper-foreign-file": "Delete the left key helper"
 });
+var NOTE_PREFIX = "note   ";
 var NO_OFFER = "none";
 var ALL_OFFERS = "all";
 var CURSOR_ANSWER = { set: "set", declined: "declined" };
@@ -4132,25 +4266,59 @@ async function cursorPinOffers(context, out) {
   }
 }
 
+// scripts/update/offers-members.ts
+import path20 from "node:path";
+function cursorSyncOffers(context, out) {
+  const record = workspaceRecordOf(context.inventory, context);
+  const list = context.inventory.lists ? context.inventory.lists["project"] : null;
+  if (!record || !record.root || !list || list.note || list.old) return;
+  const packageSpec = mcpRemotePackage(context.catalog);
+  const place = { platform: context.inventory.os, project: context.project, home: homeDir(context.env), env: context.env };
+  const pinMoved = new Set(out.offers.filter((offer) => offer.kind === "cursor-pin").map((offer) => `${offer.name}~${offer.scope}`));
+  for (const server of list.servers || []) {
+    if (server.scope !== "project" || !server.cursorEntry || !(server.clients || []).includes("cursor") || pinMoved.has(`${server.name}~${server.scope}`)) continue;
+    const row = server.row ? context.catalog.byId.get(server.row) : void 0;
+    const listed = maskCredentials(server.cursorEntry, row);
+    const to = pinnedVersion(server.cursorEntry, packageSpec.name);
+    if (!to) continue;
+    for (const member of membersBelow(record, context.project)) {
+      const file = fileFor("project", { ...place, project: member.folder });
+      const read2 = readCursor(file);
+      const copy = read2.state === "ok" ? read2.servers[server.name] : void 0;
+      const ownList = folderList(context.inventory, member.folder, place);
+      if (!copy || ownList && ownList.servers.some((own) => own.name === server.name && (own.clients || []).includes("cursor"))) continue;
+      const held = maskCredentials(copy, row);
+      if (deepEqual(held, listed)) continue;
+      const from = pinnedVersion(copy, packageSpec.name);
+      const at2 = path20.relative(context.project, member.folder) || member.folder;
+      if (!from || !isBehindCopy(held, listed)) {
+        out.skipped.push(`${server.name} (${server.scope}): Cursor's copy in ${file} differs from the list - not checked; /alfred-tools:fix settles it`);
+        continue;
+      }
+      out.offers.push({ kind: "cursor-sync", id: `cursor-sync:${server.name}~${server.scope}:${member.folder}`, name: server.name, scope: server.scope, row: server.row, family: "project", list: list.file, file, folder: member.folder, server, package: packageSpec.name, from, to, cutoff: String(server.cursorEntry.env?.npm_config_before ?? ""), old: copy, entry: server.cursorEntry, group: "mcp", label: `${server.name} (${server.scope}, Cursor, ${at2})` });
+    }
+  }
+}
+
 // scripts/update/offers-files.ts
 var import_mcp_headers5 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge5 = __toESM(require_mcp_bridge(), 1);
 
 // scripts/fix/fix.ts
-import fs35 from "node:fs";
-import path36 from "node:path";
+import fs36 from "node:fs";
+import path37 from "node:path";
 
 // scripts/apply/run.ts
 import fs23 from "node:fs";
-import path25 from "node:path";
+import path26 from "node:path";
 
 // scripts/apply/fetch.ts
 import fs17 from "node:fs";
-import path21 from "node:path";
+import path22 from "node:path";
 
 // scripts/apply/serena-config.ts
 import fs16 from "node:fs";
-import path20 from "node:path";
+import path21 from "node:path";
 
 // scripts/apply/yaml.ts
 function scalarOf(raw) {
@@ -4285,7 +4453,7 @@ function writeMinimalConfig(file, home) {
   const wanted = folderValue(home);
   if ("error" in wanted) return { wrote: false, detail: wanted.error };
   if (fs16.existsSync(file)) return { wrote: false, detail: `${file} is there already` };
-  fs16.mkdirSync(path20.dirname(file), { recursive: true });
+  fs16.mkdirSync(path21.dirname(file), { recursive: true });
   fs16.writeFileSync(file, `projects: []
 base_modes: []
 ${FOLDER_KEY}: ${wanted.value}
@@ -4318,7 +4486,7 @@ var ROLLBACK_FILE = "rollback.json";
 var VERSION = 1;
 var fetchJob = (project, fetch2, check) => ({ version: VERSION, project, fetch: fetch2, check: [...new Set(check)] });
 function writeJob(file, job, { append = false } = {}) {
-  fs17.mkdirSync(path21.dirname(file), { recursive: true });
+  fs17.mkdirSync(path22.dirname(file), { recursive: true });
   const read2 = append && fs17.existsSync(file) ? JSON.parse(fs17.readFileSync(file, "utf8")) : null;
   const prior = isRecord(read2) && Array.isArray(read2["fetch"]) && Array.isArray(read2["check"]) ? { ...read2, fetch: read2["fetch"], check: read2["check"] } : null;
   const fetch2 = job.fetch.map((step) => {
@@ -4547,7 +4715,7 @@ function fillStep(step, context) {
 
 // scripts/apply/file-steps.ts
 import fs19 from "node:fs";
-import path22 from "node:path";
+import path23 from "node:path";
 var import_mcp_headers3 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge3 = __toESM(require_mcp_bridge(), 1);
 var appendLines = (text, lines) => {
@@ -4558,7 +4726,7 @@ var PLUGIN_FILES = /* @__PURE__ */ new Set([GITIGNORE_FILE, PACKAGE_JSON, ...Obj
 function pluginWritten(root2, name) {
   if (PLUGIN_FILES.has(name)) return true;
   try {
-    return fs19.readFileSync(path22.join(root2, name, GITIGNORE_FILE), "utf8").trim() === "*";
+    return fs19.readFileSync(path23.join(root2, name, GITIGNORE_FILE), "utf8").trim() === "*";
   } catch {
     return false;
   }
@@ -4571,7 +4739,7 @@ function rootIgnoreLines(root2) {
   }
   const mine = names.every((name) => pluginWritten(root2, name));
   const want = mine ? GITIGNORE.trim().split("\n") : [FILES.secrets, FILES.record, FILES.list, `${FILES.signIns}/`];
-  const file = path22.join(root2, GITIGNORE_FILE);
+  const file = path23.join(root2, GITIGNORE_FILE);
   let text = null;
   try {
     text = fs19.readFileSync(file, "utf8");
@@ -4581,14 +4749,14 @@ function rootIgnoreLines(root2) {
   return { file, text, mine, want, lack: want.filter((line) => !have.has(line)) };
 }
 function writeExcludeFile(root2, tools) {
-  const file = path22.join(root2, FILES.macosExclude);
+  const file = path23.join(root2, FILES.macosExclude);
   if (fs19.existsSync(file)) return { ok: true, detail: `${file} is there - kept as it is`, unchanged: true };
   fs19.mkdirSync(root2, { recursive: true });
   replaceFile(file, excludeToml(tools));
   return { ok: true, detail: `wrote ${file} (${tools.join(", ")} off)` };
 }
 function rootIgnore(root2) {
-  if (path22.basename(root2) === ALFRED_DATA) return { ok: true, detail: `${root2} is alfred-code's - its own .gitignore covers it; nothing written` };
+  if (path23.basename(root2) === ALFRED_DATA) return { ok: true, detail: `${root2} is alfred-code's - its own .gitignore covers it; nothing written` };
   const { file, text, want, lack } = rootIgnoreLines(root2);
   if (text === null) {
     fs19.mkdirSync(root2, { recursive: true });
@@ -4600,7 +4768,7 @@ function rootIgnore(root2) {
   return { ok: true, detail: `appended ${lack.join(", ")} to ${file}` };
 }
 function ensureCommonjs(root2) {
-  const file = path22.join(root2, PACKAGE_JSON);
+  const file = path23.join(root2, PACKAGE_JSON);
   let text = null;
   try {
     text = fs19.readFileSync(file, "utf8");
@@ -4625,15 +4793,15 @@ var SHIPPED = {
   serenaContext: { word: "context", version: () => SERENA_CONTEXT_VERSION, plain: true }
 };
 function writeShipped(kind, root2) {
-  const file = path22.join(root2, FILES[kind]);
+  const file = path23.join(root2, FILES[kind]);
   const { state, number } = shippedState(kind, file);
   const { word, version, plain } = SHIPPED[kind];
   if (plain && !fs19.existsSync(root2)) {
     fs19.mkdirSync(root2, { recursive: true });
-    fs19.writeFileSync(path22.join(root2, GITIGNORE_FILE), GITIGNORE_ALL);
+    fs19.writeFileSync(path23.join(root2, GITIGNORE_FILE), GITIGNORE_ALL);
   }
   const packageJsonResult = plain ? { wrote: false, note: null } : ensureCommonjs(root2);
-  const withPkg = (detail) => ({ ok: true, detail: [detail, packageJsonResult.wrote ? `wrote ${path22.join(root2, PACKAGE_JSON)} (type commonjs)` : null, packageJsonResult.note].filter(Boolean).join("; ") });
+  const withPkg = (detail) => ({ ok: true, detail: [detail, packageJsonResult.wrote ? `wrote ${path23.join(root2, PACKAGE_JSON)} (type commonjs)` : null, packageJsonResult.note].filter(Boolean).join("; ") });
   if (state === "same") return withPkg(`${file} is up to date - left as it is`);
   if (state === "higher") return withPkg(`${FILES[kind]} in ${root2} is newer than this plugin - update alfred-tools`);
   if (state === "edited") return withPkg(`${file} changed since alfred-tools wrote it - left; /alfred-tools:fix rewrites it`);
@@ -4644,7 +4812,7 @@ function serenaConfigInit(file, home) {
   try {
     if (!fs19.existsSync(home)) {
       fs19.mkdirSync(home, { recursive: true });
-      fs19.writeFileSync(path22.join(home, GITIGNORE_FILE), GITIGNORE_ALL);
+      fs19.writeFileSync(path23.join(home, GITIGNORE_FILE), GITIGNORE_ALL);
     }
     return { ok: true, detail: writeMinimalConfig(file, home).detail };
   } catch (error) {
@@ -4666,7 +4834,7 @@ function ensureKeyName(file, names) {
   const lack = [...new Set(names)].filter((name) => !have.has(name));
   const list = lack.map((name) => `${name}=`).join(", ");
   if (text === null) {
-    fs19.mkdirSync(path22.dirname(file), { recursive: true });
+    fs19.mkdirSync(path23.dirname(file), { recursive: true });
     fs19.writeFileSync(file, appendLines("", [KEY_HEAD, ...lack.map((name) => `${name}=`)]), process.platform === "win32" ? {} : { mode: 384 });
     return { ok: true, detail: `created ${file} with ${list || "no name"} - names only, you fill in each value` };
   }
@@ -4680,7 +4848,7 @@ function keepAsIs(read2) {
   return { ok: true, detail: `${what} - left as it is; ${read2.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
 }
 function writeJson(file, doc, read2) {
-  fs19.mkdirSync(path22.dirname(file), { recursive: true });
+  fs19.mkdirSync(path23.dirname(file), { recursive: true });
   let backupPath = null;
   if (read2 && read2.state === "bad" && fs19.existsSync(file)) {
     backupPath = `${file}.bak`;
@@ -4695,7 +4863,7 @@ function listWrite(step, context, { failure = false } = {}) {
   const read2 = readList(step.file);
   let base = read2;
   if (!read2) {
-    const old = readOldRecord(path22.join(path22.dirname(step.file), FILES.record));
+    const old = readOldRecord(path23.join(path23.dirname(step.file), FILES.record));
     base = old && !old.state ? { servers: [], own: ownOnly(old.servers) } : null;
   }
   const applied = context.report && context.report.appliedKeys || /* @__PURE__ */ new Set();
@@ -4813,7 +4981,7 @@ function moveRootFile(from, to) {
   } catch {
   }
   if (!there) {
-    fs19.mkdirSync(path22.dirname(to), { recursive: true });
+    fs19.mkdirSync(path23.dirname(to), { recursive: true });
     try {
       fs19.renameSync(from, to);
     } catch (caught) {
@@ -4865,8 +5033,8 @@ function recordRoot(step, data) {
   const map = readMap(data);
   const kept = keepAsIs(map);
   if (kept) return kept;
-  const file = path22.join(data, FILES.map);
-  const next = withRoot(map, step.family, path22.resolve(step.project), step.root);
+  const file = path23.join(data, FILES.map);
+  const next = withRoot(map, step.family, path23.resolve(step.project), step.root);
   if (!map.state && fs19.existsSync(file) && JSON.stringify(next) === JSON.stringify(map)) return { ok: true, detail: `${file} already names the ${step.family} root ${step.root} - left as it is` };
   const backupPath = writeJson(file, next, map);
   return { ok: true, detail: `recorded the ${step.family} root ${step.root} in ${file}${readNote(map, backupPath)}` };
@@ -4993,18 +5161,18 @@ function serenaFolderMove(step, ops = {}) {
 
 // scripts/apply/retire-helper.ts
 import fs22 from "node:fs";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // scripts/apply/git-tracked.ts
 import { spawnSync as spawnSync7 } from "node:child_process";
-import path23 from "node:path";
+import path24 from "node:path";
 var NOT_A_REPOSITORY = /not a git repository/i;
 var runGit = (args, cwd) => {
   const result = spawnSync7("git", args, { cwd, encoding: "utf8", windowsHide: true, env: { ...process.env, LC_ALL: "C" } });
   return { status: result.status, stderr: result.stderr || "", error: result.error };
 };
 function trackedState(file, run = runGit) {
-  const answer = run(["ls-files", "--error-unmatch", "--", path23.basename(file)], path23.dirname(file));
+  const answer = run(["ls-files", "--error-unmatch", "--", path24.basename(file)], path24.dirname(file));
   if (answer.error) return "unknown";
   if (answer.status === 0) return "tracked";
   if (answer.status === 1) return "untracked";
@@ -5035,7 +5203,7 @@ function keepReason(file, { project, env, platform = process.platform, run = run
   if (tracked === "tracked") return "tracked by git";
   if (tracked === "unknown") return "git could not say whether it is tracked";
   const fold = foldsCase(platform);
-  const name = fold ? path24.basename(file).toLowerCase() : path24.basename(file);
+  const name = fold ? path25.basename(file).toLowerCase() : path25.basename(file);
   const accountPath = accountFile(env);
   const accountText = textOf2(accountPath);
   const listed = accountText ? projectKeys(accountText) : [];
@@ -5045,7 +5213,7 @@ function keepReason(file, { project, env, platform = process.platform, run = run
   const candidates = [
     accountPath,
     fileFor("global", place),
-    ...projects.flatMap((each) => [path24.join(each, MCP_JSON), fileFor("project", { ...place, project: each })])
+    ...projects.flatMap((each) => [path25.join(each, MCP_JSON), fileFor("project", { ...place, project: each })])
   ];
   for (const candidate of candidates) {
     const text = candidate === accountPath ? accountText : textOf2(candidate);
@@ -5068,7 +5236,7 @@ function runStep(step, context, call) {
     case "ensure-dir": {
       const existed = fs23.existsSync(step.path);
       fs23.mkdirSync(step.path, { recursive: true });
-      if (!existed) fs23.writeFileSync(path25.join(step.path, GITIGNORE_FILE), GITIGNORE_ALL);
+      if (!existed) fs23.writeFileSync(path26.join(step.path, GITIGNORE_FILE), GITIGNORE_ALL);
       return { ok: true, detail: existed ? `${step.path} exists - left as it is` : `created ${step.path} with a .gitignore holding *` };
     }
     case "root-ignore":
@@ -5121,7 +5289,7 @@ function runStep(step, context, call) {
     case "mcp-remove":
       return removeAndVerify(call, context, step.name, step.scope);
     case "mcp-replace": {
-      const file = path25.join(context.tmp, ROLLBACK_FILE);
+      const file = path26.join(context.tmp, ROLLBACK_FILE);
       fs23.mkdirSync(context.tmp, { recursive: true });
       fs23.writeFileSync(file, JSON.stringify({ name: step.name, scope: step.scope, entry: maskCredentials(step.old, rowOf(context, step)), project: context.project }, null, 2));
       const removeResult = removeAndVerify(call, context, step.name, step.scope);
@@ -5216,7 +5384,7 @@ function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = consol
   else {
     if (now.size) statuses = serverStatus([...now], { cwd: project, env, runCli, log });
     if (fetchFile !== false) {
-      report.fetchFile = writeJob(fetchFile || path25.join(context.tmp, FETCH_FILE), report.fetch);
+      report.fetchFile = writeJob(fetchFile || path26.join(context.tmp, FETCH_FILE), report.fetch);
       log("", ...nextLines(report.fetchFile, report.fetch));
     }
   }
@@ -5238,10 +5406,15 @@ function reconnectLines(reconnect, statuses, project) {
 
 // scripts/fix/registration.ts
 import fs24 from "node:fs";
-import path26 from "node:path";
+import path27 from "node:path";
 
 // scripts/fix/constants.ts
 var ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
+var nameBlockOf = (file) => `write your name as ${CLIENT_NAME.keyName}=<name> in ${file}, then run /alfred-tools:update`;
+var rootIgnoreBlockOf = (reason) => `${reason} - run /alfred-tools:fix (root-ignore) first`;
+var bridgeEditedBlockOf = (root2) => `mcp-bridge.js in ${root2} changed since alfred-tools wrote it - run /alfred-tools:fix (helper-stale) first`;
+var rootMismatchBlockOf = (own, family, root2) => `its sign-in is kept in ${own}, not in the ${family} root ${root2}, where the bridge goes - run /alfred-tools:configure to move it there`;
+var noRootBlockOf = (family) => `no ${family} root folder is known, so the bridge has nowhere to go - run /alfred-tools:configure to set one`;
 var FIX_ID = {
   context7KeyEnv: "context7-key-env",
   context7AlwaysLoad: "context7-always-load",
@@ -5332,7 +5505,7 @@ var eachReg = (context, id, toFinding) => registrationsOf(context, id).flatMap((
 });
 function windowsHomeOf(value, context) {
   const expanded = value.replace(/\$\{(?:HOME|USERPROFILE)\}/g, context.home);
-  return path26.win32.resolve(context.inventory.project, expanded).replace(/\\+$/, "");
+  return path27.win32.resolve(context.inventory.project, expanded).replace(/\\+$/, "");
 }
 function serenaWindowsHomeDetect(context) {
   if (context.platform !== "win32") return [];
@@ -5341,7 +5514,7 @@ function serenaWindowsHomeDetect(context) {
     if (value === void 0) return unsetSerenaHome(registration, context);
     if (typeof value !== "string" || validWindowsSerenaHome(value)) return null;
     if (registration.scope === "project" && value.includes("${")) return null;
-    const faults = [!path26.win32.isAbsolute(value) && "not absolute", value.includes("/") && "forward slashes", /\s/.test(value) && "a space"].filter(Boolean);
+    const faults = [!path27.win32.isAbsolute(value) && "not absolute", value.includes("/") && "forward slashes", /\s/.test(value) && "a space"].filter(Boolean);
     const what = `SERENA_HOME is '${value}' (${faults.join(", ")})`;
     const same2 = windowsHomeOf(value, context);
     if (validWindowsSerenaHome(same2)) return finding("serena-windows-home", registration, what, { proposal: { SERENA_HOME: same2 }, note: `same folder, written absolute with backslashes: ${same2}` });
@@ -5355,10 +5528,10 @@ var SPACED_PROJECT = "serena's home on Windows must be space-free - pick a space
 function unsetSerenaHome(registration, context) {
   const profile = context.home || "";
   if (!/\s/.test(profile)) return null;
-  const what = `no SERENA_HOME: serena's default home, ${path26.win32.join(profile, ".serena")}, has a space`;
+  const what = `no SERENA_HOME: serena's default home, ${path27.win32.join(profile, ".serena")}, has a space`;
   if (registration.scope === "project") return finding("serena-windows-home", registration, what, { blocked: SPACED_PROJECT });
   const free = serenaSpaceFree(context).path;
-  return finding("serena-windows-home", registration, what, { proposal: { SERENA_HOME: free }, note: `a new home, ${free} - serena's data in ${path26.win32.join(profile, ".serena")} is not moved and its language servers download again (~327MB)` });
+  return finding("serena-windows-home", registration, what, { proposal: { SERENA_HOME: free }, note: `a new home, ${free} - serena's data in ${path27.win32.join(profile, ".serena")} is not moved and its language servers download again (~327MB)` });
 }
 function serenaWindowsHomeFix(entry, finding2, _context, input = {}) {
   const home = finding2.proposal && finding2.proposal.SERENA_HOME || input.serenaHome;
@@ -5395,7 +5568,7 @@ function windowsArmPythonFix(entry, finding2) {
 function windowsNpxCmdDetect(context) {
   if (context.platform !== "win32") return [];
   return eachReg(context, "windows-npx-cmd", (registration) => {
-    if (path26.basename(String(launchOf2(registration.entry).command || "")).replace(/\.(exe|cmd)$/i, "") !== "npx") return null;
+    if (path27.basename(String(launchOf2(registration.entry).command || "")).replace(/\.(exe|cmd)$/i, "") !== "npx") return null;
     return finding("windows-npx-cmd", registration, "npx is launched directly on native Windows", { note: "a precaution: Claude Code no longer documents the cmd /c wrapper and this build has not proved it on a Windows machine" });
   });
 }
@@ -5567,11 +5740,11 @@ function windowsMcpOneDetect(context) {
 // scripts/fix/machine.ts
 import crypto from "node:crypto";
 import fs28 from "node:fs";
-import path30 from "node:path";
+import path31 from "node:path";
 
 // scripts/fix/rename.ts
 import fs25 from "node:fs";
-import path27 from "node:path";
+import path28 from "node:path";
 var OLD_PLUGIN_ID = "preferred-tools@envoydev";
 var gates = (finding2) => !finding2.blocked && (finding2.id === "root-move" && finding2.name !== "data" || finding2.id === "root-repoint");
 var passesGate = (finding2) => finding2.id === "root-move" || finding2.id === "root-repoint" || finding2.id === "retired-plugin" && finding2.name === OLD_PLUGIN_ID;
@@ -5739,12 +5912,12 @@ function rootMoveDetect(context) {
   if (carry) out.push({ id: "root-move", row: null, name: "data", scope: null, moveFrom: carry.from, moveTo: carry.to, found: `copies the roots map ${carry.from} to ${carry.to}, its moved folders re-pointed; the old one is left as it was`, ...carry.note ? { blocked: `${carry.note} - not copied; each root is found again from its files` } : {} });
   return out;
 }
-var runsAsFormer = (data) => typeof data === "string" && data !== "" && path27.basename(data).startsWith(FORMER_DATA_PREFIX);
+var runsAsFormer = (data) => typeof data === "string" && data !== "" && path28.basename(data).startsWith(FORMER_DATA_PREFIX);
 function mapToCarry(data) {
   const sibling = dataSibling(data);
   if (!sibling || !data) return null;
-  const from = path27.join(sibling, FILES.map);
-  const to = path27.join(data, FILES.map);
+  const from = path28.join(sibling, FILES.map);
+  const to = path28.join(data, FILES.map);
   if (!fs25.existsSync(from) || fs25.existsSync(to)) return null;
   const map = readMap(sibling);
   return map.state ? { from, to, note: map.note } : { from, to };
@@ -5764,7 +5937,7 @@ function repointDataMap(data, moved, machine) {
   const next = repointMap(map, moved, machine);
   if (deepEqual(next, { version: map.version, global: map.global, projects: map.projects })) return null;
   writeMap(data, next);
-  return { ok: true, detail: `re-pointed ${path27.join(data, FILES.map)} at the moved folders` };
+  return { ok: true, detail: `re-pointed ${path28.join(data, FILES.map)} at the moved folders` };
 }
 function firstPath(entry, root2, machine) {
   const one = [{ from: root2, to: root2 }];
@@ -5776,9 +5949,9 @@ function firstPath(entry, root2, machine) {
 }
 function rootMoveFix(finding2, context) {
   if (finding2.name === "data") {
-    const map = readMap(path27.dirname(fieldOf(finding2, "moveFrom")));
+    const map = readMap(path28.dirname(fieldOf(finding2, "moveFrom")));
     if (map.state) return { ok: false, detail: `${map.note} - not copied; delete it or fix it, then run /alfred-tools:fix` };
-    writeMap(path27.dirname(fieldOf(finding2, "moveTo")), repointMap(map, movedRoots(context), machineOf(context)));
+    writeMap(path28.dirname(fieldOf(finding2, "moveTo")), repointMap(map, movedRoots(context), machineOf(context)));
     return { ok: true, detail: `copied the roots map ${finding2.moveFrom} to ${finding2.moveTo}` };
   }
   const from = fieldOf(finding2, "moveFrom");
@@ -5818,7 +5991,8 @@ var npmFetchArgv = (packageSpec) => ["npm", "exec", "--yes", "--package", packag
 var UVX_VALUE = /* @__PURE__ */ new Set(["--python", "-p", "--exclude-newer", "--from", "--with", "--with-requirements", "--with-editable", "--index", "--index-url", "--extra-index-url"]);
 function fetchOf(name, entry, rowId) {
   if (!entry || !entry.command) return null;
-  const launch = launchOf2(entry);
+  const clientName = clientNameParts(entry);
+  const launch = clientName ? clientName.inner : launchOf2(entry);
   const bridge = bridgeParts(launch);
   if (bridge) {
     if (!bridge.packageSpec) return null;
@@ -5864,14 +6038,15 @@ function fetchOf(name, entry, rowId) {
     argv = ["docker", "pull", what];
   } else return null;
   if (viaCmd) argv = [launch.command, "/c", ...argv];
+  else if (clientName && /^[A-Za-z]:/.test(clientName.path)) argv = ["cmd", "/c", ...argv];
   return { op: "fetch", name, row: rowId, what, argv, env: entry.env || {}, why: `${rowId || name}: fetch ${what} so the first start answers in time` };
 }
 
 // scripts/core/declines.ts
 import fs26 from "node:fs";
-import path28 from "node:path";
+import path29 from "node:path";
 var FILE = "retired-declined.json";
-var fileOf = (dataDir) => path28.join(dataDir, FILE);
+var fileOf = (dataDir) => path29.join(dataDir, FILE);
 var same = (first, second) => first.id === second.id && first.scope === second.scope;
 var isDeclined = (entry) => isRecord(entry) && typeof entry["id"] === "string" && typeof entry["scope"] === "string";
 function load2(dataDir) {
@@ -5917,7 +6092,7 @@ function parse(value) {
 
 // scripts/hud/hud-statusline.ts
 import fs27 from "node:fs";
-import path29 from "node:path";
+import path30 from "node:path";
 
 // scripts/hud/constants.ts
 var HUD_NAME = "claude-hud";
@@ -5956,7 +6131,7 @@ function sourceLabel(command) {
 }
 function cmdPath(env, exists2) {
   const root2 = env.SystemRoot || env.SYSTEMROOT || env.windir || DEFAULT_WINDOWS_ROOT;
-  const absolutePath = path29.win32.join(root2, "System32", "cmd.exe");
+  const absolutePath = path30.win32.join(root2, "System32", "cmd.exe");
   return exists2(absolutePath) ? absolutePath : "cmd.exe";
 }
 function pathDirs(env, platform) {
@@ -5967,31 +6142,31 @@ function pathDirs(env, platform) {
 function gitBash(env, exists2, cwd = process.cwd()) {
   if (env.MSYSTEM || /^(msys|cygwin)/.test(env.OSTYPE || "")) return true;
   const pinned = env.CLAUDE_CODE_GIT_BASH_PATH;
-  if (pinned && /^(bash|sh)(\.exe)?$/i.test(path29.win32.basename(pinned)) && exists2(pinned)) return true;
+  if (pinned && /^(bash|sh)(\.exe)?$/i.test(path30.win32.basename(pinned)) && exists2(pinned)) return true;
   if (PROGRAM_FILES_BASH.some((bashPath) => exists2(bashPath))) return true;
-  const gitPath = pathDirs(env, "win32").map((directory) => path29.win32.join(directory, "git.exe")).find((candidate) => exists2(candidate) && !projectGit(candidate, cwd));
+  const gitPath = pathDirs(env, "win32").map((directory) => path30.win32.join(directory, "git.exe")).find((candidate) => exists2(candidate) && !projectGit(candidate, cwd));
   if (!gitPath) return false;
-  const up = path29.win32.dirname(path29.win32.dirname(gitPath));
-  return [up, path29.win32.dirname(up)].some((root2) => exists2(path29.win32.join(root2, "bin", "bash.exe")));
+  const up = path30.win32.dirname(path30.win32.dirname(gitPath));
+  return [up, path30.win32.dirname(up)].some((root2) => exists2(path30.win32.join(root2, "bin", "bash.exe")));
 }
 function projectGit(gitPath, cwd) {
-  const normalized = (windowsPath) => path29.win32.normalize(windowsPath).replace(/\\+$/, "").toLowerCase();
-  const dir = normalized(path29.win32.dirname(gitPath));
+  const normalized = (windowsPath) => path30.win32.normalize(windowsPath).replace(/\\+$/, "").toLowerCase();
+  const dir = normalized(path30.win32.dirname(gitPath));
   const launch = normalized(cwd);
   if (dir === launch) return true;
   return dir.startsWith(`${launch}\\`) && dir.split("\\").some((segment) => SKIPPED_GIT_FOLDERS.includes(segment));
 }
 function expected({ platform, configDir: configDir2, runtime, env, exists: exists2, bash }) {
-  const hudDir = path29.join(configDir2, "plugins", HUD_NAME);
+  const hudDir = path30.join(configDir2, "plugins", HUD_NAME);
   if (platform !== "win32" || bash) {
     const node = platform === "win32" ? runtime.replace(/\\/g, "/") : runtime;
     return { shell: "bash", command: fill(SORT_V, { RUNTIME_PATH: node, SOURCE: NODE_SOURCE }), launcher: null, hudDir };
   }
-  const wrapper = path29.win32.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE);
+  const wrapper = path30.win32.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE);
   return {
     shell: "cmd",
     command: fill(CMD_SHAPE, { CMD_PATH: cmdPath(env, exists2), RUNTIME_PATH: runtime, WRAPPER_PATH: wrapper }),
-    launcher: { file: path29.join(hudDir, LAUNCHER_FILE), wrapper },
+    launcher: { file: path30.join(hudDir, LAUNCHER_FILE), wrapper },
     hudDir
   };
 }
@@ -6011,9 +6186,9 @@ function classify(statusLine, { platform, want, exists: exists2 }) {
   const hudDir = want.hudDir || "";
   if (hudDir && !isWindows) {
     const [, runtimeWord = "", , launcherWord = ""] = LAUNCHER_POSIX_RE.exec(command) ?? [];
-    if (runtimeWord && exists2(unquote(runtimeWord)) && unquote(launcherWord) === path29.join(hudDir, LAUNCHER_FILE) && exists2(unquote(launcherWord))) return { state: "current" };
+    if (runtimeWord && exists2(unquote(runtimeWord)) && unquote(launcherWord) === path30.join(hudDir, LAUNCHER_FILE) && exists2(unquote(launcherWord))) return { state: "current" };
   }
-  if (hudDir && isWindows && want.shell === "bash" && command === LAUNCHER_GITBASH && exists2(path29.join(hudDir, GIT_BASH_SHIM)) && exists2(path29.join(hudDir, LAUNCHER_FILE))) return { state: "current" };
+  if (hudDir && isWindows && want.shell === "bash" && command === LAUNCHER_GITBASH && exists2(path30.join(hudDir, GIT_BASH_SHIM)) && exists2(path30.join(hudDir, LAUNCHER_FILE))) return { state: "current" };
   for (const [shape2, source] of shapes) {
     const match = shapeRe(shape2, source).exec(command);
     if (!match) continue;
@@ -6029,10 +6204,10 @@ function classify(statusLine, { platform, want, exists: exists2 }) {
   return { state: "stale" };
 }
 function resolveConfigDir({ flag, env = process.env }) {
-  return flag ? path29.resolve(flag) : configDir(env);
+  return flag ? path30.resolve(flag) : configDir(env);
 }
 function removeHudStatusLine(configDir2, { platform = process.platform, env = process.env, exists: exists2 = fs27.existsSync, cwd = process.cwd() } = {}) {
-  const file = path29.join(configDir2, "settings.json");
+  const file = path30.join(configDir2, "settings.json");
   let text;
   try {
     text = fs27.readFileSync(file, "utf8");
@@ -6075,7 +6250,7 @@ function retiredPluginDetect(context) {
     if (plugin.id === OLD_PLUGIN_ID) {
       const old = { id: "retired-plugin", name: plugin.id, scope: plugin.scope, alfred: false, found: `${plugin.id} is this plugin under its former name, installed at ${plugin.scope} scope - alfred-tools replaces it`, proposal };
       if (declined.some((declinedPlugin) => same(declinedPlugin, plugin))) return { ...old, declined: true, blocked: `${plugin.id} is kept at ${plugin.scope}; remove it with ${proposal.command}` };
-      return carry && !carry.note ? { ...old, blocked: `the roots map in ${path30.dirname(carry.from)} comes over first; then run /alfred-tools:fix` } : old;
+      return carry && !carry.note ? { ...old, blocked: `the roots map in ${path31.dirname(carry.from)} comes over first; then run /alfred-tools:fix` } : old;
     }
     const base = {
       id: "retired-plugin",
@@ -6102,7 +6277,7 @@ function retiredPluginFix(finding2, context) {
   }
   return { ok: true, detail };
 }
-var isAbsolutePath = (command) => path30.posix.isAbsolute(command) || path30.win32.isAbsolute(command);
+var isAbsolutePath = (command) => path31.posix.isAbsolute(command) || path31.win32.isAbsolute(command);
 function tsserverPresent(context, binary, pathApi) {
   const real = context.machine.realpath(binary) ?? binary;
   let modules = NODE_MODULES_OF_SERVER.exec(real)?.[1] ?? null;
@@ -6177,7 +6352,7 @@ function dataFolderIgnoreDetect(context) {
     if (!row) continue;
     const root2 = row.locations ? rootOfEntry(row, registration.entry) : null;
     if (!root2 || root2.includes("${") || root2.startsWith("~")) continue;
-    if (path30.posix.isAbsolute(root2) || path30.win32.isAbsolute(root2)) {
+    if (path31.posix.isAbsolute(root2) || path31.win32.isAbsolute(root2)) {
       const copy = leftoverCopy(context, registration, root2, pathApi);
       if (copy && !seen.has(copy.folder)) {
         seen.add(copy.folder);
@@ -6240,7 +6415,7 @@ function leftoverCopy(context, registration, root2, pathApi) {
   };
 }
 function dataFolderIgnoreFix(finding2, _context) {
-  const file = path30.join(proposalOf(finding2, "path"), ".gitignore");
+  const file = path31.join(proposalOf(finding2, "path"), ".gitignore");
   try {
     if (fs28.existsSync(file)) return { ok: true, restart: false, detail: `${file} exists - left as it is` };
     fs28.mkdirSync(proposalOf(finding2, "path"), { recursive: true });
@@ -6309,7 +6484,7 @@ function npxCacheEntryFix(finding2, context) {
 
 // scripts/fix/keys.ts
 import fs29 from "node:fs";
-import path31 from "node:path";
+import path32 from "node:path";
 var import_mcp_headers4 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge4 = __toESM(require_mcp_bridge(), 1);
 var rootCtx = (context) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
@@ -6389,16 +6564,16 @@ var kindOf = (finding2) => finding2.shipped === "bridge" || finding2.shipped ===
 var withCommonjs = (root2, result, kind) => {
   if (kind === "serenaContext") return result;
   const packageJson = ensureCommonjs(root2);
-  return { ...result, detail: [result.detail, packageJson.wrote ? `wrote ${path31.join(root2, "package.json")} (type commonjs)` : null, packageJson.note].filter(Boolean).join("; ") };
+  return { ...result, detail: [result.detail, packageJson.wrote ? `wrote ${path32.join(root2, "package.json")} (type commonjs)` : null, packageJson.note].filter(Boolean).join("; ") };
 };
 function helperMissingDetect(context) {
   return shippedFiles(context, FIX_ID.helperMissing).filter((shippedFile) => !fs29.existsSync(shippedFile.file)).map((shippedFile) => helperFinding(FIX_ID.helperMissing, shippedFile, `${nameOf(shippedFile)} is missing - ${shippedFile.registration.name} (${shippedFile.registration.scope}) ${bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" ? "does not start" : "connects without its key"}`));
 }
 function helperMissingFix(finding2) {
   const kind = kindOf(finding2);
-  fs29.mkdirSync(path31.dirname(fieldOf(finding2, "path")), { recursive: true });
+  fs29.mkdirSync(path32.dirname(fieldOf(finding2, "path")), { recursive: true });
   fs29.writeFileSync(fieldOf(finding2, "path"), shippedSource(kind));
-  return withCommonjs(path31.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `wrote ${fieldOf(finding2, "path")} (${SHIPPED2[kind].word} ${SHIPPED2[kind].version})`, restart: Boolean(finding2.bridged) }, kind);
+  return withCommonjs(path32.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `wrote ${fieldOf(finding2, "path")} (${SHIPPED2[kind].word} ${SHIPPED2[kind].version})`, restart: Boolean(finding2.bridged) }, kind);
 }
 function helperStaleDetect(context) {
   const out = [];
@@ -6418,7 +6593,7 @@ function helperStaleFix(finding2) {
   const { word, version } = SHIPPED2[kind];
   if (shippedState(kind, fieldOf(finding2, "path")).state === "higher") return { ok: false, detail: `${fieldOf(finding2, "path")} is newer than this plugin - left; update alfred-tools`, restart: false };
   fs29.writeFileSync(fieldOf(finding2, "path"), shippedSource(kind));
-  return withCommonjs(path31.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `rewrote ${fieldOf(finding2, "path")} (${word} ${finding2.from === void 0 ? "edited" : finding2.from} -> ${version})`, restart: Boolean(finding2.bridged) }, kind);
+  return withCommonjs(path32.dirname(fieldOf(finding2, "path")), { ok: shippedState(kind, fieldOf(finding2, "path")).state === "same", detail: `rewrote ${fieldOf(finding2, "path")} (${word} ${finding2.from === void 0 ? "edited" : finding2.from} -> ${version})`, restart: Boolean(finding2.bridged) }, kind);
 }
 function rootIgnoreDetect(context) {
   const out = [];
@@ -6428,16 +6603,16 @@ function rootIgnoreDetect(context) {
     if (!root2 || out.some((finding2) => finding2.name === root2) || !fs29.existsSync(root2)) continue;
     const gap = ignoreGap(root2, family);
     if (!gap) continue;
-    const secrets = path31.join(root2, FILES.secrets);
-    const helper2 = path31.join(root2, FILES.helper);
+    const secrets = path32.join(root2, FILES.secrets);
+    const helper2 = path32.join(root2, FILES.helper);
     const secretsGap = gitIgnores(secrets) === false;
-    const helperGap = family === "project" && path31.basename(root2) !== ALFRED_DATA && gitIgnores(helper2) === true;
-    const signIns = path31.join(root2, FILES.signIns);
-    const signInsGap = gitIgnores(path31.join(signIns, SIGN_IN_PROBE)) === false;
+    const helperGap = family === "project" && path32.basename(root2) !== ALFRED_DATA && gitIgnores(helper2) === true;
+    const signIns = path32.join(root2, FILES.signIns);
+    const signInsGap = gitIgnores(path32.join(signIns, SIGN_IN_PROBE)) === false;
     const unignore = gap.unignore || [];
-    const found = [secretsGap && `git would commit ${secrets}`, signInsGap && `git would commit ${signIns}/`, helperGap && `git ignores ${helper2}, which a project-scope server needs committed`, unignore.length && `git ignores ${unignore.map((file) => path31.join(root2, file)).join(" and ")}, which a committed entry names`].filter(Boolean).join("; ");
+    const found = [secretsGap && `git would commit ${secrets}`, signInsGap && `git would commit ${signIns}/`, helperGap && `git ignores ${helper2}, which a project-scope server needs committed`, unignore.length && `git ignores ${unignore.map((file) => path32.join(root2, file)).join(" and ")}, which a committed entry names`].filter(Boolean).join("; ");
     const base = { id: "root-ignore", row: null, name: root2, scope: family, found, path: root2, family };
-    if (path31.basename(root2) === ALFRED_DATA) {
+    if (path32.basename(root2) === ALFRED_DATA) {
       out.push({ ...base, blocked: `${root2} is alfred-code's - add ${[secretsGap && FILES.secrets, signInsGap && `${FILES.signIns}/`].filter(Boolean).join(" and ")} to its .gitignore yourself` });
       continue;
     }
@@ -6451,7 +6626,7 @@ function rootIgnoreDetect(context) {
       secretsGap && !fixes.secrets && `every line alfred-tools writes is in ${lines.file}, yet git would still commit ${secrets}: a later line re-includes ${FILES.secrets}, or git tracks it already (git rm --cached -- ${secrets})`,
       signInsGap && !fixes.signIns && `every line alfred-tools writes is in ${lines.file}, yet git would still commit ${signIns}/: a later line re-includes it, or git tracks it already (git rm -r --cached -- ${signIns})`,
       helperGap && !fixes.helper && `git ignores ${helper2} through lines of your own - add !${FILES.helper} at the end of ${lines.file}`,
-      ...unignore.filter((file) => !fixes.unignore.includes(file)).map((file) => `git ignores ${path31.join(root2, file)} through lines of your own - add !${file} at the end of ${lines.file}`)
+      ...unignore.filter((file) => !fixes.unignore.includes(file)).map((file) => `git ignores ${path32.join(root2, file)} through lines of your own - add !${file} at the end of ${lines.file}`)
     ].filter(Boolean).join("; ");
     if (!fixes.secrets && !fixes.helper && !fixes.signIns && !fixes.unignore.length) out.push({ ...base, blocked: left });
     else out.push({ ...base, fixes, ...left ? { note: left } : {} });
@@ -6461,16 +6636,16 @@ function rootIgnoreDetect(context) {
 function rootIgnoreFix(finding2) {
   const result = rootIgnore(fieldOf(finding2, "path"));
   const still = [
-    fieldOf(finding2, "fixes").secrets && gitIgnores(path31.join(fieldOf(finding2, "path"), FILES.secrets)) === false && `git would still commit ${path31.join(fieldOf(finding2, "path"), FILES.secrets)}`,
-    fieldOf(finding2, "fixes").helper && gitIgnores(path31.join(fieldOf(finding2, "path"), FILES.helper)) === true && `git still ignores ${path31.join(fieldOf(finding2, "path"), FILES.helper)}`,
-    fieldOf(finding2, "fixes").signIns && gitIgnores(path31.join(fieldOf(finding2, "path"), FILES.signIns, SIGN_IN_PROBE)) === false && `git would still commit ${path31.join(fieldOf(finding2, "path"), FILES.signIns)}/`,
-    ...(fieldOf(finding2, "fixes").unignore || []).filter((file) => gitIgnores(path31.join(fieldOf(finding2, "path"), file)) === true).map((file) => `git still ignores ${path31.join(fieldOf(finding2, "path"), file)}`)
+    fieldOf(finding2, "fixes").secrets && gitIgnores(path32.join(fieldOf(finding2, "path"), FILES.secrets)) === false && `git would still commit ${path32.join(fieldOf(finding2, "path"), FILES.secrets)}`,
+    fieldOf(finding2, "fixes").helper && gitIgnores(path32.join(fieldOf(finding2, "path"), FILES.helper)) === true && `git still ignores ${path32.join(fieldOf(finding2, "path"), FILES.helper)}`,
+    fieldOf(finding2, "fixes").signIns && gitIgnores(path32.join(fieldOf(finding2, "path"), FILES.signIns, SIGN_IN_PROBE)) === false && `git would still commit ${path32.join(fieldOf(finding2, "path"), FILES.signIns)}/`,
+    ...(fieldOf(finding2, "fixes").unignore || []).filter((file) => gitIgnores(path32.join(fieldOf(finding2, "path"), file)) === true).map((file) => `git still ignores ${path32.join(fieldOf(finding2, "path"), file)}`)
   ].filter(Boolean);
   return { ok: !still.length, detail: still.length ? `${result.detail}; ${still.join("; ")}` : result.detail, restart: false };
 }
 
 // scripts/fix/helper-foreign.ts
-import path33 from "node:path";
+import path34 from "node:path";
 
 // scripts/plan/retire-context.ts
 var rootContext = (context) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
@@ -6537,7 +6712,7 @@ import fs31 from "node:fs";
 import fs30 from "node:fs";
 
 // scripts/plan/settings-guards.ts
-import path32 from "node:path";
+import path33 from "node:path";
 
 // scripts/plan/read-guard-constants.ts
 var CONFIG_DIR_NAME = ".claude";
@@ -6573,7 +6748,7 @@ function readGuardWith(read2, context, want, dir) {
 }
 function configDirsWhere(probe, home, current, platform, wanted) {
   const realKey = (dir) => {
-    const real = probe.realPath(dir) ?? path32.resolve(dir);
+    const real = probe.realPath(dir) ?? path33.resolve(dir);
     return platform === "win32" ? real.toLowerCase() : real;
   };
   const currentKey = realKey(current);
@@ -6583,7 +6758,7 @@ function configDirsWhere(probe, home, current, platform, wanted) {
   const found = [];
   for (const name of names.sort()) {
     if (name !== CONFIG_DIR_NAME && !name.startsWith(`${CONFIG_DIR_NAME}-`)) continue;
-    const dir = path32.join(home, name);
+    const dir = path33.join(home, name);
     const key = realKey(dir);
     if (key === currentKey || listed.has(key)) continue;
     if (wanted(dir)) {
@@ -6596,7 +6771,7 @@ function configDirsWhere(probe, home, current, platform, wanted) {
 function pluginConfigDirs(probe, home, current, platform) {
   return configDirsWhere(probe, home, current, platform, (dir) => {
     try {
-      const text = probe.text(path32.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE));
+      const text = probe.text(path33.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE));
       if (text === null) return false;
       const doc = JSON.parse(stripBom(text));
       const plugins = isRecord(doc) ? doc["plugins"] : null;
@@ -6608,7 +6783,7 @@ function pluginConfigDirs(probe, home, current, platform) {
 }
 function usedConfigDirs(probe, home, current, platform) {
   const there = probe.isFile;
-  return configDirsWhere(probe, home, current, platform, (dir) => there(path32.join(dir, ACCOUNT_FILE)) || there(path32.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path32.basename(dir) === CONFIG_DIR_NAME && there(path32.join(home, ACCOUNT_FILE)));
+  return configDirsWhere(probe, home, current, platform, (dir) => there(path33.join(dir, ACCOUNT_FILE)) || there(path33.join(dir, PLUGINS_DIR, INSTALLED_PLUGINS_FILE)) || path33.basename(dir) === CONFIG_DIR_NAME && there(path33.join(home, ACCOUNT_FILE)));
 }
 function denyReadStep(file, rules) {
   return { op: "deny-read", file, rules, why: `${file}: keeps an AI session's Read tool out of ${rules.map((rule) => rule === READ_GUARD.signIns ? "the sign-in tokens" : "the key file").join(" and ")}` };
@@ -7308,10 +7483,10 @@ function helperForeignDetect(context) {
     const chain = hostedChain({ scope: registration.scope, projectRoot: resolvedRoots.project, globalRoot: resolvedRoots.global, globalNamed: resolvedRoots.globalNamed, home: context.home, platform: context.platform });
     const keyName = keyNameOf(script.first, chain, route.helper.var);
     const apps = appsOf(context, registration);
-    const what = `headersHelper runs ${path33.basename(script.file)}, not mcp-headers.js - it moves to the plugin's helper, which reads ${keyName} from the key files`;
+    const what = `headersHelper runs ${path34.basename(script.file)}, not mcp-headers.js - it moves to the plugin's helper, which reads ${keyName} from the key files`;
     const left = retirableHelper(command, context)?.left;
     const fate = left === null ? "it is removed when no registration or Cursor file names it and git does not track it" : `the old file is left where it is - ${left ?? "it is not a script file"}`;
-    const afterNote = [`${path33.basename(script.file)} is no longer used - ${registration.name} runs mcp-headers.js now; ${fate}`, ...apps.mixed ? [mixedNote([registration.name])] : []].join("\n");
+    const afterNote = [`${path34.basename(script.file)} is no longer used - ${registration.name} runs mcp-headers.js now; ${fate}`, ...apps.mixed ? [mixedNote([registration.name])] : []].join("\n");
     const extra = { route: registration.route, roots: resolvedRoots, keyName, cursor: apps.cursor, afterNote, ...apps.clients ? { clients: apps.clients } : {} };
     out.push(valueIn(chain, keyName) ? finding(FIX_ID.helperForeign, registration, what, extra) : finding(FIX_ID.helperForeign, registration, what, { ...extra, blocked: `fill ${keyName} in ${chain[0]}, then run /alfred-tools:fix` }));
   }
@@ -7354,12 +7529,12 @@ var helperForeignFileSteps = (finding2) => {
 
 // scripts/fix/paths.ts
 import fs33 from "node:fs";
-import path34 from "node:path";
+import path35 from "node:path";
 var pathOf2 = (context) => pathFor(context.platform);
 var styleOf = (context) => context.platform === "win32" ? "win32" : "posix";
 var runThere = (context, dir) => `run /alfred-tools:fix in ${fromHere(context.inventory, dir)}`;
 var HOME_FORM = /^\$\{(HOME|USERPROFILE)\}(?=[\\/]|$)/;
-var isAbsolute = (filePath) => path34.posix.isAbsolute(filePath) || pathApiOf(filePath) === path34.win32;
+var isAbsolute = (filePath) => path35.posix.isAbsolute(filePath) || pathApiOf(filePath) === path35.win32;
 function absoluteOf(value, context) {
   if (typeof value !== "string" || !value) return null;
   const pathApi = pathOf2(context);
@@ -7372,7 +7547,7 @@ function absoluteOf(value, context) {
 }
 function serenaHome(to, context) {
   const root2 = rootsOf(context).project;
-  const home = root2 ? path34.win32.join(root2, "serena") : null;
+  const home = root2 ? path35.win32.join(root2, "serena") : null;
   return home && validWindowsSerenaHome(home) ? home : to;
 }
 function changesOf(entry, rowId, context) {
@@ -7527,19 +7702,19 @@ function context7KeyEnvDetect(context) {
 function context7KeyEnvFix(entry, finding2, context) {
   return moveArgKeyToEnv(entry, findingRoute(context, finding2));
 }
-var pinOf2 = (entry, packageName) => packageName ? pinnedVersion(entry, packageName) : null;
+var pinOf3 = (entry, packageName) => packageName ? pinnedVersion(entry, packageName) : null;
 function sentryAuthEnvDetect(context) {
   return registrationsOf(context, FIX_ID.sentryAuthEnv).flatMap((registration) => {
     const route = routeOf(context, registration);
     if (!route || registration.route === "remote") return [];
-    const pin = pinOf2(registration.entry, route.package?.name);
+    const pin = pinOf3(registration.entry, route.package?.name);
     if (renameSinceEnv(registration.entry, route, pin) === registration.entry) return [];
     return [finding(FIX_ID.sentryAuthEnv, registration, `${route.package?.name} ${pin} reads its key as ${Object.keys(route.envSince || {}).join(", ")} - the registration still passes the name older releases read`, { route: registration.route })];
   });
 }
 function sentryAuthEnvFix(entry, finding2, context) {
   const route = findingRoute(context, finding2);
-  return renameSinceEnv(entry, route, pinOf2(entry, route.package?.name));
+  return renameSinceEnv(entry, route, pinOf3(entry, route.package?.name));
 }
 
 // scripts/fix/always-load.ts
@@ -7581,8 +7756,40 @@ function cursorOnlyServers(context) {
   }));
 }
 
+// scripts/roots/name-ready.ts
+import fs34 from "node:fs";
+function nameFilesOf(root2, globalRoot, platform) {
+  const pathApi = pathFor(platform);
+  return [...new Set([root2, globalRoot].filter((dir) => Boolean(dir)).map((dir) => pathApi.join(dir, FILES.secrets)))];
+}
+function nameIsUsable(files) {
+  const found = valueIn(files, CLIENT_NAME.keyName);
+  return found !== null && cleanedName(found.value) !== "";
+}
+var bridgeIsEdited = (root2, platform) => shippedState("bridge", pathFor(platform).join(root2, FILES.bridge)).state === "edited";
+function secretsGapOf(root2, family) {
+  if (!fs34.existsSync(root2)) return null;
+  const gap = ignoreGap(root2, family, { writes: [FILES.bridge] });
+  return gap && gap.secrets ? gap.reason : null;
+}
+
+// scripts/fix/atlassian-name.ts
+function namePlaceOf(context, scope, own) {
+  const family = familyOf(scope);
+  const resolved = rootsOf(context);
+  const root2 = resolved[family] ?? null;
+  if (!root2) return { root: null, files: [], ignore: null, blocked: noRootBlockOf(family) };
+  const pathApi = pathFor(context.platform);
+  const files = nameFilesOf(root2, scope === "local" ? resolved.global : null, context.platform);
+  const gap = secretsGapOf(root2, family);
+  const ignore = gap === null ? null : rootIgnoreBlockOf(gap);
+  const elsewhere = own !== null && !(isInside(pathApi, root2, own, { orSame: true }) && isInside(pathApi, own, root2, { orSame: true }));
+  const blocked = ignore ?? (elsewhere ? rootMismatchBlockOf(own, family, root2) : null) ?? (bridgeIsEdited(root2, context.platform) ? bridgeEditedBlockOf(root2) : null) ?? (nameIsUsable(files) ? null : nameBlockOf(files[0] ?? ""));
+  return { root: root2, files, ignore, blocked };
+}
+
 // scripts/fix/sign-in-name.ts
-var WHY = `its sign-in registers an app name ('MCP CLI Proxy', or 'Claude Code' in 0.13.1-0.13.2), and a service shows that name beside yours on what it writes`;
+var WHY = `its sign-in registers an app name ('MCP CLI Proxy', or 'Claude Code' in 0.13.1-0.13.2), none or a name written in the registration, and a service shows an app name beside yours on what it writes, while Atlassian's v2 server refuses none`;
 function coveredOAuth(context, row, route) {
   const routeDefinition = routeOf(context, { rowId: row, route });
   return Boolean(row && route === "remote" && fixRowOf(context, FIX_ID.signInName).tool.includes(row) && routeDefinition?.keyless === "oauth");
@@ -7593,18 +7800,37 @@ function olderText(context, row, route, entry, what = "") {
   const pathApi = pathFor(context.platform);
   return `${what}${WHY} - it registers ${signInLabelOf(parts.url)} now, from a new sign-in in ${pathApi.join(signInHomeOf(signInRootOf(parts.dir), context.platform), FILES.signIns)}/ (sign in once more); ${pathApi.join(parts.dir, FILES.signIns)}/ holds the old sign-in, unused`;
 }
+var blockOf = (place) => place?.blocked ? { blocked: place.blocked } : {};
+function keyLineFindings(wanting) {
+  const seen = /* @__PURE__ */ new Set();
+  return wanting.flatMap(({ target, route, place }) => {
+    const file = place.files[0];
+    if (file === void 0 || place.root === null || seen.has(file) || place.files.some((candidate) => namesIn(candidate).includes(CLIENT_NAME.keyName))) return [];
+    seen.add(file);
+    const found = `its sign-in name line ${CLIENT_NAME.keyName} is not in ${file} - an empty line is written there; write your name after it, then run /alfred-tools:update`;
+    return [finding(FIX_ID.signInName, target, found, { route, listOnly: true, app: CLIENT_NAME.keyName, keyName: CLIENT_NAME.keyName, file, family: familyOf(target.scope), ...place.ignore ? { blocked: place.ignore } : {} })];
+  });
+}
 function signInNameDetect(context) {
+  const resolved = rootsOf(context);
+  const wanting = [];
   const older = registrationsOf(context, FIX_ID.signInName).flatMap((registration) => {
     const found = olderText(context, registration.rowId, registration.route, registration.entry);
-    return found ? [finding(FIX_ID.signInName, registration, found, { route: registration.route })] : [];
+    const parts = signInParts(registration.entry);
+    if (!found || !parts) return [];
+    const place = needsUserName(parts.url) ? namePlaceOf(context, registration.scope, signInRootOf(parts.dir)) : null;
+    if (place) wanting.push({ target: registration, route: registration.route, place });
+    return [finding(FIX_ID.signInName, registration, found, { route: registration.route, roots: resolved, ...blockOf(place) })];
   });
   const inherited = inheritedOf(context, fixRowOf(context, FIX_ID.signInName).tool).flatMap((registration) => {
     const found = olderText(context, registration.rowId, registration.route, registration.entry);
     return found ? [finding(FIX_ID.signInName, registration, found, { route: registration.route, blocked: `run /alfred-tools:update in ${fromHere(context.inventory, registration.from)}` })] : [];
   });
-  return [...older, ...inherited, ...httpFindings(context), ...cursorOnlyFindings2(context)];
+  const http = httpFindings(context, wanting);
+  const cursorOnly = cursorOnlyFindings2(context, wanting);
+  return [...older, ...inherited, ...http, ...cursorOnly, ...keyLineFindings(wanting)];
 }
-function httpFindings(context) {
+function httpFindings(context, wanting) {
   const resolved = rootsOf(context);
   return registrationsOf(context, FIX_ID.signInName).flatMap((registration) => {
     const entry = registration.entry;
@@ -7619,27 +7845,58 @@ function httpFindings(context) {
     const folder = pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns);
     const found = `each app signs in to it on its own - it moves to one sign-in for Claude Code and Cursor in ${folder}/, its client registered ${signInLabelOf(entry.url)} (sign in once more)`;
     const unignored = gitIgnores(pathApi.join(folder, SIGN_IN_PROBE)) === false;
-    return [finding(FIX_ID.signInName, registration, found, { route: registration.route, path: root2, ...unignored ? { blocked: `git would commit ${folder}/ - run /alfred-tools:fix (root-ignore) first` } : {} })];
+    const place = needsUserName(entry.url) ? namePlaceOf(context, registration.scope, null) : null;
+    if (place) wanting.push({ target: registration, route: registration.route, place });
+    const blocked = unignored ? { blocked: `git would commit ${folder}/ - run /alfred-tools:fix (root-ignore) first` } : blockOf(place);
+    return [finding(FIX_ID.signInName, registration, found, { route: registration.route, path: root2, roots: resolved, ...blocked })];
   });
 }
-function cursorOnlyFindings2(context) {
+function cursorOnlyFindings2(context, wanting) {
   return cursorOnlyServers(context).flatMap(({ server, file }) => {
     const found = server.entry ? olderText(context, server.row ?? null, server.route ?? null, server.entry, "kept for Cursor alone, ") : null;
-    if (!found) return [];
+    const parts = signInParts(server.entry ?? null);
+    if (!found || !parts) return [];
     const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
-    return [finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope) })];
+    const place = needsUserName(parts.url) ? namePlaceOf(context, server.scope, signInRootOf(parts.dir)) : null;
+    if (place) wanting.push({ target, route: server.route, place });
+    return [finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope), ...blockOf(place) })];
   });
 }
+var globalRootOf = (context, scope) => scope === "local" ? rootsOf(context).global ?? null : null;
 function signInNameFix(entry, finding2, context) {
-  const named = currentSignInOf(entry, { platform: context.platform });
+  const globalRoot = globalRootOf(context, finding2.scope);
+  const named = currentSignInOf(entry, { platform: context.platform, globalRoot });
   if (named) return named;
   if (entry.type !== "http" || !entry.url) throw new Error(`${finding2.name}: neither a sign-in form nor plain http any more - nothing written`);
-  const formed = signInFormOf(entry.url, fieldOf(finding2, "path"), context.catalog, { platform: context.platform });
+  const formed = signInFormOf(entry.url, fieldOf(finding2, "path"), context.catalog, { platform: context.platform, globalRoot });
   return Object.hasOwn(entry, "alwaysLoad") ? { ...formed, alwaysLoad: entry["alwaysLoad"] } : formed;
 }
-function signInNameCursorSteps(finding2, context) {
-  const move = (entry) => isCurrentSignIn(entry) ? null : currentSignInOf(entry, { platform: context.platform });
-  return listEntryMoveSteps(finding2, context, move, "its sign-in registers with no app name");
+function bridgeUsesOf(before, after, platform) {
+  const parts = clientNameParts(after);
+  if (!parts || clientNameParts(before)) return null;
+  return { keyFile: pathFor(platform).join(pathFor(platform).dirname(parts.path), FILES.secrets), keyName: parts.keyName };
+}
+function rootSteps(context, scope, uses, notes) {
+  const fileContext = { platform: context.platform, project: context.inventory.project, home: context.home, roots: rootsOf(context), uses: [] };
+  useRoots(fileContext, scope, { helper: uses.bridge, bridge: uses.bridge, keyFile: uses.keyFile, keyName: CLIENT_NAME.keyName, data: null });
+  return fileSteps(context.inventory, fileContext, { notes });
+}
+function bridgedMoveSteps(finding2, context, move, reason, notes) {
+  let moved = null;
+  const steps = listEntryMoveSteps(finding2, context, (entry) => {
+    moved = move(entry);
+    return moved;
+  }, reason);
+  const uses = moved === null ? null : bridgeUsesOf({ command: "" }, moved, context.platform);
+  if (!uses) return steps;
+  const files = rootSteps(context, fieldOf(finding2, "scope"), { bridge: true, keyFile: uses.keyFile }, notes);
+  return [...files.before, ...steps, ...files.after];
+}
+function signInNameCursorSteps(finding2, context, _input = {}, notes = []) {
+  if (finding2.keyName !== void 0) return rootSteps(context, fieldOf(finding2, "family") === "global" ? "user" : "local", { bridge: false, keyFile: fieldOf(finding2, "file") }, notes).before;
+  const globalRoot = globalRootOf(context, finding2.scope);
+  const move = (entry) => isCurrentSignIn(entry) ? null : currentSignInOf(entry, { platform: context.platform, globalRoot });
+  return bridgedMoveSteps(finding2, context, move, "its sign-in registers under its current client name", notes);
 }
 
 // scripts/fix/atlassian-v2.ts
@@ -7659,10 +7916,19 @@ function v2UrlOf(context) {
   if (!url) throw new Error(`the catalog's ${ATLASSIAN_V1.row} row has no remote URL`);
   return url;
 }
-function movedOf(entry, context) {
+function inlineNameOf(entry, context, scope) {
+  const parts = signInParts(entry);
+  if (!parts || parts.bridge || !needsUserName(parts.url)) return null;
+  const { blocked } = namePlaceOf(context, scope, signInRootOf(parts.dir));
+  return { bridge: blocked === null, blocked: blocked === null || holdsPersonalName(entry) ? null : blocked };
+}
+function movedOf(entry, context, scope) {
   if (!v1UrlOf(entry)) return null;
   const url = v2UrlOf(context);
-  if (signInParts(entry)) return currentSignInOf(entry, { url, platform: context.platform });
+  const parts = signInParts(entry);
+  const inline = needsUserName(url) ? inlineNameOf(entry, context, scope) : null;
+  if (parts && inline && !inline.bridge) return { ...entry, args: (entry.args ?? []).map((argument) => argument === parts.url ? url : argument) };
+  if (parts) return currentSignInOf(entry, { url, platform: context.platform, globalRoot: globalRootOf(context, scope) });
   return { ...entry, url };
 }
 var textOf3 = (url, target, what = "") => `${what}it uses Atlassian's v1 endpoint ${url} - v2 is the recommended one, and from 2027-03-01 a v1 connection serves v2's tools, where a client may have to sign in afresh; it moves to ${target} now, and you sign in once more`;
@@ -7671,7 +7937,8 @@ function atlassianV2Detect(context) {
   const target = v2UrlOf(context);
   const registered = registrationsOf(context, FIX_ID.atlassianV2).flatMap((registration) => {
     const url = covered(registration.rowId, registration.route) ? v1UrlOf(registration.entry) : null;
-    return url ? [finding(FIX_ID.atlassianV2, registration, textOf3(url, target), { route: registration.route })] : [];
+    const blocked = url ? inlineNameOf(registration.entry, context, registration.scope)?.blocked : null;
+    return url ? [finding(FIX_ID.atlassianV2, registration, textOf3(url, target), { route: registration.route, roots: rootsOf(context), ...blocked ? { blocked } : {} })] : [];
   });
   const inherited = inheritedOf(context, [ATLASSIAN_V1.row]).flatMap((registration) => {
     const url = covered(registration.rowId, registration.route) ? v1UrlOf(registration.entry) : null;
@@ -7681,23 +7948,24 @@ function atlassianV2Detect(context) {
     const url = covered(server.row ?? null, server.route) ? v1UrlOf(server.entry) : null;
     if (!url) return [];
     const found = textOf3(url, target, "kept for Cursor alone, ");
-    return [finding(FIX_ID.atlassianV2, { rowId: server.row ?? null, name: server.name, scope: server.scope }, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope) })];
+    const blocked = server.entry ? inlineNameOf(server.entry, context, server.scope)?.blocked : null;
+    return [finding(FIX_ID.atlassianV2, { rowId: server.row ?? null, name: server.name, scope: server.scope }, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope), ...blocked ? { blocked } : {} })];
   });
   return [...registered, ...inherited, ...cursorOnly];
 }
 function atlassianV2Fix(entry, finding2, context) {
-  const moved = movedOf(entry, context);
+  const moved = movedOf(entry, context, finding2.scope ?? "");
   if (!moved) throw new Error(`${finding2.name}: no v1 endpoint any more - nothing written`);
   return moved;
 }
-function atlassianV2CursorSteps(finding2, context) {
-  return listEntryMoveSteps(finding2, context, (entry) => movedOf(entry, context), `Atlassian's v2 endpoint`);
+function atlassianV2CursorSteps(finding2, context, _input = {}, notes = []) {
+  return bridgedMoveSteps(finding2, context, (entry) => movedOf(entry, context, finding2.scope ?? ""), `Atlassian's v2 endpoint`, notes);
 }
 
 // scripts/fix/retired-server.ts
 import crypto2 from "node:crypto";
-import path35 from "node:path";
-var projectKey2 = (project, platform) => platform === "win32" ? path35.win32.resolve(project).toLowerCase() : path35.posix.normalize(project);
+import path36 from "node:path";
+var projectKey2 = (project, platform) => platform === "win32" ? path36.win32.resolve(project).toLowerCase() : path36.posix.normalize(project);
 function declineIdOf(name, scope, project, platform) {
   if (scope === DECLINE.userScope) return `${DECLINE.prefix}${name}`;
   return `${DECLINE.prefix}${name}:${crypto2.createHash(DECLINE.hash).update(projectKey2(project, platform)).digest("hex").slice(0, DECLINE.hexLength)}`;
@@ -7859,9 +8127,9 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
 ]);
 
 // scripts/fix/context-move.ts
-import fs34 from "node:fs";
+import fs35 from "node:fs";
 function writeMissingContext(finding2) {
-  if (!finding2.want || fs34.existsSync(finding2.want)) return null;
+  if (!finding2.want || fs35.existsSync(finding2.want)) return null;
   const written = helperMissingFix({ id: FIX_ID.helperMissing, name: finding2.want, scope: null, found: "", path: finding2.want, shipped: "serenaContext" });
   return `${written.ok ? "ok    " : "FAILED"} serena-context: ${written.detail}`;
 }
@@ -8008,7 +8276,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     for (const { moveTo } of moves)
       for (const kind of ["helper", "bridge", "serenaContext"]) {
         if (moveTo === void 0) continue;
-        const file = path36.join(moveTo, FILES[kind]);
+        const file = path37.join(moveTo, FILES[kind]);
         const state = shippedState(kind, file);
         if (state.state !== "lower") continue;
         const written = helperStaleFix({ id: "helper-stale", name: file, scope: null, found: "", path: file, shipped: kind, from: state.number });
@@ -8067,6 +8335,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     steps.push({ op: "mcp-replace", name: registration.name, scope: registration.scope, entry, old: registration.entry, row: registration.rowId, route: registration.route, why: `${list.map((finding2) => finding2.id).join(" + ")}: rewrite '${registration.name}' from the registration as read` });
     if (entry.headersHelper && !helperParts(registration.entry.headersHelper) && fileCtx.roots) useRoots(fileCtx, registration.scope, { helper: true, bridge: list.some((finding2) => finding2.cursor), keyFile: null, keyName: null, data: null });
     else if (launcherParts(entry) && !launcherParts(registration.entry) && fileCtx.roots) useRoots(fileCtx, registration.scope, { helper: true, bridge: true, keyFile: null, keyName: null, data: null });
+    else if (bridgeUsesOf(registration.entry, entry, context.platform) && fileCtx.roots) useRoots(fileCtx, registration.scope, { helper: true, bridge: true, ...bridgeUsesOf(registration.entry, entry, context.platform), data: null });
     const contextAt = contextArgAt(entry);
     const contextArg = (entry.args || [])[contextAt];
     if (contextArg !== void 0 && fileCtx.roots) useRoots(fileCtx, registration.scope, { serenaContext: pathFor(context.platform).dirname(contextArg) });
@@ -8169,8 +8438,8 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
   }
   if (refetch.length) {
     result.tmp = result.tmp || tmp || makeTempDir();
-    result.fetchFile = writeJob(result.fetchFile || path36.join(result.tmp, "fetch.json"), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
-    log("", ...nextLines(result.fetchFile, JSON.parse(fs35.readFileSync(result.fetchFile, "utf8"))));
+    result.fetchFile = writeJob(result.fetchFile || path37.join(result.tmp, "fetch.json"), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
+    log("", ...nextLines(result.fetchFile, JSON.parse(fs36.readFileSync(result.fetchFile, "utf8"))));
   }
   const after = detectAll({ ...context, inventory: buildInventory({ project: context.inventory.project, env: context.env, data: context.data }) }, { only });
   const told = /* @__PURE__ */ new Set();
@@ -8266,6 +8535,22 @@ function signInMoves(oauth, names, os3) {
 }
 var signInLine = (move) => `${move.name}: now the shared sign-in in ${move.folder}/ (Cursor added) - sign-in ${move.signedIn ? "done" : "not done yet"}`;
 
+// scripts/update/offers-name.ts
+import path38 from "node:path";
+function splitByName(servers, place) {
+  const notes = [];
+  const offered = servers.filter((server) => {
+    const url = server.entry?.url ?? signInParts(server.entry)?.url;
+    if (typeof url !== "string" || !needsUserName(url) || isCurrentSignIn(server.entry)) return true;
+    const globalRoot = server.scope === "local" && place.globalFile ? path38.dirname(place.globalFile) : null;
+    const files = nameFilesOf(place.root, globalRoot, place.platform);
+    if (nameIsUsable(files)) return true;
+    notes.push(`${server.name} (${server.scope}): stays Claude Code only until you write your name as ${CLIENT_NAME.keyName}=<your name> in ${files[0]}, then run /alfred-tools:update - its sign-in for Cursor reads it at each start`);
+    return false;
+  });
+  return { offered, notes };
+}
+
 // scripts/update/check.ts
 function makeCtx2({ inventory, project, catalog = load(), env = process.env, machine, runCli = runClaude, registry, now = Date.now(), refresh = true, data = null }) {
   return {
@@ -8286,6 +8571,7 @@ async function checkUpdates(context) {
   await pluginOffers(context, out);
   await mcpOffers(context, out);
   await cursorPinOffers(context, out);
+  cursorSyncOffers(context, out);
   helperOffers(context, out);
   upgradeOffers(context, out);
   const leaving = new Set(out.offers.filter((offer) => offer.fix === "retired-plugin").map((offer) => `${offer.name}~${offer.scope}`));
@@ -8313,10 +8599,13 @@ function cursorOffers(context, out) {
     if (listed.some((server) => (server.clients || []).includes("cursor"))) continue;
     const pending = out.offers.find((offer) => offer.fix === "list-import" && offer.family === family);
     const brought = (pending && pending.servers || []).filter((server) => !listed.some((listedServer) => listedServer.name === server.name && listedServer.scope === server.scope));
-    const servers = [...listed, ...brought].filter((server) => (server.clients || ["claude"]).includes("claude"));
+    const claudeServers = [...listed, ...brought].filter((server) => (server.clients || ["claude"]).includes("claude"));
     const file = list && !list.old ? list.file : pending ? pending.listFile : null;
-    if (!servers.length || !file) continue;
-    const root2 = path37.dirname(file);
+    if (!claudeServers.length || !file) continue;
+    const root2 = path39.dirname(file);
+    const { offered: servers, notes } = splitByName(claudeServers, { root: root2, globalFile: context.inventory.lists?.global?.file ?? null, platform: context.inventory.os });
+    out.notes.push(...notes);
+    if (!servers.length) continue;
     const upserts = servers.map((server) => ({ server: { ...server, clients: ["claude", "cursor"] }, cursorFile: null }));
     const taken = takenNames(context.inventory, { ...cursorContext, catalog: context.catalog }, upserts);
     out.cursorOffers.push({ id: `cursor-offer:${root2}`, family, root: root2, list: file, servers: servers.map((server) => ({ name: server.name, scope: server.scope })), taken, needs: pending && brought.length ? pending.id : null, signIns: signInNames(servers, context.catalog) });
@@ -8341,6 +8630,7 @@ function renderUpdates(out) {
   table("Catalog plugins:", out.offers.filter((offer) => offer.kind === "plugin" && offer.group === "catalog"));
   table("Other plugins:", out.offers.filter((offer) => offer.kind === "plugin" && offer.group === "other"));
   table("MCP servers (pin -> newest release at least 7 days old):", out.offers.filter((offer) => offer.kind === "mcp" || offer.kind === "cursor-pin"));
+  table("Workspace members' Cursor copies behind the list (pin -> the list's):", out.offers.filter((offer) => offer.kind === "cursor-sync"));
   table("Key helpers:", out.offers.filter((offer) => offer.kind === "helper" || offer.kind === "bridge" || offer.kind === "context"));
   const upgrades = out.offers.filter((offer) => offer.kind === "upgrade");
   if (upgrades.length) {
@@ -8422,8 +8712,8 @@ function cursorOfferAsk(cursorOffer) {
 }
 
 // scripts/update/apply.ts
-import fs36 from "node:fs";
-import path38 from "node:path";
+import fs37 from "node:fs";
+import path40 from "node:path";
 
 // scripts/update/steps.ts
 function pickOffers(out, ids) {
@@ -8749,14 +9039,27 @@ function pickCursor(base, answers, built, context, catalog, out) {
       out.notes.push(`${root2}: git would commit ${FILES.signInHome}/${FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);
       clients = clients.filter((client) => client !== "cursor");
     }
-    if (clients.includes("cursor") && root2) {
+    const globalRoot = scope === "local" ? context.roots?.global ?? null : null;
+    const nameFiles = root2 ? nameFilesOf(root2, globalRoot, context.platform) : [];
+    const waiting = Boolean(clients.includes("cursor") && root2 && current && httpUrl && needsUserName(httpUrl) && !isCurrentSignIn(current.entry) && !nameIsUsable(nameFiles));
+    if (waiting && !was) {
+      out.notes.push(`${name}: set up for Claude Code only for now - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then configure adds Cursor`);
+      clients = clients.filter((client) => client !== "cursor");
+    }
+    if (clients.includes("cursor") && root2 && waiting) {
+      form = "signin";
+      signInRoot = root2;
+      out.notes.push(`${name}: kept as it is - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then run configure or /alfred-tools:update: its sign-in then moves to the bridge, and it keeps working until then`);
+    } else if (clients.includes("cursor") && root2) {
       const url = required(httpUrl, `${row.id}: its hosted route has no URL`);
-      entry = currentSignInOf(was ? entry : null, { url, root: root2, platform: context.platform }) ?? signInFormOf(url, root2, catalog, context);
+      entry = currentSignInOf(was ? entry : null, { url, root: root2, platform: context.platform, globalRoot }) ?? signInFormOf(url, root2, catalog, { platform: context.platform, globalRoot });
       delete entry.url;
       form = "signin";
       signInRoot = root2;
       const folder = pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns);
       if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
+      if (needsUserName(url) && !nameIsUsable(nameFiles))
+        out.notes.push(`${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} - the sign-in registers under it, read each time the server starts, and it does not start until the name is there`);
     } else {
       if (was) entry = { type: "http", url: httpUrl };
       if (current && signInParts(current.entry)) out.notes.push(`${name}: Claude Code signs in on its own again (/mcp)`);
@@ -8851,7 +9154,9 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   const { bridge, launcher: launcher2, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
   const fetch2 = fetchStep(name, entry, row.id, current && current.entry);
   const contextFile = entry.args?.[contextArgAt(entry)];
-  const uses = { helper: Boolean(entry.headersHelper) || bridge || launcher2, bridge: bridge || launcher2 || form === "two", serenaContext: contextFile === void 0 ? void 0 : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : void 0, keyFile, keyName, keyNames, data: dataAbs };
+  const named = clientNameParts(entry);
+  const nameUse = named && signInRoot !== null ? { keyFile: pathFor(context.platform).join(signInRoot, FILES.secrets), keyName: named.keyName, keyNames: [named.keyName] } : { keyFile, keyName, keyNames };
+  const uses = { helper: Boolean(entry.headersHelper) || bridge || launcher2 || named !== null, bridge: bridge || launcher2 || form === "two" || named !== null, serenaContext: contextFile === void 0 ? void 0 : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : void 0, ...nameUse, data: dataAbs };
   const signInUse = () => {
     if (signInRoot !== null) context.uses.push({ family: familyOf(scope), root: signInRoot });
   };
@@ -9155,7 +9460,7 @@ function updateMcp(context, offer, tmp, log) {
   const notes = [];
   const now = buildInventory({ project: context.project, env: context.env, run: context.runCli, data: context.data, catalog: context.catalog });
   const tail = repairTail(now, { platform: now.os, project: context.project, home: homeDir(context.env), env: context.env, catalog: context.catalog, notes }, [replace]);
-  for (const note of notes) log(`note   ${note}`);
+  for (const note of notes) log(`${NOTE_PREFIX}${note}`);
   const plan2 = { project: context.project, alfredCodeEnabled: Boolean(context.inventory && context.inventory.alfredCodeEnabled), steps: withOrderStep([replace, ...fetch2 ? [fetch2] : [], ...tail], context.project, ownProjectNames(context.inventory || {})), expect: [{ kind: "mcp", name: offer.name, scope: offer.scope, route: offer.route }] };
   const report = apply(plan2, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
   if (report.fetch && report.fetch.fetch.length) context.fetches.push(report.fetch);
@@ -9175,8 +9480,48 @@ function updateCursorPin(context, offer, tmp, log) {
     { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, cursorEntry: offer.entry }, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
     { op: "cursor-write", file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` }
   ];
-  const report = apply({ project: context.project, steps }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
+  const members = memberStepsOf(context, offer, steps);
+  const report = apply({ project: context.project, steps: [...steps, ...members.steps] }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
   if (report.failed) return false;
+  for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
+  context.reapprove.push(...members.steps.flatMap((step) => step.reapprove || []));
+  const readBack = (file) => {
+    const got = readCursor(file);
+    const pin = got.state === "ok" ? pinnedVersion(got.servers[offer.name] || {}, offer.package) : null;
+    log(`${pin === offer.to ? "ok    " : "CHECK "} ${offer.label}: ${offer.package} ${offer.from} -> ${pin || "?"} (read back from ${file}), cut-off ${offer.cutoff}`);
+    return pin === offer.to;
+  };
+  return [offer.file, ...members.readBack].map(readBack).every(Boolean);
+}
+function memberStepsOf(context, offer, steps) {
+  const out = { steps: [], notes: [], errors: [] };
+  const record = offer.family === "project" && offer.scope === "project" ? workspaceRecordOf(context.inventory, context) : null;
+  const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
+  const write = steps.find((step) => step.op === "list-write");
+  if (!record || !record.root || !familyList || !write) return { steps: [], notes: [], readBack: [] };
+  const listContext = { platform: context.inventory.os, project: context.project, home: homeDir(context.env), env: context.env, catalog: context.catalog, uses: [] };
+  const beforeServers = familyList.servers || [];
+  const built = memberSteps(context.inventory, listContext, out, { record, target: offer.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: offer.family, settle: settleOf(out, {}) });
+  const holdsServer = (file) => {
+    const read2 = readCursor(file);
+    return read2.state === "ok" && Object.hasOwn(read2.servers, offer.name);
+  };
+  const written = built.steps.filter((step) => holdsServer(step.file));
+  const readBack = written.filter((step) => !(step.skip || []).includes(offer.name) && built.managed.get(step.file)?.get(offer.name)?.list === offer.list).map((step) => step.file);
+  return { steps: written, notes: [...out.notes, ...out.errors], readBack };
+}
+function updateCursorSync(context, offer, tmp, log) {
+  const write = { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: offer.server, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: ${offer.name} as listed` };
+  const members = memberStepsOf(context, offer, [write]);
+  const mine = members.steps.filter((step) => step.file === offer.file);
+  for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
+  if (!mine.length || !members.readBack.includes(offer.file)) {
+    log(`CHECK  ${offer.label}: ${offer.file} is no longer behind the list as it was checked - left as it is`);
+    return false;
+  }
+  const report = apply({ project: context.project, steps: mine }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
+  if (report.failed) return false;
+  context.reapprove.push(...mine.flatMap((step) => step.reapprove || []));
   const got = readCursor(offer.file);
   const pin = got.state === "ok" ? pinnedVersion(got.servers[offer.name] || {}, offer.package) : null;
   log(`${pin === offer.to ? "ok    " : "CHECK "} ${offer.label}: ${offer.package} ${offer.from} -> ${pin || "?"} (read back from ${offer.file}), cut-off ${offer.cutoff}`);
@@ -9194,13 +9539,13 @@ function updateHelper(offer, log) {
     return false;
   }
   try {
-    fs36.writeFileSync(offer.file, shippedSource(kind));
+    fs37.writeFileSync(offer.file, shippedSource(kind));
   } catch (caught) {
     log(`FAILED ${offer.label}: ${errorMessage(caught)}`);
     return false;
   }
-  const note = kind === "serenaContext" ? null : ensureCommonjs(path38.dirname(offer.file)).note;
-  if (note) log(`note   ${note}`);
+  const note = kind === "serenaContext" ? null : ensureCommonjs(path40.dirname(offer.file)).note;
+  if (note) log(`${NOTE_PREFIX}${note}`);
   const ok = shippedState(kind, offer.file).state === "same";
   log(`${ok ? "ok    " : "CHECK "} ${offer.label}: ${kind} ${offer.from} -> ${offer.to} (read back)`);
   return ok;
@@ -9242,7 +9587,7 @@ function applyCursorOffer(context, cursorOffer, answer, input, dir, log) {
   }
   for (const step of builtPlan.steps) if (step.op === "settings-env" || step.op === "deny-read") log(renderLine(step).trim());
   const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
-  for (const note of builtPlan.notes) log(`note   ${note}`);
+  for (const note of builtPlan.notes) log(`${NOTE_PREFIX}${note}`);
   if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
   log(`${result.failed ? "FAILED" : "ok    "} ${cursorOffer.id}: set up for Cursor too`);
   if (!result.failed) for (const move of signInMoves(builtPlan.oauth, cursorOffer.signIns, builtPlan.os)) log(signInLine(move));
@@ -9260,11 +9605,25 @@ function applyOffer(context, offer, dir, log) {
       return updateUpgrade(context, offer, dir, log);
     case "cursor-pin":
       return updateCursorPin(context, offer, dir, log);
+    case "cursor-sync":
+      return updateCursorSync(context, offer, dir, log);
     case "mcp":
       return updateMcp(context, offer, dir, log);
   }
 }
-function applyUpdates(context, ids, out, { tmp, log = console.log, input = {} } = {}) {
+function onceNotes(log) {
+  const shown = /* @__PURE__ */ new Set();
+  return (...lines) => {
+    const [only] = lines;
+    if (lines.length === 1 && only !== void 0 && only.startsWith(NOTE_PREFIX)) {
+      if (shown.has(only)) return;
+      shown.add(only);
+    }
+    log(...lines);
+  };
+}
+function applyUpdates(context, ids, out, { tmp, log: rawLog = console.log, input = {} } = {}) {
+  const log = onceNotes(rawLog);
   const result = { applied: [], failed: [], unknown: [], fetchFile: null, dir: null };
   let turnedDown;
   try {
@@ -9309,7 +9668,7 @@ function applyUpdates(context, ids, out, { tmp, log = console.log, input = {} } 
   }
   const job = fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob2) => fetchJob2.check))]);
   if (job.fetch.length) {
-    result.fetchFile = writeJob(path38.join(dir, "fetch.json"), job);
+    result.fetchFile = writeJob(path40.join(dir, "fetch.json"), job);
     log("", ...nextLines(result.fetchFile, job));
   }
   if (result.applied.some((id) => !id.startsWith("helper:") && !id.startsWith("upgrade:") && input[id] !== "declined") || applying.restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? " - after the fetch reports" : ""}.`);
@@ -9359,7 +9718,7 @@ async function runUpdateCommand(argv, { env = process.env, out = (line) => proce
 usage: node dist/update.mjs --check | --questions | --steps <id,id|all|none> | --apply <id,id|all|none> [--input key=value] [--no-refresh] [--project <dir>] [--tmp <dir>] [--data <dir>]`);
     return EXIT_CODE.usage;
   }
-  const project = path39.resolve(args.project || process.cwd());
+  const project = path41.resolve(args.project || process.cwd());
   const projectInventory = buildInventory({ project, env, run: runCli || runClaude, data: args.data || null });
   if (!projectInventory.cli || !projectInventory.cli.ok) {
     out("alfred-tools: the claude CLI is not on PATH - install Claude Code, then run this again.");

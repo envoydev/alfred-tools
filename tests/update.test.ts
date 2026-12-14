@@ -736,6 +736,30 @@ test("a root holding the last release's bridge and helper is offered both, and u
     finally { w.clean(); }
 });
 
+test("a root holding the last release's bridge is offered this one when an atlassian sign-in runs through it, and update rewrites it", async () => {
+    const w = world();
+    try
+    {
+        const pt = path.join(w.project, '.alfred-tools');
+        fs.mkdirSync(pt, { recursive: true });
+        fs.writeFileSync(path.join(pt, 'mcp-headers.js'), roots.helperSource());
+        const bridgeFile = path.join(pt, 'mcp-bridge.js');
+        const lastBridge = BRIDGE_VERSION - 1;
+        fs.writeFileSync(bridgeFile, roots.shippedSource('bridge').replace(/^\/\/ alfred-tools mcp-bridge \d+/, `// alfred-tools mcp-bridge ${lastBridge}`));
+        const atlassian = { type: 'stdio', command: 'node', args: [bridgeFile, '--client-name', 'ATLASSIAN_CLIENT_NAME', '--', 'npx', '-y', 'mcp-remote@0.16.0', 'https://mcp.atlassian.com/v2/mcp'], env: { npm_config_before: '2026-11-11T23:59:59Z', MCP_REMOTE_CONFIG_DIR: path.join(pt, 'sign-in') } };
+        assert.strictEqual(cli.runClaude(['mcp', 'add-json', 'atlassian', JSON.stringify(atlassian), '-s', 'local'], { cwd: w.project, env: w.env }).status, 0);
+        const registry = fakeRegistry({ 'npm:mcp-remote': [{ version: '0.16.0', time: ago(20) }] });
+        const c = await run(w, ['--check', '--no-refresh'], { registry });
+        assert.strictEqual(c.code, 0, c.text);
+        assert.match(c.text, new RegExp(`mcp-bridge\\.js in .*\\.alfred-tools +${lastBridge} -> ${BRIDGE_VERSION}`));
+        const a = await run(w, ['--apply', `bridge:${bridgeFile}`], { registry });
+        assert.strictEqual(a.code, 0, a.text);
+        assert.strictEqual(fs.readFileSync(bridgeFile, 'utf8'), roots.shippedSource('bridge'));
+        assert.deepStrictEqual(roots.shippedState('bridge', bridgeFile), { state: 'same', number: BRIDGE_VERSION });
+    }
+    finally { w.clean(); }
+});
+
 test("update moves a bridge's mcp-remote pin and its cut-off", async () => {
     const w = world();
     try
@@ -764,7 +788,7 @@ const listed = (root: string, servers: [string, string, unknown][]) => writeJson
 test('the fix rows update applies are the ones marked upgrade, each with the version that brought its way', () =>
 {
     const catalog = load();
-    assert.deepStrictEqual(catalog.fixes.filter((f) => f.upgrade).map((f) => [f.id, f.upgrade]), [['root-move', '0.5.0'], ['root-repoint', '0.5.0'], ['context7-key-env', '0.7.0'], ['sentry-auth-env', '0.7.0'], ['context7-always-load', '0.11.0'], ['key-to-launcher', '0.7.0'], ['serena-context', '0.5.0'], ['serena-base-modes', '0.5.0'], ['serena-project-folder', '0.6.0'], ['list-import', '0.5.0'], ['retired-plugin', '0.5.0'], ['retired-server', '0.7.0'], ['read-guard', '0.5.0'], ['start-timeout', '0.7.0'], ['key-to-helper', '0.2.0'], ['helper-foreign', '0.6.0'], ['helper-foreign-file', '0.8.0'], ['root-ignore', '0.2.0'], ['project-relative-path', '0.3.0'], ['mcp-order', '0.3.0'], ['sign-in-name', '0.13.3'], ['atlassian-v2', '0.13.2']]);
+    assert.deepStrictEqual(catalog.fixes.filter((f) => f.upgrade).map((f) => [f.id, f.upgrade]), [['root-move', '0.5.0'], ['root-repoint', '0.5.0'], ['context7-key-env', '0.7.0'], ['sentry-auth-env', '0.7.0'], ['context7-always-load', '0.11.0'], ['key-to-launcher', '0.7.0'], ['serena-context', '0.5.0'], ['serena-base-modes', '0.5.0'], ['serena-project-folder', '0.6.0'], ['list-import', '0.5.0'], ['retired-plugin', '0.5.0'], ['retired-server', '0.7.0'], ['read-guard', '0.5.0'], ['start-timeout', '0.7.0'], ['key-to-helper', '0.2.0'], ['helper-foreign', '0.6.0'], ['helper-foreign-file', '0.8.0'], ['root-ignore', '0.2.0'], ['project-relative-path', '0.3.0'], ['mcp-order', '0.3.0'], ['sign-in-name', '0.13.6'], ['atlassian-v2', '0.13.2']]);
 });
 
 test('update offers the new ways to pass data that fix knows - a 0.1.x key header, a relative project path - and applies them after the pins, by registration', async () =>
@@ -1048,7 +1072,8 @@ test('update moves the shared form\'s mcp-remote pin in Claude Code', async () =
         const e = serverOf(accountOf(w).mcpServers, 'atlassian');
         assert.ok(e.args?.includes('mcp-remote@0.18.0'), JSON.stringify(e));
         assert.strictEqual(e.env?.['MCP_REMOTE_CONFIG_DIR'], path.join(w.home, '.alfred-tools', 'sign-in'));
-        assert.deepStrictEqual(e.args?.slice(-2), ['--static-oauth-client-metadata', '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}'], 'the pin move keeps the client metadata');
+        assert.deepStrictEqual([e.command, e.args?.slice(1, 4)], ['node', ['--client-name', 'ATLASSIAN_CLIENT_NAME', '--']], 'the pin move keeps the bridge form (atlassian: its name is in .mcps-secrets, not in the registration)');
+        assert.ok(!JSON.stringify(e).includes('--static-oauth-client-metadata'));
     }
     finally { w.clean(); }
 });
@@ -1220,7 +1245,7 @@ test('update neither re-adds a missing copy nor rewrites a drifted Cursor copy',
         assert.match(c.text, /memory is on the list but not in Claude Code - run \/alfred-tools:fix/);
         const a = await run(w, ['--apply', 'mcp:serena~local'], { registry: reg });
         assert.strictEqual(a.code, 0, a.text);
-        assert.match(a.text, /serena: Cursor's copy was changed by hand - left; run \/alfred-tools:fix/);
+        assert.match(a.text, /serena: Cursor's copy in \S*mcp\.json was changed by hand - left; run \/alfred-tools:fix/);
         assert.strictEqual(serenaPin(localReg(w, 'serena').entry), '2.2.0', 'Claude Code moves');
         const copy = cursorCopy(w, 'serena');
         assert.ok(argsOf(copy).includes('--extra') && serenaPin(copy) === '2.1.0', 'the drifted Cursor copy is left as it is');
@@ -1324,6 +1349,8 @@ test('the Cursor offer names the servers that move to the shared sign-in', async
     {
         install(w, { clients: ['claude'], picks: { atlassian: { route: 'remote', scope: 'local', token: false }, serena: { scope: 'local' } } });
         fs.mkdirSync(path.join(w.home, '.cursor'), { recursive: true });
+        // the bridge Atlassian's Cursor sign-in starts through needs the name in .mcps-secrets: without it the offer leaves atlassian out
+        fs.writeFileSync(path.join(w.project, '.alfred-tools', '.mcps-secrets'), 'ATLASSIAN_CLIENT_NAME=Ada Test\n');
         const q = JSON.parse((await run(w, ['--questions', '--no-refresh'])).text);
         assert.strictEqual(q.cursorOffers.length, 1);
         const recommended = q.cursorOffers[0].options[0];
@@ -1343,6 +1370,8 @@ test('accepting it prints the plan notes, hands its fetch on and states each mov
     {
         install(w, { clients: ['claude'], picks: { atlassian: { route: 'remote', scope: 'local', token: false }, serena: { scope: 'local' } } });
         fs.mkdirSync(path.join(w.home, '.cursor'), { recursive: true });
+        // the bridge Atlassian's Cursor sign-in starts through needs the name in .mcps-secrets: without it the offer leaves atlassian out
+        fs.writeFileSync(path.join(w.project, '.alfred-tools', '.mcps-secrets'), 'ATLASSIAN_CLIENT_NAME=Ada Test\n');
         const root = path.join(w.project, '.alfred-tools');
         const tmp = fs.mkdtempSync(path.join(w.dir, 'alfred-tools-'));
         // the guards the plan adds print their own lines: the install's are taken out first, so the plan builds them again

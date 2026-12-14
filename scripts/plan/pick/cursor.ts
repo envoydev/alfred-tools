@@ -7,6 +7,9 @@ import { existsOf } from '../../core/machine.ts';
 import { subst } from '../../entries/entry.ts';
 import { launcherParts } from '../../entries/launcher.ts';
 import { isCurrentSignIn, currentSignInOf, signInFormOf, signInHomeOf, signInLabelOf, signInParts } from '../../entries/sign-in.ts';
+import { needsUserName } from '../../entries/client-name.ts';
+import { CLIENT_NAME } from '../../entries/constants.ts';
+import * as ready from '../../roots/name-ready.ts';
 import { ALFRED_DATA } from '../../core/constants.ts';
 import * as roots from '../../roots/roots.ts';
 import * as cursorMcp from '../../cursor/cursor-mcp.ts';
@@ -36,17 +39,36 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
             out.notes.push(`${root}: git would commit ${roots.FILES.signInHome}/${roots.FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);
             clients = clients.filter((client) => client !== 'cursor');
         }
-        if (clients.includes('cursor') && root)
+        // an Atlassian entry that exists keeps working as it is while the bridge cannot start for want of a name: it moves onto the
+        // bridge form only where the name is usable (a fresh install has nothing working to break)
+        const globalRoot = scope === 'local' ? context.roots?.global ?? null : null;
+        const nameFiles = root ? ready.nameFilesOf(root, globalRoot, context.platform) : [];
+        const waiting = Boolean(clients.includes('cursor') && root && current && httpUrl && needsUserName(httpUrl) && !isCurrentSignIn(current.entry) && !ready.nameIsUsable(nameFiles));
+        if (waiting && !was)
+        {
+            out.notes.push(`${name}: set up for Claude Code only for now - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then configure adds Cursor`);
+            clients = clients.filter((client) => client !== 'cursor');
+        }
+        if (clients.includes('cursor') && root && waiting)
+        {
+            form = 'signin';
+            signInRoot = root;
+            out.notes.push(`${name}: kept as it is - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then run configure or /alfred-tools:update: its sign-in then moves to the bridge, and it keeps working until then`);
+        }
+        else if (clients.includes('cursor') && root)
         {
             // a hosted OAuth route has a URL: the catalog's, or the sign-in's as read
             const url = required(httpUrl, `${row.id}: its hosted route has no URL`);
             // a form read keeps its pin; it moves to the current client metadata and the root's sign-in/ folder (ruling 15)
-            entry = currentSignInOf(was ? entry : null, { url, root, platform: context.platform }) ?? signInFormOf(url, root, catalog, context);
+            // an Atlassian sign-in's bridge reads its name from the root's .mcps-secrets, and at local scope the global root's too
+            entry = currentSignInOf(was ? entry : null, { url, root, platform: context.platform, globalRoot }) ?? signInFormOf(url, root, catalog, { platform: context.platform, globalRoot });
             delete entry.url;
             form = 'signin';
             signInRoot = root;
             const folder = pathApi.join(signInHomeOf(root, context.platform), roots.FILES.signIns);
             if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
+            if (needsUserName(url) && !ready.nameIsUsable(nameFiles))
+                out.notes.push(`${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} - the sign-in registers under it, read each time the server starts, and it does not start until the name is there`);
         }
         else
         {

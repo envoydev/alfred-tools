@@ -11,6 +11,8 @@ import { EventEmitter } from 'node:events';
 import { realRun, signIn, signInSpawnArgs, stopClientOnSignal, stopRunningClients } from '../scripts/sign-in/effects.ts';
 import { RUN_TIMEOUT_MS } from '../scripts/sign-in/constants.ts';
 import { SIGN_IN_CLIENT } from '../scripts/entries/constants.ts';
+import { signInMetadataOf } from '../scripts/entries/sign-in.ts';
+import { needsUserName } from '../scripts/entries/client-name.ts';
 import { cmdArg } from '../scripts/core/claude-cli.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
 import type { RunResult, SignInRun } from '../scripts/sign-in/types.ts';
@@ -18,32 +20,50 @@ import type { World } from './types.ts';
 
 const URL_OF = 'https://mcp.atlassian.com/v1/mcp';
 const CUTOFF = '2026-11-11T23:59:59Z';
-const NAMED = [SIGN_IN_CLIENT.flag, SIGN_IN_CLIENT.nameless];
+// the client line the inline form holds for a URL: nameless, or GitLab's; an Atlassian URL has none - its sign-in runs through the bridge
+const namedFor = (url: string) => [SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
+const SENTRY_URL = 'https://mcp.sentry.dev/mcp';
+const NAMED = namedFor(SENTRY_URL);
 // the folder the current form points mcp-remote at: <root>/sign-in (ruling 15)
 const homeOf = (root: string) => (root.includes('\\') ? `${root}\\sign-in` : path.posix.join(root, 'sign-in'));
 // the current shared sign-in form for a root
-const entryAt = (root: string, url = URL_OF, launch: { command: string; args: string[] } = { command: 'npx', args: ['-y', 'mcp-remote@0.16.0', url, ...NAMED] }): ServerEntry =>
+// (an Atlassian URL runs through the root's bridge, which adds the client name from .mcps-secrets)
+const launchOf = (root: string, url: string) => (needsUserName(url)
+    ? { command: 'node', args: [path.join(root, 'mcp-bridge.js'), '--client-name', 'ATLASSIAN_CLIENT_NAME', '--', 'npx', '-y', 'mcp-remote@0.16.0', url] }
+    : { command: 'npx', args: ['-y', 'mcp-remote@0.16.0', url, ...namedFor(url)] });
+const entryAt = (root: string, url = URL_OF, launch: { command: string; args: string[] } = launchOf(root, url)): ServerEntry =>
     ({ type: 'stdio', ...launch, env: { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: homeOf(root) } });
 // the file mcp-remote 0.16.0 writes the sign-in to: <config dir>/mcp-remote-v1/<md5 of the URL>_tokens.json (docs/sources.md)
 const tokensFileOf = (root: string, url: string) => path.join(homeOf(root), 'mcp-remote-v1', `${crypto.createHash('md5').update(url).digest('hex')}_tokens.json`);
 const never: SignInRun = async () => { throw new Error('the client must not start'); };
 
 test('signInCommand builds the client line from the registration', () => {
-    const entry = entryAt('/work/shop/.alfred-tools');
+    const entry = entryAt('/work/shop/.alfred-tools', SENTRY_URL);
     const posix = signInCommand(entry, 'darwin')!;
     assert.strictEqual(posix.command, 'npx');
-    assert.deepStrictEqual(posix.args, ['-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', URL_OF, '--auth-timeout', '300', ...NAMED]);
+    assert.deepStrictEqual(posix.args, ['-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', SENTRY_URL, '--auth-timeout', '300', ...NAMED]);
     assert.deepStrictEqual(posix.env, { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: '/work/shop/.alfred-tools/sign-in' });
 
-    const winEntry = entryAt('C:\\my work\\.alfred-tools', URL_OF, { command: 'cmd', args: ['/c', 'npx', '-y', 'mcp-remote@0.16.0', URL_OF, ...NAMED] });
+    const winEntry = entryAt('C:\\my work\\.alfred-tools', SENTRY_URL, { command: 'cmd', args: ['/c', 'npx', '-y', 'mcp-remote@0.16.0', SENTRY_URL, ...NAMED] });
     const win = signInCommand(winEntry, 'win32')!;
     assert.strictEqual(win.command, 'cmd');
-    assert.deepStrictEqual(win.args, ['/c', 'npx', '-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', URL_OF, '--auth-timeout', '300', ...NAMED]);
+    assert.deepStrictEqual(win.args, ['/c', 'npx', '-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', SENTRY_URL, '--auth-timeout', '300', ...NAMED]);
     assert.strictEqual(win.env['MCP_REMOTE_CONFIG_DIR'], 'C:\\my work\\.alfred-tools\\sign-in');
     assert.strictEqual(win.env['npm_config_before'], CUTOFF);
 
     assert.strictEqual(signInCommand({ type: 'http', url: URL_OF }, 'darwin'), null, 'a plain http entry');
     assert.strictEqual(signInCommand({ command: 'npx', args: ['-y', 'mcp-remote@0.16.0', URL_OF] }, 'darwin'), null, 'mcp-remote with no sign-in folder is not the plugin\'s');
+});
+
+test('an atlassian registration signs in through its bridge, which adds the client name; no name is on the line', () => {
+    const bridge = path.join('/work/shop/.alfred-tools', 'mcp-bridge.js');
+    const entry = entryAt('/work/shop/.alfred-tools');
+    const posix = signInCommand(entry, 'darwin')!;
+    assert.strictEqual(posix.command, 'node');
+    assert.deepStrictEqual(posix.args, [bridge, '--client-name', 'ATLASSIAN_CLIENT_NAME', '--', 'npx', '-y', '-p', 'mcp-remote@0.16.0', 'mcp-remote-client', URL_OF, '--auth-timeout', '300']);
+    assert.strictEqual(signInCommand(entry, 'win32')!.command, 'node', 'the bridge starts npx through cmd on Windows');
+    assert.deepStrictEqual(posix.env, { npm_config_before: CUTOFF, MCP_REMOTE_CONFIG_DIR: '/work/shop/.alfred-tools/sign-in' });
+    assert.ok(!posix.args.includes(SIGN_IN_CLIENT.flag), 'the metadata flag is the bridge\'s to add');
 });
 
 test('sign-in against the fake OAuth server stores tokens and prints none', async () => {

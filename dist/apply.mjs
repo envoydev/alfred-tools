@@ -160,7 +160,7 @@ var require_mcp_bridge = __commonJS({
     var os3 = __require("node:os");
     var path21 = __require("node:path");
     var { spawn } = __require("node:child_process");
-    var BRIDGE_VERSION3 = 7;
+    var BRIDGE_VERSION3 = 8;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -184,6 +184,10 @@ var require_mcp_bridge = __commonJS({
     var RESERVED_ENV = /^PT_BRIDGE_/;
     var SECRETS2 = ".mcps-secrets";
     var RUN_USAGE = "usage: node mcp-bridge.js --run <ENV>=<KEY_NAME>[?] [<root>] -- <command> [<args>...]";
+    var CLIENT_NAME_FLAG = "--client-name";
+    var CLIENT_NAME_USAGE = "usage: node mcp-bridge.js --client-name <KEY_NAME> [<root>] -- <command> [<args>...]";
+    var CLIENT_URI = "http://localhost";
+    var UNSAFE_NAME = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
     var EXIT = { usage: 2, failed: 1 };
     function partsOf(template) {
       if (typeof template !== "string") return null;
@@ -367,6 +371,36 @@ var require_mcp_bridge = __commonJS({
         startName: parsed.command
       };
     }
+    function cleanedName(name) {
+      return String(name).replace(UNSAFE_NAME, "").replace(/\s+/g, " ").trim();
+    }
+    function parseClientName(argv) {
+      const usage = { error: CLIENT_NAME_USAGE, code: EXIT.usage };
+      const keyName = argv[0];
+      if (!keyName || !NAME_RULE2.test(keyName) || CREDENTIAL.test(keyName)) return usage;
+      const end = argv.indexOf(RUN_END);
+      if (end < 0) return usage;
+      const between = argv.slice(1, end);
+      const command = argv[end + 1];
+      const args = argv.slice(end + 2);
+      if (between.length > 1 || !command || args.includes(CLIENT_FLAG)) return usage;
+      if (!args.every((a) => ARG_RULE.test(a))) return usage;
+      return { keyName, globalRoot: between[0] || null, command, args };
+    }
+    function clientNameLaunch(argv, env, { dir, platform, helper: helper2 } = {}) {
+      const parsed = parseClientName(argv);
+      if (parsed.error) return parsed;
+      const h = helper2 || require_mcp_headers();
+      const files = runChain(dir, parsed.globalRoot ? path21.resolve(parsed.globalRoot) : null);
+      const found = h.valueIn(parsed.keyName, files);
+      if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
+      const name = cleanedName(found.value);
+      if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
+      const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
+      const tail = [...parsed.args, CLIENT_FLAG, metadata];
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs22.existsSync) : { command: parsed.command, args: tail };
+      return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
+    }
     var fail = (text, code = EXIT.failed) => {
       process.stderr.write(`mcp-bridge: ${String(text).replace(/[\r\n]+/g, " ")}
 `);
@@ -374,9 +408,10 @@ var require_mcp_bridge = __commonJS({
     };
     function main() {
       const argv = process.argv.slice(2);
-      const run = argv[0] === RUN_FLAG;
+      const named = argv[0] === CLIENT_NAME_FLAG;
+      const run = argv[0] === RUN_FLAG || named;
       if (run) {
-        const checked = parseRun(argv.slice(1));
+        const checked = named ? parseClientName(argv.slice(1)) : parseRun(argv.slice(1));
         if (checked.error) fail(checked.error, checked.code);
       }
       let helper2 = null;
@@ -391,7 +426,7 @@ var require_mcp_bridge = __commonJS({
       let r;
       try {
         const options = { dir: __dirname, platform: process.platform, helper: helper2 };
-        r = run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
+        r = named ? clientNameLaunch(argv.slice(1), process.env, options) : run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
       } catch {
         r = { error: "could not read the key files" };
       }
@@ -407,7 +442,7 @@ var require_mcp_bridge = __commonJS({
       child.on("exit", (code, signal) => process.exit(signal ? 1 : code === null ? 1 : code));
     }
     if (__require.main === module) main();
-    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION3, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames2, fillTemplate, launch, runChain, parseRun, runLaunch };
+    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION3, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, CLIENT_NAME_FLAG, templateNames: templateNames2, fillTemplate, launch, runChain, parseRun, runLaunch, cleanedName, parseClientName, clientNameLaunch };
   }
 });
 
@@ -884,6 +919,7 @@ var RUN = { flag: "--run", end: "--", optional: "?" };
 var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
 var RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 var HEADER_FLAG = "--header";
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
 
 // scripts/entries/launcher.ts
 var isNodeCommand = (command) => path6.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
@@ -904,6 +940,21 @@ function launcherParts(entry) {
   const globalRoot = end === at2 + 4 ? args[at2 + 3] || null : null;
   const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
   return { path: bridgePath, envVar, keyName, optional: optional === RUN.optional, globalRoot, inner };
+}
+function clientNameParts(entry) {
+  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
+  const args = entry.args.map(String);
+  const at2 = args.findIndex(isBridgePath);
+  const bridgePath = args[at2];
+  const keyName = args[at2 + 2];
+  if (at2 < 0 || bridgePath === void 0 || args[at2 + 1] !== CLIENT_NAME.flag || !keyName) return null;
+  const end = args.indexOf(CLIENT_NAME.end, at2 + 3);
+  if (end < 0 || end > at2 + 4) return null;
+  const command = args[end + 1];
+  if (!command) return null;
+  const globalRoot = end === at2 + 4 ? args[at2 + 3] || null : null;
+  const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
+  return { path: bridgePath, keyName, globalRoot, inner };
 }
 var launchOf = (entry) => launcherParts(entry)?.inner ?? entry;
 
@@ -989,16 +1040,24 @@ function mcpRemotePackage(catalog) {
   if (!packageSpec) throw new Error("the catalog has no sentry bridge route, whose package is mcp-remote's pin");
   return packageSpec;
 }
-function signInParts(entry) {
-  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
-  let cmd = entry.command;
-  let args = entry.args.map(String);
-  if (throughCmd(cmd, args)) {
-    cmd = args[1] || "";
+function npxLaunchOf(entry) {
+  const bridge = clientNameParts(entry);
+  const launch = bridge ? bridge.inner : entry;
+  if (!launch || typeof launch !== "object" || typeof launch.command !== "string" || !Array.isArray(launch.args)) return null;
+  let command = launch.command;
+  let args = launch.args.map(String);
+  if (throughCmd(command, args)) {
+    command = args[1] || "";
     args = args.slice(2);
   }
-  const slashed = slashes(cmd);
+  const slashed = slashes(command);
   if (slashed.slice(slashed.lastIndexOf("/") + 1).replace(/\.(cmd|exe)$/i, "").toLowerCase() !== "npx") return null;
+  return { args, bridge };
+}
+function signInParts(entry) {
+  const launched = npxLaunchOf(entry);
+  if (!entry || !launched) return null;
+  const { args } = launched;
   const at2 = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
   const pin = args[at2];
   if (at2 < 0 || pin === void 0) return null;
@@ -1012,7 +1071,7 @@ function signInParts(entry) {
   }
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
-  return typeof dir === "string" && dir ? { url, dir, pin } : null;
+  return typeof dir === "string" && dir ? { url, dir, pin, bridge: launched.bridge } : null;
 }
 
 // scripts/entries/exclude.ts
@@ -1065,7 +1124,7 @@ function bridgeParts(entry) {
   const at2 = args.findIndex(isBridgePath);
   const bridgePath = args[at2];
   const template = args[at2 + 1];
-  if (at2 < 0 || bridgePath === void 0 || !template || template === RUN.flag) return null;
+  if (at2 < 0 || bridgePath === void 0 || !template || template === RUN.flag || template === CLIENT_NAME.flag) return null;
   const [keyName = null, scheme = null, packageSpec = null, ...after] = args.slice(at2 + 2);
   const read = pairsAsRead(after);
   return { path: bridgePath, template, keyName, scheme, packageSpec, globalRoot: read.root, pairs: read.pairs };

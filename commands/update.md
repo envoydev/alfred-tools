@@ -151,7 +151,7 @@ blocked step is not retried or run another way: say so, run the next, and give t
 
 Each pin moved, and each new way to pass data, is written to every app its list entry names in the same run: the
 list takes the registration as read back, and Cursor's `mcp.json` takes the list. A copy Cursor lacks, or one edited
-there by hand, is left as it is and named ('<name>: Cursor's copy was changed by hand - left; run /alfred-tools:fix').
+there by hand, is left as it is and named ('<name>: Cursor's copy in <file> was changed by hand - left').
 When Cursor's copy of a server changes, the report ends with 'Cursor asks you to approve <names> again - it re-asks
 whenever an entry changes': tell the user Cursor will ask.
 

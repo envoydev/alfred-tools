@@ -2,7 +2,7 @@
 // written registration's first start.
 import { throughCmd } from '../core/cmd-line.ts';
 import { bridgeParts } from './entry.ts';
-import { launchOf } from './launcher.ts';
+import { clientNameParts, launchOf } from './launcher.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { FetchStep } from './types.ts';
@@ -41,7 +41,9 @@ const UVX_VALUE = new Set(['--python', '-p', '--exclude-newer', '--from', '--wit
 function fetchOf(name: string, entry: ServerEntry | null | undefined, rowId: string | null | undefined): FetchStep | null
 {
     if (!entry || !entry.command) return null;
-    const launch = launchOf(entry);
+    // a sign-in started through the bridge's client-name mode fetches what its inner launch runs
+    const clientName = clientNameParts(entry);
+    const launch = clientName ? clientName.inner : launchOf(entry);
     const bridge = bridgeParts(launch);
     if (bridge)
     {
@@ -92,6 +94,7 @@ function fetchOf(name: string, entry: ServerEntry | null | undefined, rowId: str
     }
     else return null;
     if (viaCmd) argv = [launch.command, '/c', ...argv];
+    else if (clientName && /^[A-Za-z]:/.test(clientName.path)) argv = ['cmd', '/c', ...argv];
     return { op: 'fetch', name, row: rowId, what, argv, env: entry.env || {}, why: `${rowId || name}: fetch ${what} so the first start answers in time` };
 }
 

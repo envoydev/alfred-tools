@@ -34,6 +34,19 @@ export const UNSAFE_LINK_CHARACTER = /[\s\u0000-\u001f\u007f-\u009f]/;
 // a stderr line longer than this is no marker and no URL of the client's; it is skipped unread (an authorize URL with its
 // state and challenge runs to a few hundred characters, a long scope list to a few thousand)
 export const MAX_LINE_LENGTH = 65536;
+// what a failed run names of the client's stderr: the last REASON_LINE_LIMIT lines that say what went wrong, each cut to
+// REASON_LENGTH_LIMIT characters, joined by REASON_SEPARATOR. A stack line is no reason, a URL's query (state, code) never
+// leaves, nor does a value after a secret's name (SECRET_PATTERN), and a control character a terminal would act on is dropped.
+export const REASON_PATTERN = /error|rejected|refused|denied|invalid|failed|no value for|no usable name/i;
+export const STACK_LINE_PATTERN = /^(?:\[\d+\])?\s+at\s/;
+export const URL_QUERY_PATTERN = /\?\S*/g;
+// a secret a line may hold outside a URL query - `code=...`, `"access_token":"..."`, `password = ...` - cut from its value to the end of the word
+export const SECRET_PATTERN = /\b(code|state|\w*token|\w*secret|code_verifier|password)["']?\s*[=:]\s*\S+/gi;
+export const REDACTED = '<redacted>';
+export const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
+export const REASON_LINE_LIMIT = 3;
+export const REASON_LENGTH_LIMIT = 300;
+export const REASON_SEPARATOR = ' | ';
 // how long a stopped client gets to exit on SIGTERM before it is killed
 export const KILL_GRACE_MS = 5000;
 // after the client exits, a grandchild that kept its stderr pipe open is given this long before the pipe is closed on it

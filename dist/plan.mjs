@@ -160,7 +160,7 @@ var require_mcp_bridge = __commonJS({
     var os3 = __require("node:os");
     var path19 = __require("node:path");
     var { spawn } = __require("node:child_process");
-    var BRIDGE_VERSION3 = 7;
+    var BRIDGE_VERSION3 = 8;
     var NEEDS_HELPER = 4;
     var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
     var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -184,6 +184,10 @@ var require_mcp_bridge = __commonJS({
     var RESERVED_ENV = /^PT_BRIDGE_/;
     var SECRETS2 = ".mcps-secrets";
     var RUN_USAGE = "usage: node mcp-bridge.js --run <ENV>=<KEY_NAME>[?] [<root>] -- <command> [<args>...]";
+    var CLIENT_NAME_FLAG = "--client-name";
+    var CLIENT_NAME_USAGE = "usage: node mcp-bridge.js --client-name <KEY_NAME> [<root>] -- <command> [<args>...]";
+    var CLIENT_URI = "http://localhost";
+    var UNSAFE_NAME = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
     var EXIT = { usage: 2, failed: 1 };
     function partsOf(template) {
       if (typeof template !== "string") return null;
@@ -367,6 +371,36 @@ var require_mcp_bridge = __commonJS({
         startName: parsed.command
       };
     }
+    function cleanedName2(name) {
+      return String(name).replace(UNSAFE_NAME, "").replace(/\s+/g, " ").trim();
+    }
+    function parseClientName(argv) {
+      const usage = { error: CLIENT_NAME_USAGE, code: EXIT.usage };
+      const keyName = argv[0];
+      if (!keyName || !NAME_RULE2.test(keyName) || CREDENTIAL.test(keyName)) return usage;
+      const end = argv.indexOf(RUN_END);
+      if (end < 0) return usage;
+      const between = argv.slice(1, end);
+      const command = argv[end + 1];
+      const args = argv.slice(end + 2);
+      if (between.length > 1 || !command || args.includes(CLIENT_FLAG)) return usage;
+      if (!args.every((a) => ARG_RULE.test(a))) return usage;
+      return { keyName, globalRoot: between[0] || null, command, args };
+    }
+    function clientNameLaunch(argv, env, { dir, platform, helper: helper2 } = {}) {
+      const parsed = parseClientName(argv);
+      if (parsed.error) return parsed;
+      const h = helper2 || require_mcp_headers();
+      const files = runChain(dir, parsed.globalRoot ? path19.resolve(parsed.globalRoot) : null);
+      const found = h.valueIn(parsed.keyName, files);
+      if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
+      const name = cleanedName2(found.value);
+      if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
+      const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
+      const tail = [...parsed.args, CLIENT_FLAG, metadata];
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs19.existsSync) : { command: parsed.command, args: tail };
+      return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
+    }
     var fail = (text, code = EXIT.failed) => {
       process.stderr.write(`mcp-bridge: ${String(text).replace(/[\r\n]+/g, " ")}
 `);
@@ -374,9 +408,10 @@ var require_mcp_bridge = __commonJS({
     };
     function main() {
       const argv = process.argv.slice(2);
-      const run = argv[0] === RUN_FLAG;
+      const named = argv[0] === CLIENT_NAME_FLAG;
+      const run = argv[0] === RUN_FLAG || named;
       if (run) {
-        const checked = parseRun(argv.slice(1));
+        const checked = named ? parseClientName(argv.slice(1)) : parseRun(argv.slice(1));
         if (checked.error) fail(checked.error, checked.code);
       }
       let helper2 = null;
@@ -391,7 +426,7 @@ var require_mcp_bridge = __commonJS({
       let r;
       try {
         const options = { dir: __dirname, platform: process.platform, helper: helper2 };
-        r = run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
+        r = named ? clientNameLaunch(argv.slice(1), process.env, options) : run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
       } catch {
         r = { error: "could not read the key files" };
       }
@@ -407,7 +442,7 @@ var require_mcp_bridge = __commonJS({
       child.on("exit", (code, signal) => process.exit(signal ? 1 : code === null ? 1 : code));
     }
     if (__require.main === module) main();
-    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION3, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, templateNames: templateNames3, fillTemplate, launch, runChain, parseRun, runLaunch };
+    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION3, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, CLIENT_NAME_FLAG, templateNames: templateNames3, fillTemplate, launch, runChain, parseRun, runLaunch, cleanedName: cleanedName2, parseClientName, clientNameLaunch };
   }
 });
 
@@ -936,6 +971,18 @@ function applyRoot(entry, row, rootStr, scope, context) {
 var import_mcp_headers = __toESM(require_mcp_headers(), 1);
 import path10 from "node:path";
 
+// scripts/core/versions.ts
+function compareVersions(left, right) {
+  const parts = (version) => /^\d+(\.\d+)*$/.test(version) ? version.split(".").map(Number) : null;
+  const [leftParts, rightParts] = [parts(left), parts(right)];
+  if (!leftParts || !rightParts) return null;
+  for (let i = 0; i < Math.max(leftParts.length, rightParts.length); i++) {
+    const difference = (leftParts[i] || 0) - (rightParts[i] || 0);
+    if (difference) return difference < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
 // scripts/entries/launcher.ts
 import path9 from "node:path";
 
@@ -957,8 +1004,11 @@ var SIGN_IN_CLIENT = {
   name: "Claude Code",
   nameless: '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}',
   named: '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}',
-  namedPath: /\/api\/v4\/mcp\/?$/
+  namedPath: /\/api\/v4\/mcp\/?$/,
+  userNamedHost: "mcp.atlassian.com"
 };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var UNSAFE_NAME_CHARACTERS = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
 
 // scripts/entries/launcher.ts
 var isNodeCommand = (command) => path9.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
@@ -980,6 +1030,22 @@ function launcherParts(entry) {
   const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
   return { path: bridgePath, envVar, keyName, optional: optional === RUN.optional, globalRoot, inner };
 }
+function clientNameParts(entry) {
+  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
+  const args = entry.args.map(String);
+  const at2 = args.findIndex(isBridgePath);
+  const bridgePath = args[at2];
+  const keyName = args[at2 + 2];
+  if (at2 < 0 || bridgePath === void 0 || args[at2 + 1] !== CLIENT_NAME.flag || !keyName) return null;
+  const end = args.indexOf(CLIENT_NAME.end, at2 + 3);
+  if (end < 0 || end > at2 + 4) return null;
+  const command = args[end + 1];
+  if (!command) return null;
+  const globalRoot = end === at2 + 4 ? args[at2 + 3] || null : null;
+  const inner = { command, args: args.slice(end + 2), ...entry.env ? { env: entry.env } : {} };
+  return { path: bridgePath, keyName, globalRoot, inner };
+}
+var clientNameArgs = (parts, command, args) => [parts.path, CLIENT_NAME.flag, parts.keyName, ...parts.globalRoot ? [parts.globalRoot] : [], CLIENT_NAME.end, command, ...args];
 var launchOf = (entry) => launcherParts(entry)?.inner ?? entry;
 function relaunchedArgs(args, parts) {
   const at2 = args.findIndex(isBridgePath);
@@ -1107,6 +1173,16 @@ var isCredentialName = (name) => /TOKEN|SECRET|PASSWORD|KEY|AUTH/i.test(String(n
 var import_mcp_bridge = __toESM(require_mcp_bridge(), 1);
 var import_mcp_headers2 = __toESM(require_mcp_headers(), 1);
 
+// scripts/entries/client-name.ts
+function needsUserName(url) {
+  try {
+    return new URL(url).hostname === SIGN_IN_CLIENT.userNamedHost;
+  } catch {
+    return false;
+  }
+}
+var cleanedName = (name) => name.replace(UNSAFE_NAME_CHARACTERS, "").replace(/\s+/g, " ").trim();
+
 // scripts/entries/sign-in.ts
 function mcpRemotePackage(catalog) {
   const packageSpec = catalog.byId.get("sentry")?.routes.bridge?.package;
@@ -1115,15 +1191,23 @@ function mcpRemotePackage(catalog) {
 }
 function signInFormOf(url, root2, catalog, context) {
   const packageSpec = mcpRemotePackage(catalog);
-  const args = ["-y", `${packageSpec.name}@${packageSpec.version}`, url, SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
   const platform = context?.platform ?? "";
+  const env = { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, platform) };
+  const npxArgs = ["-y", `${packageSpec.name}@${packageSpec.version}`, url];
+  if (needsUserName(url)) return bridgedSignIn(npxArgs, { root: root2, platform, globalRoot: context?.globalRoot ?? null, env });
+  const args = [...npxArgs, SIGN_IN_CLIENT.flag, signInMetadataOf(url)];
   const launch = platform === "win32" ? { command: "cmd", args: ["/c", "npx", ...args] } : { command: "npx", args };
-  return { type: "stdio", ...launch, env: { npm_config_before: packageSpec.cutoff, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, platform) } };
+  return { type: "stdio", ...launch, env };
+}
+function bridgedSignIn(npxArgs, place) {
+  const path19 = pathFor(place.platform).join(place.root, FILES.bridge);
+  return { type: "stdio", command: NODE_COMMAND, args: clientNameArgs({ path: path19, keyName: CLIENT_NAME.keyName, globalRoot: place.globalRoot }, "npx", npxArgs), env: place.env };
 }
 function signInMetadataOf(url) {
   return SIGN_IN_CLIENT.namedPath.test(url.split(/[?#]/)[0] ?? url) ? SIGN_IN_CLIENT.named : SIGN_IN_CLIENT.nameless;
 }
 function signInLabelOf(url) {
+  if (needsUserName(url)) return `as the name you write in .mcps-secrets as ${CLIENT_NAME.keyName} (Atlassian needs one)`;
   return signInMetadataOf(url) === SIGN_IN_CLIENT.named ? `as '${SIGN_IN_CLIENT.name}' (the server needs a name)` : "with no app name";
 }
 var signInHomeOf = (root2, platform) => pathFor(platform).join(root2, FILES.signInHome);
@@ -1135,37 +1219,49 @@ function signInRootOf(dir) {
 function isCurrentSignIn(entry) {
   const parts = signInParts(entry);
   if (!entry || !parts) return false;
+  if (slashes(parts.dir).split("/").at(-1) !== FILES.signInHome) return false;
+  if (needsUserName(parts.url)) return parts.bridge?.keyName === CLIENT_NAME.keyName;
   const args = (entry.args || []).map(String);
   const at2 = args.indexOf(SIGN_IN_CLIENT.flag);
-  const last = slashes(parts.dir).split("/").at(-1);
-  return at2 >= 0 && args[at2 + 1] === signInMetadataOf(parts.url) && last === FILES.signInHome;
+  return parts.bridge === null && at2 >= 0 && args[at2 + 1] === signInMetadataOf(parts.url);
 }
 function currentSignInOf(entry, options) {
   const parts = signInParts(entry);
-  if (!entry || !parts) return null;
+  const launched = npxLaunchOf(entry);
+  if (!entry || !parts || !launched) return null;
   const url = options.url ?? parts.url;
+  const root2 = options.root ?? signInRootOf(parts.dir);
   const kept = [];
-  const args = (entry.args || []).map(String);
-  for (let index = 0; index < args.length; index += 1) {
-    if (args[index] === SIGN_IN_CLIENT.flag) {
+  for (let index = 0; index < launched.args.length; index += 1) {
+    if (launched.args[index] === SIGN_IN_CLIENT.flag) {
       index += 1;
       continue;
     }
-    kept.push(args[index] === parts.url ? url : String(args[index]));
+    kept.push(launched.args[index] === parts.url ? url : String(launched.args[index]));
   }
-  const root2 = options.root ?? signInRootOf(parts.dir);
-  return { ...entry, args: [...kept, SIGN_IN_CLIENT.flag, signInMetadataOf(url)], env: { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, options.platform) } };
+  const env = { ...entry.env || {}, MCP_REMOTE_CONFIG_DIR: signInHomeOf(root2, options.platform) };
+  if (needsUserName(url)) return { ...entry, ...bridgedSignIn(kept, { root: root2, platform: options.platform, globalRoot: options.globalRoot ?? parts.bridge?.globalRoot ?? null, env }), env };
+  if (parts.bridge) return null;
+  return { ...entry, args: [...(entry.args || []).map(String).filter((_argument, index, all) => all[index] !== SIGN_IN_CLIENT.flag && all[index - 1] !== SIGN_IN_CLIENT.flag).map((argument) => argument === parts.url ? url : argument), SIGN_IN_CLIENT.flag, signInMetadataOf(url)], env };
 }
-function signInParts(entry) {
-  if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args)) return null;
-  let cmd = entry.command;
-  let args = entry.args.map(String);
-  if (throughCmd(cmd, args)) {
-    cmd = args[1] || "";
+function npxLaunchOf(entry) {
+  const bridge = clientNameParts(entry);
+  const launch = bridge ? bridge.inner : entry;
+  if (!launch || typeof launch !== "object" || typeof launch.command !== "string" || !Array.isArray(launch.args)) return null;
+  let command = launch.command;
+  let args = launch.args.map(String);
+  if (throughCmd(command, args)) {
+    command = args[1] || "";
     args = args.slice(2);
   }
-  const slashed = slashes(cmd);
+  const slashed = slashes(command);
   if (slashed.slice(slashed.lastIndexOf("/") + 1).replace(/\.(cmd|exe)$/i, "").toLowerCase() !== "npx") return null;
+  return { args, bridge };
+}
+function signInParts(entry) {
+  const launched = npxLaunchOf(entry);
+  if (!entry || !launched) return null;
+  const { args } = launched;
   const at2 = args.findIndex((argument) => /^mcp-remote@\S+$/.test(argument));
   const pin = args[at2];
   if (at2 < 0 || pin === void 0) return null;
@@ -1179,7 +1275,7 @@ function signInParts(entry) {
   }
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
-  return typeof dir === "string" && dir ? { url, dir, pin } : null;
+  return typeof dir === "string" && dir ? { url, dir, pin, bridge: launched.bridge } : null;
 }
 
 // scripts/entries/exclude.ts
@@ -1380,7 +1476,7 @@ function bridgeParts(entry) {
   const at2 = args.findIndex(isBridgePath);
   const bridgePath = args[at2];
   const template = args[at2 + 1];
-  if (at2 < 0 || bridgePath === void 0 || !template || template === RUN.flag) return null;
+  if (at2 < 0 || bridgePath === void 0 || !template || template === RUN.flag || template === CLIENT_NAME.flag) return null;
   const [keyName = null, scheme = null, packageSpec = null, ...after] = args.slice(at2 + 2);
   const read = pairsAsRead(after);
   return { path: bridgePath, template, keyName, scheme, packageSpec, globalRoot: read.root, pairs: read.pairs };
@@ -2755,6 +2851,8 @@ var MODE_FLAGS = { "--questions": "questions", "--record": "record", "--rewind":
 var VALUE_FLAGS = { "--data": "data", "--connectors": "connectors", "--out": "out" };
 var WALK_FILES = 3;
 var USAGE = "usage: plan.mjs <inventory.json> <answers.json> [--out plan.json] [--data <dir>]\n       plan.mjs --questions <inventory.json> [<picks.json>] [--data <dir>] [--connectors <Name>,<Name>]\n       plan.mjs --record <inventory.json> <picks.json> <answers.json> <step.json> [--data <dir>] [--connectors <Name>,<Name>]\n       plan.mjs --rewind <inventory.json> <picks.json> <answers.json> [<pick>] [--data <dir>] [--connectors <Name>,<Name>]\n       plan.mjs --skip <inventory.json> <picks.json> <answers.json> <pick> [--data <dir>]";
+var CUTOFF_ENV = "npm_config_before";
+var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
 
 // scripts/plan/required.ts
 function required(value, missing) {
@@ -3559,6 +3657,30 @@ function withOrderStep(steps, project, own = []) {
 // scripts/plan/cursor-steps.ts
 import fs13 from "node:fs";
 
+// scripts/plan/behind-copy.ts
+function pinOf2(argument) {
+  const [, name, version] = PINNED_ARGUMENT.exec(argument) ?? [];
+  return name !== void 0 && version !== void 0 ? { name, version } : null;
+}
+function argumentBehind(argument, listed) {
+  if (argument === listed) return "same";
+  const copyPin = pinOf2(argument);
+  const listedPin = pinOf2(listed);
+  return copyPin && listedPin && copyPin.name === listedPin.name && compareVersions(copyPin.version, listedPin.version) === -1 ? "older" : "other";
+}
+function isBehindCopy(copy, listed) {
+  const { args: copyArgs, env: copyEnv, ...copyRest } = copy;
+  const { args: listedArgs, env: listedEnv, ...listedRest } = listed;
+  if (!deepEqual(copyRest, listedRest) || !Array.isArray(copyArgs) || !Array.isArray(listedArgs) || copyArgs.length !== listedArgs.length) return false;
+  const verdicts = copyArgs.map((argument, index) => argumentBehind(String(argument), String(listedArgs[index])));
+  if (verdicts.includes("other") || !verdicts.includes("older")) return false;
+  const { [CUTOFF_ENV]: copyCutoff, ...copyOtherEnv } = copyEnv ?? {};
+  const { [CUTOFF_ENV]: listedCutoff, ...listedOtherEnv } = listedEnv ?? {};
+  if (!deepEqual(copyOtherEnv, listedOtherEnv)) return false;
+  if (copyCutoff === void 0 || listedCutoff === void 0) return copyCutoff === listedCutoff;
+  return copyCutoff < listedCutoff;
+}
+
 // scripts/plan/lists.ts
 var REG_OPS = ["mcp-add", "mcp-replace", "mcp-move", "mcp-remove"];
 function foundList(inventory, file, pathApi) {
@@ -3825,26 +3947,53 @@ function sourcesOf(inventory, context, folder, ancestors, { own, listed } = {}) 
   return { sources, lists: sources.map((source) => ({ file: source.file, scopes: source.scopes })) };
 }
 var sameKeys = (before, after) => before.size === after.size && [...before.keys()].every((key) => after.has(key));
+var workspaceRecordOf = (inventory, context) => inventory.workspace !== void 0 ? inventory.workspace : context.project ? workspaceOf(context.project, context.env || {}) : null;
+var settleOf = (out, named) => (taken, replace, onKeep) => {
+  for (const takenEntry of taken) {
+    const answer = named[`${takenEntry.name}@${takenEntry.file}`];
+    if (answer === "keep") onKeep(takenEntry);
+    else if (answer === "replace") replace.push(takenEntry.name);
+    else {
+      out.errors.push(`cursor: ${takenEntry.file} already has ${takenEntry.name} - answer cursor-name-${takenEntry.name}@${takenEntry.file}`);
+      out.taken = [...out.taken || [], takenEntry];
+    }
+  }
+};
+function memberSteps(inventory, context, out, { record, target, listFile, beforeServers, afterServers, upserts, family, settle }) {
+  const steps = [];
+  const managed = /* @__PURE__ */ new Map();
+  for (const member of membersBelow(record, context.project)) {
+    const memberFile = fileFor("project", { ...context, project: member.folder });
+    const memberRefusal = refusal(readCursor(memberFile));
+    if (memberRefusal) {
+      out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
+      continue;
+    }
+    const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: listFile, servers: beforeServers }]]);
+    const memberBefore = managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
+    const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
+    const memberReplace = [];
+    const memberSkip = [];
+    const memberFresh = upserts.filter((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
+    settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
+    const memberAfter = managedSet(memberSources.sources);
+    managed.set(memberFile, memberAfter);
+    const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
+    const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
+    steps.push({ op: "cursor-write", file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [.../* @__PURE__ */ new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
+  }
+  return { steps, managed };
+}
 function cursorSteps(inventory, context, out, answers = {}) {
   const pathApi = pathFor(context.platform);
   const named = answers.cursorNames || {};
   const steps = [];
-  const workspaceRecord = inventory.workspace !== void 0 ? inventory.workspace : context.project ? workspaceOf(context.project, context.env || {}) : null;
+  const workspaceRecord = workspaceRecordOf(inventory, context);
   const workspaceHere = workspaceRecord && workspaceRecord.root ? { record: workspaceRecord, root: workspaceRecord.root } : null;
   const strip = (upsert) => {
     upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== "cursor") };
   };
-  const settle = (taken, replace, onKeep) => {
-    for (const takenEntry of taken) {
-      const answer = named[`${takenEntry.name}@${takenEntry.file}`];
-      if (answer === "keep") onKeep(takenEntry);
-      else if (answer === "replace") replace.push(takenEntry.name);
-      else {
-        out.errors.push(`cursor: ${takenEntry.file} already has ${takenEntry.name} - answer cursor-name-${takenEntry.name}@${takenEntry.file}`);
-        out.taken = [...out.taken || [], takenEntry];
-      }
-    }
-  };
+  const settle = settleOf(out, named);
   for (const family of FAMILIES) {
     const writes = out.steps.filter((step) => step.op === "list-write" && step.family === family);
     if (!writes.length) continue;
@@ -3888,25 +4037,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
     const projectOnly = (servers) => managedSet([{ file: target, scopes: ["project"], servers }]);
     const projectTouched = upserts.some((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project");
     if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers))))
-      for (const member of membersBelow(workspaceHere.record, context.project)) {
-        const memberFile = fileFor("project", { ...context, project: member.folder });
-        const memberRefusal = refusal(readCursor(memberFile));
-        if (memberRefusal) {
-          out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
-          continue;
-        }
-        const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: current && current.file, servers: beforeServers }]]);
-        const memberBefore = managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
-        const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
-        const memberReplace = [];
-        const memberSkip = [];
-        const memberFresh = upserts.filter((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
-        settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
-        const memberAfter = managedSet(memberSources.sources);
-        const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
-        const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
-        steps.push({ op: "cursor-write", file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [.../* @__PURE__ */ new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
-      }
+      steps.push(...memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle }).steps);
     if (!after.size) continue;
     if ([...after.values()].some((managed) => managed.scope === "local") && gitIgnores(file) === false)
       out.notes.push(".cursor/mcp.json now holds this machine's local servers; add it to .gitignore to keep them private");
@@ -3934,6 +4065,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
 }
 var reapproveLine = (names) => `Cursor asks you to approve ${names.join(", ")} again - it re-asks whenever an entry changes`;
 var keepOf = (catalog, value, row) => maskCredentials(value, row === null ? void 0 : catalog.byId.get(row));
+var sameOrBehind = (copy, listed) => deepEqual(copy, listed) || isBehindCopy(copy, listed);
 function heldCopies(file, before, after, context, out) {
   const catalog = context.catalog || load();
   const have = serversOf(readCursor(file));
@@ -3946,9 +4078,9 @@ function heldCopies(file, before, after, context, out) {
     if (copy === void 0) {
       hold.push(name);
       out.notes.push(`${name} is on the list for Cursor but not in ${file} - left; run /alfred-tools:fix`);
-    } else if (!deepEqual(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row))) {
+    } else if (!sameOrBehind(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row))) {
       hold.push(name);
-      out.notes.push(`${name}: Cursor's copy was changed by hand - left; run /alfred-tools:fix`);
+      out.notes.push(`${name}: Cursor's copy in ${file} was changed by hand - left; run /alfred-tools:fix`);
     }
   }
   return hold;
@@ -4017,7 +4149,8 @@ var npmFetchArgv = (packageSpec) => ["npm", "exec", "--yes", "--package", packag
 var UVX_VALUE = /* @__PURE__ */ new Set(["--python", "-p", "--exclude-newer", "--from", "--with", "--with-requirements", "--with-editable", "--index", "--index-url", "--extra-index-url"]);
 function fetchOf(name, entry, rowId) {
   if (!entry || !entry.command) return null;
-  const launch = launchOf(entry);
+  const clientName = clientNameParts(entry);
+  const launch = clientName ? clientName.inner : launchOf(entry);
   const bridge = bridgeParts(launch);
   if (bridge) {
     if (!bridge.packageSpec) return null;
@@ -4063,6 +4196,7 @@ function fetchOf(name, entry, rowId) {
     argv = ["docker", "pull", what];
   } else return null;
   if (viaCmd) argv = [launch.command, "/c", ...argv];
+  else if (clientName && /^[A-Za-z]:/.test(clientName.path)) argv = ["cmd", "/c", ...argv];
   return { op: "fetch", name, row: rowId, what, argv, env: entry.env || {}, why: `${rowId || name}: fetch ${what} so the first start answers in time` };
 }
 
@@ -4490,6 +4624,16 @@ function pickEntry(base, answers, pick, context, catalog, out) {
   return { entry, fresh, rootStr, ensure, dataAbs, hostedSettings: Boolean(hostedSettings) };
 }
 
+// scripts/roots/name-ready.ts
+function nameFilesOf(root2, globalRoot, platform) {
+  const pathApi = pathFor(platform);
+  return [...new Set([root2, globalRoot].filter((dir) => Boolean(dir)).map((dir) => pathApi.join(dir, FILES.secrets)))];
+}
+function nameIsUsable(files) {
+  const found = valueIn(files, CLIENT_NAME.keyName);
+  return found !== null && cleanedName(found.value) !== "";
+}
+
 // scripts/plan/pick/cursor.ts
 function pickCursor(base, answers, built, context, catalog, out) {
   const { row, current, routeId, route, scope, name } = base;
@@ -4509,14 +4653,27 @@ function pickCursor(base, answers, built, context, catalog, out) {
       out.notes.push(`${root2}: git would commit ${FILES.signInHome}/${FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);
       clients = clients.filter((client) => client !== "cursor");
     }
-    if (clients.includes("cursor") && root2) {
+    const globalRoot = scope === "local" ? context.roots?.global ?? null : null;
+    const nameFiles = root2 ? nameFilesOf(root2, globalRoot, context.platform) : [];
+    const waiting = Boolean(clients.includes("cursor") && root2 && current && httpUrl && needsUserName(httpUrl) && !isCurrentSignIn(current.entry) && !nameIsUsable(nameFiles));
+    if (waiting && !was) {
+      out.notes.push(`${name}: set up for Claude Code only for now - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then configure adds Cursor`);
+      clients = clients.filter((client) => client !== "cursor");
+    }
+    if (clients.includes("cursor") && root2 && waiting) {
+      form = "signin";
+      signInRoot = root2;
+      out.notes.push(`${name}: kept as it is - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then run configure or /alfred-tools:update: its sign-in then moves to the bridge, and it keeps working until then`);
+    } else if (clients.includes("cursor") && root2) {
       const url = required(httpUrl, `${row.id}: its hosted route has no URL`);
-      entry = currentSignInOf(was ? entry : null, { url, root: root2, platform: context.platform }) ?? signInFormOf(url, root2, catalog, context);
+      entry = currentSignInOf(was ? entry : null, { url, root: root2, platform: context.platform, globalRoot }) ?? signInFormOf(url, root2, catalog, { platform: context.platform, globalRoot });
       delete entry.url;
       form = "signin";
       signInRoot = root2;
       const folder = pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns);
       if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
+      if (needsUserName(url) && !nameIsUsable(nameFiles))
+        out.notes.push(`${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} - the sign-in registers under it, read each time the server starts, and it does not start until the name is there`);
     } else {
       if (was) entry = { type: "http", url: httpUrl };
       if (current && signInParts(current.entry)) out.notes.push(`${name}: Claude Code signs in on its own again (/mcp)`);
@@ -4763,7 +4920,9 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   const { bridge, launcher: launcher2, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
   const fetch = fetchStep(name, entry, row.id, current && current.entry);
   const contextFile = entry.args?.[contextArgAt(entry)];
-  const uses = { helper: Boolean(entry.headersHelper) || bridge || launcher2, bridge: bridge || launcher2 || form === "two", serenaContext: contextFile === void 0 ? void 0 : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : void 0, keyFile, keyName, keyNames, data: dataAbs };
+  const named = clientNameParts(entry);
+  const nameUse = named && signInRoot !== null ? { keyFile: pathFor(context.platform).join(signInRoot, FILES.secrets), keyName: named.keyName, keyNames: [named.keyName] } : { keyFile, keyName, keyNames };
+  const uses = { helper: Boolean(entry.headersHelper) || bridge || launcher2 || named !== null, bridge: bridge || launcher2 || form === "two" || named !== null, serenaContext: contextFile === void 0 ? void 0 : pathFor(context.platform).dirname(contextFile), exclude: route.excludeFile && excludeArgAt(entry, route.excludeFile, context) >= 0 ? route.excludeFile.tools : void 0, ...nameUse, data: dataAbs };
   const signInUse = () => {
     if (signInRoot !== null) context.uses.push({ family: familyOf(scope), root: signInRoot });
   };
@@ -5229,7 +5388,7 @@ function renderPlan(plan2) {
   });
   if (plan2.keys.length) lines.push("", ...plan2.keys.map(keyLine));
   if ((plan2.reconnect || []).length) lines.push("", ...plan2.reconnect.map(reconnectLine));
-  for (const oauthEntry of plan2.oauth) if (oauthEntry.signin) lines.push("", `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(signInHomeOf(oauthEntry.root, plan2.os), FILES.signIns)}/ and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}').`);
+  for (const oauthEntry of plan2.oauth) if (oauthEntry.signin) lines.push("", `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(signInHomeOf(oauthEntry.root, plan2.os), FILES.signIns)}/ and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}', and Atlassian the name you write in .mcps-secrets as ${CLIENT_NAME.keyName}).`);
   const viaMcp = plan2.oauth.filter((candidate) => !candidate.signin);
   if (viaMcp.length) lines.push("", `OAuth: run /mcp once in a session to log in to ${viaMcp.map((oauthEntry) => oauthEntry.name).join(", ")}.`);
   if (plan2.dangerous.length) lines.push("", ...plan2.dangerous.map((dangerous) => `Code-running tool on '${dangerous.name}': ${dangerous.tools.map((tool) => `${tool.tool} (${tool.why})`).join("; ")}. This plugin adds no guard.`));

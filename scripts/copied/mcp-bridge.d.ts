@@ -51,3 +51,27 @@ export declare function runChain(dir: string, globalRoot: string | null): string
 export declare function parseRun(argv: readonly string[]): RunArgs | RunError;
 // What the run mode starts, read from its arguments and the stdio chain; nothing is started.
 export declare function runLaunch(argv: readonly string[], env: Record<string, string | undefined>, options?: { dir?: string; platform?: string; helper?: typeof Helper; exists?: (file: string) => boolean }): RunLaunch | RunError;
+export declare const CLIENT_NAME_FLAG: '--client-name';
+// A name from .mcps-secrets as a launch line can hold it: unsafe characters cut, white space made one space.
+export declare function cleanedName(name: unknown): string;
+export interface ClientNameArgs
+{
+    keyName: string;
+    globalRoot: string | null;
+    command: string;
+    args: string[];
+}
+export interface ClientNameLaunch
+{
+    command: string;
+    args: string[];
+    childEnv: Record<string, string | undefined>;
+    keyName: string;
+    keyFile: string;
+    startName: string;
+}
+export interface ClientNameError { error: string; code: 1 | 2 }
+// The client-name mode's arguments, as they follow `--client-name`; no file is read.
+export declare function parseClientName(argv: readonly string[]): ClientNameArgs | ClientNameError;
+// What the client-name mode starts, read from its arguments and the key chain; nothing is started.
+export declare function clientNameLaunch(argv: readonly string[], env: Record<string, string | undefined>, options?: { dir?: string; platform?: string; helper?: typeof Helper }): ClientNameLaunch | ClientNameError;

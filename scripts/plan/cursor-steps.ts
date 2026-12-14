@@ -9,15 +9,17 @@ import * as workspace from '../roots/workspace.ts';
 import { isAbsent } from '../roots/workspace.ts';
 import * as kept from '../core/kept.ts';
 import { deepEqual } from '../core/json-file.ts';
+import { isBehindCopy } from './behind-copy.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import { foundList, REG_OPS } from './lists.ts';
 import type { PathApi, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Machine } from '../entries/types.ts';
 import type { Inventory } from '../inventory/types.ts';
+import type { Workspace } from '../roots/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { CursorRead, ListSource, Managed } from '../cursor/types.ts';
-import type { Answers, CursorPlaceCtx, CursorWritePlanStep, ListCtx, ListUpsert, ListWriteStep, PlannedServer, PlanOut, RegistrationStep, Taken } from './types.ts';
+import type { Answers, CursorPlaceCtx, MemberInput, MemberPlan, SettleTaken, CursorWritePlanStep, ListCtx, ListUpsert, ListWriteStep, PlannedServer, PlanOut, RegistrationStep, Taken } from './types.ts';
 
 // ---- Cursor's files (spec D2, D4, D4a) ------------------------------------------------------------------------------
 
@@ -28,7 +30,7 @@ export { SCOPES } from '../roots/roots.ts';
 const serversOf = (read: CursorRead): ServerMap | null => (read.state === 'ok' ? read.servers : null);
 
 // A list's servers after a list-write step: its drops out, its upserts in, as apply's mergeList does.
-function afterWrite(servers: ListServer[], step: ListWriteStep | undefined): ListServer[]
+export function afterWrite(servers: ListServer[], step: ListWriteStep | undefined): ListServer[]
 {
     if (!step) return servers;
     const drops = new Set((step.drops || []).map((drop) => drop.key));
@@ -141,6 +143,57 @@ function sourcesOf(inventory: Inventory, context: ListCtx, folder: string, ances
 
 const sameKeys = (before: Map<string, unknown>, after: Map<string, unknown>): boolean => before.size === after.size && [...before.keys()].every((key) => after.has(key));
 
+// The workspace record a plan reads: the inventory's, else the one found from the project folder.
+export const workspaceRecordOf = (inventory: Pick<Inventory, 'workspace'>, context: Pick<ListCtx, 'project' | 'env'>): Workspace | null =>
+    (inventory.workspace !== undefined ? inventory.workspace : (context.project ? workspace.workspaceOf(context.project, context.env || {}) : null));
+
+// What a plan does with the names a Cursor file already holds that its list does not mark for Cursor: 'keep' runs `onKeep`,
+// 'replace' is pushed to `replace`, and no answer (answers.cursorNames['<name>@<file>']) is a plan error naming it.
+export const settleOf = (out: PlanOut, named: Record<string, string>): SettleTaken => (taken, replace, onKeep) =>
+{
+    for (const takenEntry of taken)
+    {
+        const answer = named[`${takenEntry.name}@${takenEntry.file}`];
+        if (answer === 'keep') onKeep(takenEntry);
+        else if (answer === 'replace') replace.push(takenEntry.name);
+        else
+        {
+            out.errors.push(`cursor: ${takenEntry.file} already has ${takenEntry.name} - answer cursor-name-${takenEntry.name}@${takenEntry.file}`);
+            out.taken = [...(out.taken || []), takenEntry];
+        }
+    }
+};
+
+// The cursor-write step of each workspace member below the project (D4a), when the project's scope changed for Cursor: the
+// member's own list, then each folder above's project scope. A member's copy edited or removed by hand is left as it is.
+// cursorSteps and update's cursor-pin write both build the steps here; `managed` is each member file's managed set after the
+// write, so a caller can tell which list a name comes from.
+export function memberSteps(inventory: Inventory, context: ListCtx, out: PlanOut, { record, target, listFile, beforeServers, afterServers, upserts, family, settle }: MemberInput): MemberPlan
+{
+    const steps: CursorWritePlanStep[] = [];
+    const managed = new Map<string, Map<string, Managed>>();
+    for (const member of workspace.membersBelow(record, context.project))
+    {
+        const memberFile = cursorMcp.fileFor('project', { ...context, project: member.folder });
+        const memberRefusal = cursorMcp.refusal(cursorMcp.readCursor(memberFile));
+        if (memberRefusal) { out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`); continue; }
+        const listedByFolder = new Map([[context.project, { file: listFile, servers: beforeServers }]]);
+        const memberBefore = cursorMcp.managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
+        const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: new Map([[context.project, { file: target, servers: afterServers }]]) });
+        const memberReplace: string[] = [];
+        const memberSkip: string[] = [];
+        const memberFresh = upserts.filter((upsert) => forCursor(upsert.server) && upsert.server.scope === 'project' && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
+        settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
+        // a member's copy edited or removed by hand is left as it is, as in the project's own file (spec D1, D4a)
+        const memberAfter = cursorMcp.managedSet(memberSources.sources);
+        managed.set(memberFile, memberAfter);
+        const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
+        const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
+        steps.push({ op: 'cursor-write', file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [...new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
+    }
+    return { steps, managed };
+}
+
 // The cursor-write steps of a plan (spec D2): one per Cursor file whose managed set the plan's list-write steps change,
 // `before` from the lists as they stand. A name Cursor's file already holds as the user's is written only on an answer
 // (answers.cursorNames['<name>@<file>']: 'replace' | 'keep'); with none it is a plan error, and `out.taken` names it. A file Cursor's writer
@@ -154,25 +207,11 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
     const pathApi = pathFor(context.platform);
     const named = answers.cursorNames || {};
     const steps: CursorWritePlanStep[] = [];
-    const workspaceRecord = inventory.workspace !== undefined ? inventory.workspace : (context.project ? workspace.workspaceOf(context.project, context.env || {}) : null);
+    const workspaceRecord = workspaceRecordOf(inventory, context);
     // a workspace (D4a): the record and its root, when it names one
     const workspaceHere = workspaceRecord && workspaceRecord.root ? { record: workspaceRecord, root: workspaceRecord.root } : null;
     const strip = (upsert: ListUpsert) => { upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== 'cursor') }; };
-    // a taken name in `file`: 'keep' runs `onKeep`, 'replace' is pushed to `replace`, no answer is a plan error
-    const settle = (taken: Taken[], replace: string[], onKeep: (takenEntry: Taken) => void) =>
-    {
-        for (const takenEntry of taken)
-        {
-            const answer = named[`${takenEntry.name}@${takenEntry.file}`];
-            if (answer === 'keep') onKeep(takenEntry);
-            else if (answer === 'replace') replace.push(takenEntry.name);
-            else
-            {
-                out.errors.push(`cursor: ${takenEntry.file} already has ${takenEntry.name} - answer cursor-name-${takenEntry.name}@${takenEntry.file}`);
-                out.taken = [...(out.taken || []), takenEntry];
-            }
-        }
-    };
+    const settle = settleOf(out, named);
     for (const family of roots.FAMILIES)
     {
         const writes = out.steps.filter((step): step is ListWriteStep => step.op === 'list-write' && step.family === family);
@@ -223,24 +262,7 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         const projectOnly = (servers: ListServer[]) => cursorMcp.managedSet([{ file: target, scopes: ['project'], servers }]);
         const projectTouched = upserts.some((upsert) => forCursor(upsert.server) && upsert.server.scope === 'project');
         if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers))))
-            for (const member of workspace.membersBelow(workspaceHere.record, context.project))
-            {
-                const memberFile = cursorMcp.fileFor('project', { ...context, project: member.folder });
-                const memberRefusal = cursorMcp.refusal(cursorMcp.readCursor(memberFile));
-                if (memberRefusal) { out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`); continue; }
-                const listedByFolder = new Map([[context.project, { file: current && current.file, servers: beforeServers }]]);
-                const memberBefore = cursorMcp.managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
-                const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: new Map([[context.project, { file: target, servers: afterServers }]]) });
-                const memberReplace: string[] = [];
-                const memberSkip: string[] = [];
-                const memberFresh = upserts.filter((upsert) => forCursor(upsert.server) && upsert.server.scope === 'project' && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
-                settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
-                // a member's copy edited or removed by hand is left as it is, as in the project's own file (spec D1, D4a)
-                const memberAfter = cursorMcp.managedSet(memberSources.sources);
-                const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
-                const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
-                steps.push({ op: 'cursor-write', file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [...new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
-            }
+            steps.push(...memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle }).steps);
 
         if (!after.size) continue;
         if ([...after.values()].some((managed) => managed.scope === 'local') && roots.gitIgnores(file) === false)
@@ -274,8 +296,11 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
 export const reapproveLine = (names: string[]): string => `Cursor asks you to approve ${names.join(', ')} again - it re-asks whenever an entry changes`;
 export const keepOf = (catalog: Catalog, value: ServerEntry, row: string | null): ServerEntry => kept.maskCredentials(value, row === null ? undefined : catalog.byId.get(row));
 
+// A copy equal to its list entry, or only behind it (an older pin of the same package and cut-off): the write brings it up.
+const sameOrBehind = (copy: ServerEntry, listed: ServerEntry): boolean => deepEqual(copy, listed) || isBehindCopy(copy, listed);
+
 // The managed names a cursor-write leaves alone (spec D1, D9): each the file lacks (a hand removal) or holds with another
-// value than its list, compared after kept.maskCredentials. Named in the plan; the names this plan drops are not held.
+// value than its list - one only behind it excepted - compared after kept.maskCredentials. Named in the plan; the names this plan drops are not held.
 export function heldCopies(file: string, before: Map<string, Managed>, after: Map<string, Managed>, context: { catalog?: Catalog | undefined; normalizeCopy?: ((entry: ServerEntry) => ServerEntry) | undefined }, out: Pick<PlanOut, 'notes'>): string[]
 {
     const catalog = context.catalog || catalogLib.load();
@@ -293,10 +318,10 @@ export function heldCopies(file: string, before: Map<string, Managed>, after: Ma
             hold.push(name);
             out.notes.push(`${name} is on the list for Cursor but not in ${file} - left; run /alfred-tools:fix`);
         }
-        else if (!deepEqual(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row)))
+        else if (!sameOrBehind(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row)))
         {
             hold.push(name);
-            out.notes.push(`${name}: Cursor's copy was changed by hand - left; run /alfred-tools:fix`);
+            out.notes.push(`${name}: Cursor's copy in ${file} was changed by hand - left; run /alfred-tools:fix`);
         }
     }
     return hold;

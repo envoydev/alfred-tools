@@ -7,12 +7,13 @@ import * as fetchLib from '../apply/fetch.ts';
 import { apply } from '../apply/run.ts';
 import { pinnedVersion } from '../inventory/fingerprint.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
-import { reapproveLine } from '../plan/cursor-steps.ts';
+import { afterWrite, memberSteps, reapproveLine, settleOf, workspaceRecordOf } from '../plan/cursor-steps.ts';
 import { renderLine } from '../plan/plan-line.ts';
 import { repairTail } from '../plan/effects.ts';
 import { PLUGIN_KEY_PREFIXES } from '../plan/read-guard-constants.ts';
 import * as account from '../core/account.ts';
 import * as keys from '../keys/keys.ts';
+import { NOTE_PREFIX } from './constants.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import { upgradeCatalog } from './offers-files.ts';
 import { ordered } from './check.ts';
@@ -28,8 +29,8 @@ import { errorMessage } from '../core/guards.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
 import type { Declined } from '../core/types.ts';
 import type { Log } from '../apply/types.ts';
-import type { ListWriteStep, McpReplaceStep, PlanStep } from '../plan/types.ts';
-import type { ApplyCtx, CursorOffer, CursorPinOffer, FileOffer, McpOffer, Offer, PluginOffer, UpdateCheck, UpdateCtx, UpdateRun, UpgradeOffer } from './types.ts';
+import type { CursorWritePlanStep, ListWriteStep, McpReplaceStep, PlanStep } from '../plan/types.ts';
+import type { ApplyCtx, CursorOffer, CursorPinOffer, CursorSyncOffer, FileOffer, McpOffer, Offer, PluginOffer, UpdateCheck, UpdateCtx, UpdateRun, UpgradeOffer } from './types.ts';
 import type { JobStep } from '../apply/types.ts';
 
 // ---- apply -----------------------------------------------------------------------------------------------------------
@@ -66,7 +67,7 @@ function updateMcp(context: ApplyCtx, offer: McpOffer, tmp: string, log: Log): b
     const notes: string[] = [];
     const now = inventory.buildInventory({ project: context.project, env: context.env, run: context.runCli, data: context.data, catalog: context.catalog });
     const tail = repairTail(now, { platform: now.os, project: context.project, home: account.homeDir(context.env), env: context.env, catalog: context.catalog, notes }, [replace]);
-    for (const note of notes) log(`note   ${note}`);
+    for (const note of notes) log(`${NOTE_PREFIX}${note}`);
     const plan = { project: context.project, alfredCodeEnabled: Boolean(context.inventory && context.inventory.alfredCodeEnabled), steps: mcpOrder.withOrderStep([replace, ...(fetch ? [fetch] : []), ...tail], context.project, mcpOrder.ownProjectNames(context.inventory || {})), expect: [{ kind: 'mcp', name: offer.name, scope: offer.scope, route: offer.route }] };
     const report = apply(plan, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
     if (report.fetch && report.fetch.fetch.length) context.fetches.push(report.fetch);
@@ -81,7 +82,7 @@ function updateMcp(context: ApplyCtx, offer: McpOffer, tmp: string, log: Log): b
 
 // Cursor's bridge copy with its pin moved: the list's cursorEntry and Cursor's file, read back. No claude call - Claude
 // Code's entry is a hosted URL with its helper.
-function updateCursorPin(context: UpdateCtx, offer: CursorPinOffer, tmp: string, log: Log): boolean
+function updateCursorPin(context: ApplyCtx, offer: CursorPinOffer, tmp: string, log: Log): boolean
 {
     const scopes = offer.family === 'global' ? roots.SCOPES.global : roots.SCOPES.project;
     const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
@@ -90,8 +91,54 @@ function updateCursorPin(context: UpdateCtx, offer: CursorPinOffer, tmp: string,
         { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, cursorEntry: offer.entry }, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
         { op: 'cursor-write', file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` },
     ];
-    const report = apply({ project: context.project, steps }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
+    const members = memberStepsOf(context, offer, steps);
+    const report = apply({ project: context.project, steps: [...steps, ...members.steps] }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
     if (report.failed) return false;
+    for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
+    context.reapprove.push(...members.steps.flatMap((step) => step.reapprove || []));
+    const readBack = (file: string): boolean =>
+    {
+        const got = readCursor(file);
+        const pin = got.state === 'ok' ? pinnedVersion(got.servers[offer.name] || {}, offer.package) : null;
+        log(`${pin === offer.to ? 'ok    ' : 'CHECK '} ${offer.label}: ${offer.package} ${offer.from} -> ${pin || '?'} (read back from ${file}), cut-off ${offer.cutoff}`);
+        return pin === offer.to;
+    };
+    return [offer.file, ...members.readBack].map(readBack).every(Boolean);
+}
+
+// The cursor-write steps of the workspace members below the project, for a project-scope offer: the same steps a plan builds
+// when the project's scope changes for Cursor (cursor-steps.ts memberSteps), from the lists as they stand before this write.
+// A member is written only when its Cursor file is there and already holds the server, as the root's own copy must (the
+// offer's rule, offers-pins.ts): a file removed by hand is not made again. `readBack` is the member files that now hold the
+// offer's pin: those whose copy of the server comes from the offer's list, and was not left as changed by hand.
+function memberStepsOf(context: UpdateCtx, offer: Pick<CursorPinOffer, 'name' | 'scope' | 'family' | 'list'>, steps: PlanStep[]): { steps: CursorWritePlanStep[]; notes: string[]; readBack: string[] }
+{
+    const out = { steps: [], notes: [], errors: [] };
+    const record = offer.family === 'project' && offer.scope === 'project' ? workspaceRecordOf(context.inventory, context) : null;
+    const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
+    const write = steps.find((step): step is ListWriteStep => step.op === 'list-write');
+    if (!record || !record.root || !familyList || !write) return { steps: [], notes: [], readBack: [] };
+    const listContext = { platform: context.inventory.os, project: context.project, home: account.homeDir(context.env), env: context.env, catalog: context.catalog, uses: [] };
+    const beforeServers = familyList.servers || [];
+    const built = memberSteps(context.inventory, listContext, out, { record, target: offer.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: offer.family, settle: settleOf(out, {}) });
+    const holdsServer = (file: string): boolean => { const read = readCursor(file); return read.state === 'ok' && Object.hasOwn(read.servers, offer.name); };
+    const written = built.steps.filter((step) => holdsServer(step.file));
+    const readBack = written.filter((step) => !(step.skip || []).includes(offer.name) && built.managed.get(step.file)?.get(offer.name)?.list === offer.list).map((step) => step.file);
+    return { steps: written, notes: [...out.notes, ...out.errors], readBack };
+}
+
+// A workspace member's Cursor copy brought up to the list's, through the same member path as a pin move (memberStepsOf): the
+// list is not written, only that member's file; read back. A copy changed by hand since the check is left and named.
+function updateCursorSync(context: ApplyCtx, offer: CursorSyncOffer, tmp: string, log: Log): boolean
+{
+    const write: ListWriteStep = { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: offer.server, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: ${offer.name} as listed` };
+    const members = memberStepsOf(context, offer, [write]);
+    const mine = members.steps.filter((step) => step.file === offer.file);
+    for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
+    if (!mine.length || !members.readBack.includes(offer.file)) { log(`CHECK  ${offer.label}: ${offer.file} is no longer behind the list as it was checked - left as it is`); return false; }
+    const report = apply({ project: context.project, steps: mine }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
+    if (report.failed) return false;
+    context.reapprove.push(...mine.flatMap((step) => step.reapprove || []));
     const got = readCursor(offer.file);
     const pin = got.state === 'ok' ? pinnedVersion(got.servers[offer.name] || {}, offer.package) : null;
     log(`${pin === offer.to ? 'ok    ' : 'CHECK '} ${offer.label}: ${offer.package} ${offer.from} -> ${pin || '?'} (read back from ${offer.file}), cut-off ${offer.cutoff}`);
@@ -111,7 +158,7 @@ function updateHelper(offer: FileOffer, log: Log): boolean
     catch (caught) { log(`FAILED ${offer.label}: ${errorMessage(caught)}`); return false; }
     // a YAML file needs no package.json
     const note = kind === 'serenaContext' ? null : ensureCommonjs(path.dirname(offer.file)).note;
-    if (note) log(`note   ${note}`);
+    if (note) log(`${NOTE_PREFIX}${note}`);
     const ok = roots.shippedState(kind, offer.file).state === 'same';
     log(`${ok ? 'ok    ' : 'CHECK '} ${offer.label}: ${kind} ${offer.from} -> ${offer.to} (read back)`);
     return ok;
@@ -163,7 +210,7 @@ function applyCursorOffer(context: ApplyCtx, cursorOffer: CursorOffer, answer: s
     for (const step of builtPlan.steps) if (step.op === 'settings-env' || step.op === 'deny-read') log(renderLine(step).trim());
     const result = apply(builtPlan, { env: context.env, tmp: dir, runCli: context.runCli, fetchFile: false, restart: false, log: say });
     // the plan's notes and its fetch are the built plan's to hand on: a server moved onto the shared sign-in needs both
-    for (const note of builtPlan.notes) log(`note   ${note}`);
+    for (const note of builtPlan.notes) log(`${NOTE_PREFIX}${note}`);
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
     log(`${result.failed ? 'FAILED' : 'ok    '} ${cursorOffer.id}: set up for Cursor too`);
     if (!result.failed) for (const move of signInMoves(builtPlan.oauth, cursorOffer.signIns, builtPlan.os)) log(signInLine(move));
@@ -179,12 +226,31 @@ function applyOffer(context: ApplyCtx, offer: Offer, dir: string, log: Log): boo
         case 'helper': case 'bridge': case 'context': return updateHelper(offer, log);
         case 'upgrade': return updateUpgrade(context, offer, dir, log);
         case 'cursor-pin': return updateCursorPin(context, offer, dir, log);
+        case 'cursor-sync': return updateCursorSync(context, offer, dir, log);
         case 'mcp': return updateMcp(context, offer, dir, log);
     }
 }
 
-export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck, { tmp, log = console.log, input = {} }: { tmp?: string | undefined; log?: Log; input?: Record<string, string> } = {}): UpdateRun
+// A log that prints each note line once, in the order first seen: a step that finds the same Cursor copy changed by hand
+// raises the same note again for each server and each step of a run.
+export function onceNotes(log: Log): Log
 {
+    const shown = new Set<string>();
+    return (...lines: string[]) =>
+    {
+        const [only] = lines;
+        if (lines.length === 1 && only !== undefined && only.startsWith(NOTE_PREFIX))
+        {
+            if (shown.has(only)) return;
+            shown.add(only);
+        }
+        log(...lines);
+    };
+}
+
+export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck, { tmp, log: rawLog = console.log, input = {} }: { tmp?: string | undefined; log?: Log; input?: Record<string, string> } = {}): UpdateRun
+{
+    const log = onceNotes(rawLog);
     const result: UpdateRun = { applied: [], failed: [], unknown: [], fetchFile: null, dir: null };
     // the uninstall offers turned down (spec D9): shown and left unpicked, or kept out of 'All of them' for alfred-code
     let turnedDown: Declined[];
