@@ -1007,7 +1007,7 @@ var SIGN_IN_CLIENT = {
   namedPath: /\/api\/v4\/mcp\/?$/,
   userNamedHost: "mcp.atlassian.com"
 };
-var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 var UNSAFE_NAME_CHARACTERS = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
 
 // scripts/entries/launcher.ts
@@ -5165,6 +5165,8 @@ function planRemove(removeAnswer, inventory, out) {
 import fs16 from "node:fs";
 
 // scripts/fix/constants.ts
+var NAME_MODE = { move: "move", bridge: "bridge", plain: "plain" };
+var NAME_MODE_ORDER = [NAME_MODE.move, NAME_MODE.bridge, NAME_MODE.plain];
 var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
 var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
 

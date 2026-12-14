@@ -340,7 +340,8 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
   Atlassian's v2 sign-in refuses an empty name too, so since 0.13.6 an Atlassian sign-in registers under the name you
   write as `ATLASSIAN_CLIENT_NAME=<your name>` in the root's `.mcps-secrets`. Its entry starts through
   `node <root>/mcp-bridge.js`, which reads the name at each start, so `.mcp.json` holds no name. Until the line has a
-  value, the server stops with one line that names the key and the file.
+  value, the server stops with one line that names the key and the file. Where Atlassian is installed and no
+  `.mcps-secrets` in its chain has the line, `/alfred-tools:update` writes it empty for you to fill.
   From 0.13.2 or earlier, or with a name written into the entry from 0.13.3-0.13.5, `/alfred-tools:update` offers
   `sign-in-name`: once the name is in `.mcps-secrets`, the server moves to the current sign-in in a new folder, and you
   sign in once more. The old folder (`<root>/mcp-remote-v1/`, or `<root>/oauth/` from 0.13.1-0.13.2)

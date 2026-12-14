@@ -27,11 +27,14 @@ export function nameIsUsable(files: string[]): boolean
 // client-name mode.
 export const bridgeIsEdited = (root: string, platform: string): boolean => roots.shippedState('bridge', pathFor(platform).join(root, roots.FILES.bridge)).state === 'edited';
 
+// Whether the root folder is there already.
+export const rootExists = (root: string): boolean => fs.existsSync(root);
+
 // The reason git would commit the root's key file, else null: a name written there would be committed. A root not there yet is
 // written with its own .gitignore.
 export function secretsGapOf(root: string, family: Family): string | null
 {
-    if (!fs.existsSync(root)) return null;
+    if (!rootExists(root)) return null;
     const gap = roots.ignoreGap(root, family, { writes: [roots.FILES.bridge] });
     return gap && gap.secrets ? gap.reason : null;
 }

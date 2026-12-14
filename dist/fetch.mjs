@@ -705,7 +705,7 @@ import path5 from "node:path";
 // scripts/entries/constants.ts
 var RUN = { flag: "--run", end: "--", optional: "?" };
 var HEADER_FLAG = "--header";
-var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 
 // scripts/entries/launcher.ts
 var isNodeCommand = (command) => path5.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";

@@ -14,6 +14,7 @@ import { PLUGIN_KEY_PREFIXES } from '../plan/read-guard-constants.ts';
 import * as account from '../core/account.ts';
 import * as keys from '../keys/keys.ts';
 import { NOTE_PREFIX } from './constants.ts';
+import { writesNameLineOnly } from '../fix/sign-in-name.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import { upgradeCatalog } from './offers-files.ts';
 import { ordered } from './check.ts';
@@ -174,7 +175,7 @@ function updateUpgrade(context: ApplyCtx, offer: UpgradeOffer, dir: string, log:
     const fixContext = fixLib.makeCtx({ inventory: projectInventory, catalog: upgradeCatalog(context.catalog), env: context.env, machine: context.machine, data: context.data });
     const result = fixLib.applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || undefined, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true, restart: false });
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
-    for (const finding of result.applied.filter((candidate) => candidate.kind === 'registration')) { context.restart = true; context.touched.add(`${finding.name}~${finding.scope}`); }
+    for (const finding of result.applied.filter((candidate) => candidate.kind === 'registration' && !writesNameLineOnly(candidate))) { context.restart = true; context.touched.add(`${finding.name}~${finding.scope}`); }
     // a plugin taken out leaves the session's plugins as they were until it reloads
     if (result.applied.some((finding) => finding.id === 'retired-plugin')) context.restart = true;
     const ok = !result.failed && !result.remaining.length && (result.applied.length > 0 || result.gone);

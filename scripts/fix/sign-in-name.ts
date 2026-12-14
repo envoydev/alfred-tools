@@ -28,7 +28,8 @@ import { useRoots, fileSteps } from '../plan/root-files.ts';
 import { inheritedOf } from './paths.ts';
 import { cursorOnlyServers, listEntryMoveSteps } from './list-entry-move.ts';
 import { namePlaceOf } from './atlassian-name.ts';
-import { FIX_ID } from './constants.ts';
+import * as ready from '../roots/name-ready.ts';
+import { FIX_ID, NAME_LINE_NEXT, NAME_MODE, NAME_MODE_ORDER } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { PlanStep } from '../plan/types.ts';
 import type { Finding, FixCtx, NamePlace, NameWanting } from './types.ts';
@@ -54,18 +55,46 @@ function olderText(context: FixCtx, row: string | null, route: string | null, en
 // The block field of a finding for an Atlassian sign-in: the reason its move waits, none where it may go.
 const blockOf = (place: NamePlace | null): { blocked?: string } => (place?.blocked ? { blocked: place.blocked } : {});
 
+// Every installed atlassian, whatever its route and form, is a place the name line belongs: a Claude Code registration that
+// matches the catalog's row, and a list entry kept for Cursor alone. An inherited registration is the parent folder's, whose own
+// update writes the line; a server that matches no row is the user's.
+function installedNameTargets(context: FixCtx, wanting: NameWanting[]): void
+{
+    const add = (target: NameWanting['target'], route: string | null | undefined, entry: ServerEntry | null | undefined, scope: string): void =>
+    {
+        const place = namePlaceOf(context, scope, null);
+        // a sign-in form reads the name (the bridge at each start, an older one once it moves), so it may make the root as the moves
+        // do; a plain or keyed entry does not read it today, so no root folder is made just to hold the line
+        if (signInParts(entry)) wanting.push({ target, route, place, mode: isCurrentSignIn(entry) ? NAME_MODE.bridge : NAME_MODE.move });
+        else if (place.root !== null && ready.rootExists(place.root)) wanting.push({ target, route, place, mode: NAME_MODE.plain });
+    };
+    for (const registration of common.registrationsOf(context, FIX_ID.signInName))
+        if (registration.rowId === CLIENT_NAME.row) add(registration, registration.route, registration.entry, registration.scope);
+    for (const { server } of cursorOnlyServers(context))
+        if (server.row === CLIENT_NAME.row) add({ rowId: server.row, name: server.name, scope: server.scope }, server.route, server.entry, server.scope);
+}
+
+// Whether a finding only writes the name line into a key file: it changes no registration, so no session restarts for it.
+export const writesNameLineOnly = (finding: Finding): boolean => finding.id === FIX_ID.signInName && finding.keyName !== undefined;
+
 // A line that gives the user the key to fill: one finding per .mcps-secrets file whose chain holds no ATLASSIAN_CLIENT_NAME
-// line at all, applied through signInNameCursorSteps as an ensure-key-name step. Where git would commit the file it waits, as
-// the moves do: the plan would write no name there, and the user is not sent to write in it.
+// line at all, applied through signInNameCursorSteps as an ensure-key-name step. A finding whose chain reads a file another
+// finding writes is left out (a local-scope server's chain reads the global root's file too). Where git would commit the file
+// it waits, as the moves do: the plan would write no name there, and the user is not sent to write in it.
 function keyLineFindings(wanting: NameWanting[]): Finding[]
 {
-    const seen = new Set<string>();
-    return wanting.flatMap(({ target, route, place }): Finding[] =>
+    const byFile = new Map<string, NameWanting>();
+    for (const item of wanting)
     {
-        const file = place.files[0];
-        if (file === undefined || place.root === null || seen.has(file) || place.files.some((candidate) => keys.namesIn(candidate).includes(CLIENT_NAME.keyName))) return [];
-        seen.add(file);
-        const found = `its sign-in name line ${CLIENT_NAME.keyName} is not in ${file} - an empty line is written there; write your name after it, then run /alfred-tools:update`;
+        const file = item.place.files[0];
+        if (file === undefined || item.place.root === null || item.place.files.some((candidate) => keys.namesIn(candidate).includes(CLIENT_NAME.keyName))) continue;
+        const have = byFile.get(file);
+        if (!have || NAME_MODE_ORDER.indexOf(item.mode) < NAME_MODE_ORDER.indexOf(have.mode)) byFile.set(file, item);
+    }
+    return [...byFile].flatMap(([file, { target, route, place, mode }]): Finding[] =>
+    {
+        if (place.files.slice(1).some((candidate) => byFile.has(candidate))) return [];
+        const found = `its sign-in name line ${CLIENT_NAME.keyName} is not in ${file} - an empty line is written there; ${NAME_LINE_NEXT[mode]}`;
         return [common.finding(FIX_ID.signInName, target, found, { route, listOnly: true, app: CLIENT_NAME.keyName, keyName: CLIENT_NAME.keyName, file, family: roots.familyOf(target.scope), ...(place.ignore ? { blocked: place.ignore } : {}) })];
     });
 }
@@ -80,7 +109,7 @@ export function signInNameDetect(context: FixCtx): Finding[]
         const parts = signInParts(registration.entry);
         if (!found || !parts) return [];
         const place = needsUserName(parts.url) ? namePlaceOf(context, registration.scope, signInRootOf(parts.dir)) : null;
-        if (place) wanting.push({ target: registration, route: registration.route, place });
+        if (place) wanting.push({ target: registration, route: registration.route, place, mode: NAME_MODE.move });
         return [common.finding(FIX_ID.signInName, registration, found, { route: registration.route, roots: resolved, ...blockOf(place) })];
     });
     const inherited = inheritedOf(context, common.fixRowOf(context, FIX_ID.signInName).tool).flatMap((registration) =>
@@ -90,6 +119,7 @@ export function signInNameDetect(context: FixCtx): Finding[]
     });
     const http = httpFindings(context, wanting);
     const cursorOnly = cursorOnlyFindings(context, wanting);
+    installedNameTargets(context, wanting);
     return [...older, ...inherited, ...http, ...cursorOnly, ...keyLineFindings(wanting)];
 }
 
@@ -113,7 +143,7 @@ function httpFindings(context: FixCtx, wanting: NameWanting[]): Finding[]
         const found = `each app signs in to it on its own - it moves to one sign-in for Claude Code and Cursor in ${folder}/, its client registered ${signInLabelOf(entry.url)} (sign in once more)`;
         const unignored = roots.gitIgnores(pathApi.join(folder, roots.SIGN_IN_PROBE)) === false;
         const place = needsUserName(entry.url) ? namePlaceOf(context, registration.scope, null) : null;
-        if (place) wanting.push({ target: registration, route: registration.route, place });
+        if (place) wanting.push({ target: registration, route: registration.route, place, mode: NAME_MODE.move });
         const blocked = unignored ? { blocked: `git would commit ${folder}/ - run /alfred-tools:fix (root-ignore) first` } : blockOf(place);
         return [common.finding(FIX_ID.signInName, registration, found, { route: registration.route, path: root, roots: resolved, ...blocked })];
     });
@@ -130,7 +160,7 @@ function cursorOnlyFindings(context: FixCtx, wanting: NameWanting[]): Finding[]
         if (!found || !parts) return [];
         const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
         const place = needsUserName(parts.url) ? namePlaceOf(context, server.scope, signInRootOf(parts.dir)) : null;
-        if (place) wanting.push({ target, route: server.route, place });
+        if (place) wanting.push({ target, route: server.route, place, mode: NAME_MODE.move });
         return [common.finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: roots.familyOf(server.scope), ...blockOf(place) })];
     });
 }

@@ -29,7 +29,7 @@ import { RestoreBlocked, driftAnswersOf, waitsForDrift } from './key-to-launcher
 import { clientDriftDetect } from './lists.ts';
 import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
 import { retiredServerSteps } from './retired-server.ts';
-import { bridgeUsesOf } from './sign-in-name.ts';
+import { bridgeUsesOf, writesNameLineOnly } from './sign-in-name.ts';
 import { FIX_ID } from './constants.ts';
 import { errorMessage } from '../core/guards.ts';
 import { deepEqual } from '../core/json-file.ts';
@@ -448,7 +448,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
 
     // machine fixes; one that says `restart: false` (a .gitignore written) changes nothing a session has started, and one
     // that returns `fetch` (an npx cache folder removed) leaves a package for fetch.ts to download again
-    const noRestart = new Set<Finding>();
+    const noRestart = new Set<Finding>(todo.filter(writesNameLineOnly));
     const refetch: JobStep[] = [];
     for (const finding of todo.filter((candidate) => candidate.kind === 'machine'))
     {

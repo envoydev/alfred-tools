@@ -2035,5 +2035,11 @@ section measured:
   Cursor offer leaves it Claude Code only with a note in the check. A fresh install writes the form either way. A v1 entry
   holding an empty or product name inline waits for the name too, since v2 refuses it; one holding a person's own name
   keeps starting in its inline form on v2.
+- The empty `ATLASSIAN_CLIENT_NAME=` line is offered for every installed atlassian that matches the catalog's row (the user's
+  request, 2026-12-15: update introduces the name when atlassian is installed), whatever its route and form - the bridge
+  form, an inline entry, plain http, a keyed one, or a list entry kept for Cursor alone - in the `.mcps-secrets` of its
+  family root, wherever that root's key chain holds no such line. A line already there, empty or filled, is no finding;
+  one finding serves each key file (a local-scope server's chain reads the global root's file too, so its finding waits for the global one); a plain or keyed entry, which does not read the line yet, is offered it only where the root folder exists already, while a sign-in form may make the root as the moves do; writing the line restarts nothing; a key file git would commit blocks it with the root-ignore line; an inherited
+  registration is the parent folder's, and a server that matches no catalog row is the user's.
 - The key's name carries no credential word (`TOKEN|SECRET|PASSWORD|KEY|AUTH`), since the name sits in a command line
   and a process list: the bridge refuses a credential-looking name in this mode.

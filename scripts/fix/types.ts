@@ -231,4 +231,5 @@ export interface NameWanting
     target: { rowId: string | null; name: string; scope: string };
     route: string | null | undefined;
     place: NamePlace;
+    mode: 'move' | 'bridge' | 'plain';
 }

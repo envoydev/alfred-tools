@@ -1161,7 +1161,7 @@ var SIGN_IN_CLIENT = {
   userNamedHost: "mcp.atlassian.com"
 };
 var PRODUCT_CLIENT_NAMES = ["Claude Code", "MCP CLI Proxy"];
-var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 var UNSAFE_NAME_CHARACTERS = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
 
 // scripts/entries/launcher.ts
@@ -5411,6 +5411,13 @@ import path27 from "node:path";
 // scripts/fix/constants.ts
 var ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
 var nameBlockOf = (file) => `write your name as ${CLIENT_NAME.keyName}=<name> in ${file}, then run /alfred-tools:update`;
+var NAME_LINE_NEXT = {
+  move: "write your name after it, then run /alfred-tools:update",
+  bridge: "write your name after it - the bridge reads it at each start, so restart the server after you write it",
+  plain: "write your name after it - it is used when atlassian signs in through the shared sign-in (Atlassian's v2 server needs one)"
+};
+var NAME_MODE = { move: "move", bridge: "bridge", plain: "plain" };
+var NAME_MODE_ORDER = [NAME_MODE.move, NAME_MODE.bridge, NAME_MODE.plain];
 var rootIgnoreBlockOf = (reason) => `${reason} - run /alfred-tools:fix (root-ignore) first`;
 var bridgeEditedBlockOf = (root2) => `mcp-bridge.js in ${root2} changed since alfred-tools wrote it - run /alfred-tools:fix (helper-stale) first`;
 var rootMismatchBlockOf = (own, family, root2) => `its sign-in is kept in ${own}, not in the ${family} root ${root2}, where the bridge goes - run /alfred-tools:configure to move it there`;
@@ -7767,8 +7774,9 @@ function nameIsUsable(files) {
   return found !== null && cleanedName(found.value) !== "";
 }
 var bridgeIsEdited = (root2, platform) => shippedState("bridge", pathFor(platform).join(root2, FILES.bridge)).state === "edited";
+var rootExists = (root2) => fs34.existsSync(root2);
 function secretsGapOf(root2, family) {
-  if (!fs34.existsSync(root2)) return null;
+  if (!rootExists(root2)) return null;
   const gap = ignoreGap(root2, family, { writes: [FILES.bridge] });
   return gap && gap.secrets ? gap.reason : null;
 }
@@ -7801,13 +7809,29 @@ function olderText(context, row, route, entry, what = "") {
   return `${what}${WHY} - it registers ${signInLabelOf(parts.url)} now, from a new sign-in in ${pathApi.join(signInHomeOf(signInRootOf(parts.dir), context.platform), FILES.signIns)}/ (sign in once more); ${pathApi.join(parts.dir, FILES.signIns)}/ holds the old sign-in, unused`;
 }
 var blockOf = (place) => place?.blocked ? { blocked: place.blocked } : {};
+function installedNameTargets(context, wanting) {
+  const add2 = (target, route, entry, scope) => {
+    const place = namePlaceOf(context, scope, null);
+    if (signInParts(entry)) wanting.push({ target, route, place, mode: isCurrentSignIn(entry) ? NAME_MODE.bridge : NAME_MODE.move });
+    else if (place.root !== null && rootExists(place.root)) wanting.push({ target, route, place, mode: NAME_MODE.plain });
+  };
+  for (const registration of registrationsOf(context, FIX_ID.signInName))
+    if (registration.rowId === CLIENT_NAME.row) add2(registration, registration.route, registration.entry, registration.scope);
+  for (const { server } of cursorOnlyServers(context))
+    if (server.row === CLIENT_NAME.row) add2({ rowId: server.row, name: server.name, scope: server.scope }, server.route, server.entry, server.scope);
+}
+var writesNameLineOnly = (finding2) => finding2.id === FIX_ID.signInName && finding2.keyName !== void 0;
 function keyLineFindings(wanting) {
-  const seen = /* @__PURE__ */ new Set();
-  return wanting.flatMap(({ target, route, place }) => {
-    const file = place.files[0];
-    if (file === void 0 || place.root === null || seen.has(file) || place.files.some((candidate) => namesIn(candidate).includes(CLIENT_NAME.keyName))) return [];
-    seen.add(file);
-    const found = `its sign-in name line ${CLIENT_NAME.keyName} is not in ${file} - an empty line is written there; write your name after it, then run /alfred-tools:update`;
+  const byFile = /* @__PURE__ */ new Map();
+  for (const item of wanting) {
+    const file = item.place.files[0];
+    if (file === void 0 || item.place.root === null || item.place.files.some((candidate) => namesIn(candidate).includes(CLIENT_NAME.keyName))) continue;
+    const have = byFile.get(file);
+    if (!have || NAME_MODE_ORDER.indexOf(item.mode) < NAME_MODE_ORDER.indexOf(have.mode)) byFile.set(file, item);
+  }
+  return [...byFile].flatMap(([file, { target, route, place, mode }]) => {
+    if (place.files.slice(1).some((candidate) => byFile.has(candidate))) return [];
+    const found = `its sign-in name line ${CLIENT_NAME.keyName} is not in ${file} - an empty line is written there; ${NAME_LINE_NEXT[mode]}`;
     return [finding(FIX_ID.signInName, target, found, { route, listOnly: true, app: CLIENT_NAME.keyName, keyName: CLIENT_NAME.keyName, file, family: familyOf(target.scope), ...place.ignore ? { blocked: place.ignore } : {} })];
   });
 }
@@ -7819,7 +7843,7 @@ function signInNameDetect(context) {
     const parts = signInParts(registration.entry);
     if (!found || !parts) return [];
     const place = needsUserName(parts.url) ? namePlaceOf(context, registration.scope, signInRootOf(parts.dir)) : null;
-    if (place) wanting.push({ target: registration, route: registration.route, place });
+    if (place) wanting.push({ target: registration, route: registration.route, place, mode: NAME_MODE.move });
     return [finding(FIX_ID.signInName, registration, found, { route: registration.route, roots: resolved, ...blockOf(place) })];
   });
   const inherited = inheritedOf(context, fixRowOf(context, FIX_ID.signInName).tool).flatMap((registration) => {
@@ -7828,6 +7852,7 @@ function signInNameDetect(context) {
   });
   const http = httpFindings(context, wanting);
   const cursorOnly = cursorOnlyFindings2(context, wanting);
+  installedNameTargets(context, wanting);
   return [...older, ...inherited, ...http, ...cursorOnly, ...keyLineFindings(wanting)];
 }
 function httpFindings(context, wanting) {
@@ -7846,7 +7871,7 @@ function httpFindings(context, wanting) {
     const found = `each app signs in to it on its own - it moves to one sign-in for Claude Code and Cursor in ${folder}/, its client registered ${signInLabelOf(entry.url)} (sign in once more)`;
     const unignored = gitIgnores(pathApi.join(folder, SIGN_IN_PROBE)) === false;
     const place = needsUserName(entry.url) ? namePlaceOf(context, registration.scope, null) : null;
-    if (place) wanting.push({ target: registration, route: registration.route, place });
+    if (place) wanting.push({ target: registration, route: registration.route, place, mode: NAME_MODE.move });
     const blocked = unignored ? { blocked: `git would commit ${folder}/ - run /alfred-tools:fix (root-ignore) first` } : blockOf(place);
     return [finding(FIX_ID.signInName, registration, found, { route: registration.route, path: root2, roots: resolved, ...blocked })];
   });
@@ -7858,7 +7883,7 @@ function cursorOnlyFindings2(context, wanting) {
     if (!found || !parts) return [];
     const target = { rowId: server.row ?? null, name: server.name, scope: server.scope };
     const place = needsUserName(parts.url) ? namePlaceOf(context, server.scope, signInRootOf(parts.dir)) : null;
-    if (place) wanting.push({ target, route: server.route, place });
+    if (place) wanting.push({ target, route: server.route, place, mode: NAME_MODE.move });
     return [finding(FIX_ID.signInName, target, found, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope), ...blockOf(place) })];
   });
 }
@@ -8414,7 +8439,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
       }
     }
   }
-  const noRestart = /* @__PURE__ */ new Set();
+  const noRestart = new Set(todo.filter(writesNameLineOnly));
   const refetch = [];
   for (const finding2 of todo.filter((candidate) => candidate.kind === "machine")) {
     let machineResult;
@@ -9555,7 +9580,7 @@ function updateUpgrade(context, offer, dir, log) {
   const fixContext = makeCtx({ inventory: projectInventory, catalog: upgradeCatalog(context.catalog), env: context.env, machine: context.machine, data: context.data });
   const result = applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || void 0, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true, restart: false });
   if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
-  for (const finding2 of result.applied.filter((candidate) => candidate.kind === "registration")) {
+  for (const finding2 of result.applied.filter((candidate) => candidate.kind === "registration" && !writesNameLineOnly(candidate))) {
     context.restart = true;
     context.touched.add(`${finding2.name}~${finding2.scope}`);
   }

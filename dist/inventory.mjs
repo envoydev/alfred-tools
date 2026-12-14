@@ -849,7 +849,7 @@ var RUN = { flag: "--run", end: "--", optional: "?" };
 var RUN_RESERVED_ENV = /^PT_BRIDGE_/;
 var RUN_PAIR = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
 var HEADER_FLAG = "--header";
-var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 
 // scripts/entries/launcher.ts
 var isNodeCommand = (command) => path7.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";

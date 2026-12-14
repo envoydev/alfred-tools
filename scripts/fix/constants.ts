@@ -8,6 +8,18 @@ export const ONE_VAR = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
 // What a sign-in-name finding says where an Atlassian sign-in needs its name and .mcps-secrets holds no value for it.
 export const nameBlockOf = (file: string): string => `write your name as ${CLIENT_NAME.keyName}=<name> in ${file}, then run /alfred-tools:update`;
 
+// What a name line finding tells the user to do after writing the name, by what waits for it.
+export const NAME_LINE_NEXT = {
+    move: 'write your name after it, then run /alfred-tools:update',
+    bridge: 'write your name after it - the bridge reads it at each start, so restart the server after you write it',
+    plain: "write your name after it - it is used when atlassian signs in through the shared sign-in (Atlassian's v2 server needs one)",
+} as const;
+
+// Why a key file's name line is wanted, strongest first: a move onto the bridge form waits for the name, the bridge form reads it at
+// each start, and a plain or keyed entry uses it only once it signs in through the shared sign-in.
+export const NAME_MODE = { move: 'move', bridge: 'bridge', plain: 'plain' } as const;
+export const NAME_MODE_ORDER: readonly string[] = [NAME_MODE.move, NAME_MODE.bridge, NAME_MODE.plain];
+
 // What it says where the bridge or the key file the move needs cannot be used as they are.
 export const rootIgnoreBlockOf = (reason: string): string => `${reason} - run /alfred-tools:fix (root-ignore) first`;
 export const bridgeEditedBlockOf = (root: string): string => `mcp-bridge.js in ${root} changed since alfred-tools wrote it - run /alfred-tools:fix (helper-stale) first`;

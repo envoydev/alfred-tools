@@ -202,7 +202,7 @@ var SIGN_IN_CLIENT = {
   namedPath: /\/api\/v4\/mcp\/?$/,
   userNamedHost: "mcp.atlassian.com"
 };
-var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--" };
+var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 
 // scripts/entries/client-name.ts
 function needsUserName(url) {

@@ -67,7 +67,7 @@ export const SIGN_IN_CLIENT = {
 // The names a product registers under: Claude Code's own, and mcp-remote's default where no client metadata is given. Neither is the
 // user's, so an Atlassian sign-in holding one inline waits for the name in .mcps-secrets as one holding none does.
 export const PRODUCT_CLIENT_NAMES: readonly string[] = ['Claude Code', 'MCP CLI Proxy'];
-export const CLIENT_NAME = { flag: '--client-name', keyName: 'ATLASSIAN_CLIENT_NAME', end: '--' } as const;
+export const CLIENT_NAME = { flag: '--client-name', keyName: 'ATLASSIAN_CLIENT_NAME', end: '--', row: 'atlassian' } as const;
 
 // Characters a client name never holds: cmd.exe acts on & | < > ^ % outside quotes, and on ! where delayed expansion is on, and the escaped quotes of the JSON flip
 // its quote state inside `cmd /c npx ...` (Windows); a double quote and a control character have no place in a name either.
