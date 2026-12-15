@@ -7,7 +7,7 @@
   "searchModel": "haiku",
   "passScore": 90,
   "scoring": "on",
-  "scoringEnd": "rounds",
+  "scoringEnd": "level",
   "scoringRounds": 3,
   "scoringStall": 3
 }
