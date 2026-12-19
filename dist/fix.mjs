@@ -45,9 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs35 = __require("node:fs");
+    var fs36 = __require("node:fs");
     var os3 = __require("node:os");
-    var path36 = __require("node:path");
+    var path37 = __require("node:path");
     var crypto3 = __require("node:crypto");
     var HELPER_VERSION4 = 7;
     var SECRETS2 = ".mcps-secrets";
@@ -65,7 +65,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs35.readFileSync(file);
+        buf = fs36.readFileSync(file);
       } catch {
         return null;
       }
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf2(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path36.join(home, ".alfred-tools"), path36.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path36.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path37.join(home, ".alfred-tools"), path37.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path37.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto3.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -123,7 +123,7 @@ var require_mcp_headers = __commonJS({
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf2(__dirname, extraRoot ? path36.resolve(extraRoot) : null, home);
+      const files = chainOf2(__dirname, extraRoot ? path37.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -156,9 +156,9 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs35 = __require("node:fs");
+    var fs36 = __require("node:fs");
     var os3 = __require("node:os");
-    var path36 = __require("node:path");
+    var path37 = __require("node:path");
     var { spawn } = __require("node:child_process");
     var BRIDGE_VERSION4 = 8;
     var NEEDS_HELPER = 4;
@@ -281,7 +281,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path36.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path37.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -334,7 +334,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path36.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path37.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -348,20 +348,20 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists2) {
-      const base = path36.win32.basename(command).toLowerCase();
+      const base = path37.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists2(path36.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists2(path37.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists: exists2 } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path36.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path37.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists2 || fs35.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists2 || fs36.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -391,14 +391,14 @@ var require_mcp_bridge = __commonJS({
       const parsed = parseClientName(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path36.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path37.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
       const name = cleanedName2(found.value);
       if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
       const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
       const tail = [...parsed.args, CLIENT_FLAG, metadata];
-      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs35.existsSync) : { command: parsed.command, args: tail };
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs36.existsSync) : { command: parsed.command, args: tail };
       return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
     }
     var fail = (text, code = EXIT.failed) => {
@@ -488,7 +488,7 @@ var clone = (value) => structuredClone(value);
 var deepEqual = (left, right) => JSON.stringify(sortKeys(left)) === JSON.stringify(sortKeys(right));
 
 // scripts/fix/command.ts
-import path35 from "node:path";
+import path36 from "node:path";
 
 // scripts/inventory/inventory.ts
 import fs11 from "node:fs";
@@ -810,38 +810,38 @@ function maskCredentials(entry, row) {
   return out;
 }
 var childAt = (node, segment) => Array.isArray(node) ? node[Number(segment)] : isRecord(node) ? node[String(segment)] : void 0;
-var valueAt = (node, path36) => path36.reduce(childAt, node);
+var valueAt = (node, path37) => path37.reduce(childAt, node);
 function restore(entry, source, row) {
   const kept = maskCredentials(source || {}, row);
   const sourceArgs = source && Array.isArray(source.args) ? source.args : [];
   const used = /* @__PURE__ */ new Set();
   let error = null;
-  const fill2 = (node, path36) => {
+  const fill2 = (node, path37) => {
     if (typeof node === "string") {
       if (!node.includes(MARKER)) return node;
-      if (path36.length === 2 && path36[0] === "args") {
+      if (path37.length === 2 && path37[0] === "args") {
         const j = (kept.args || []).findIndex((keptArg, i) => !used.has(i) && keptArg === node);
         if (j < 0) {
-          error = error || `args[${path36[1]}] holds a kept value the registration no longer has`;
+          error = error || `args[${path37[1]}] holds a kept value the registration no longer has`;
           return node;
         }
         used.add(j);
         return sourceArgs[j];
       }
-      if (valueAt(kept, path36) !== node) {
-        error = error || `${path36.join(".")} holds a kept value the registration no longer has`;
+      if (valueAt(kept, path37) !== node) {
+        error = error || `${path37.join(".")} holds a kept value the registration no longer has`;
         return node;
       }
-      return valueAt(source, path36);
+      return valueAt(source, path37);
     }
-    fillChildren(node, path36);
+    fillChildren(node, path37);
     return node;
   };
-  const fillChildren = (node, path36) => {
+  const fillChildren = (node, path37) => {
     if (Array.isArray(node)) node.forEach((item, i) => {
-      node[i] = fill2(item, [...path36, i]);
+      node[i] = fill2(item, [...path37, i]);
     });
-    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill2(value, [...path36, key]);
+    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill2(value, [...path37, key]);
   };
   const out = structuredClone(entry);
   fillChildren(out, []);
@@ -1278,8 +1278,8 @@ function signInFormOf(url, root2, catalog, context) {
   return { type: "stdio", ...launch, env };
 }
 function bridgedSignIn(npxArgs, place) {
-  const path36 = pathFor(place.platform).join(place.root, FILES.bridge);
-  return { type: "stdio", command: NODE_COMMAND, args: clientNameArgs({ path: path36, keyName: CLIENT_NAME.keyName, globalRoot: place.globalRoot }, "npx", npxArgs), env: place.env };
+  const path37 = pathFor(place.platform).join(place.root, FILES.bridge);
+  return { type: "stdio", command: NODE_COMMAND, args: clientNameArgs({ path: path37, keyName: CLIENT_NAME.keyName, globalRoot: place.globalRoot }, "npx", npxArgs), env: place.env };
 }
 function signInMetadataOf(url) {
   return SIGN_IN_CLIENT.namedPath.test(url.split(/[?#]/)[0] ?? url) ? SIGN_IN_CLIENT.named : SIGN_IN_CLIENT.nameless;
@@ -2814,8 +2814,8 @@ function makeTempDir() {
 }
 
 // scripts/fix/fix.ts
-import fs34 from "node:fs";
-import path34 from "node:path";
+import fs35 from "node:fs";
+import path35 from "node:path";
 
 // scripts/apply/run.ts
 import fs20 from "node:fs";
@@ -3941,7 +3941,8 @@ var FIX_ID = {
   helperForeignFile: "helper-foreign-file",
   helperMissing: "helper-missing",
   signInName: "sign-in-name",
-  atlassianV2: "atlassian-v2"
+  atlassianV2: "atlassian-v2",
+  serenaLanguageServers: "serena-empty-language-servers"
 };
 var DRIFT_SETTLING = ["restore", "keep", "drop"];
 var LAUNCHER_SCOPES = ["local", "user"];
@@ -3956,6 +3957,9 @@ var CSHARP_SERVER = { command: "csharp-ls", folder: [".dotnet", "tools"], runtim
 var SWITCH_FLAGS = /* @__PURE__ */ new Map([["--detect", "detect"], ["--questions", "questions"], ["--json", "json"]]);
 var VALUE_FLAGS = /* @__PURE__ */ new Map([["--apply", "apply"], ["--only", "only"], ["--input", "input"], ["--project", "project"], ["--tmp", "tmp"], ["--data", "data"]]);
 var ATLASSIAN_V1 = { row: "atlassian", host: "mcp.atlassian.com", pathPrefix: "/v1/" };
+var SERENA_PROJECT_FILES = ["project.local.yml", "project.yml"];
+var LANGUAGE_BY_EXTENSION = /* @__PURE__ */ new Map([[".cs", "csharp"], [".ts", "typescript"], [".tsx", "typescript"], [".js", "typescript"], [".py", "python"], [".go", "go"], [".rs", "rust"], [".java", "java"]]);
+var LANGUAGE_MIN_FILES = 5;
 
 // scripts/fix/common.ts
 var fixOf = (context, id) => context.catalog.fixes.find((fixRow) => fixRow.id === id);
@@ -7063,6 +7067,114 @@ function startTimeoutDetect(context) {
 }
 var startTimeoutSteps = (finding2) => [settingsEnvStep(finding2.name)];
 
+// scripts/fix/serena-language-servers.ts
+import fs33 from "node:fs";
+import path34 from "node:path";
+import { spawnSync as spawnSync8 } from "node:child_process";
+var KEY2 = /^language_servers[ \t]*:(.*?)(\r?)$/;
+var SERENA_FOLDER2 = ".serena";
+var GIT_LIST_LIMIT = 256 * 1024 * 1024;
+var readText3 = (file) => {
+  try {
+    return fs33.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+function linesOf2(text) {
+  const out = [];
+  const pattern = /([^\n]*?)(\r?\n|$)/g;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    const [whole, body = "", ending = ""] = match;
+    if (whole === "") break;
+    out.push([body, ending]);
+  }
+  return out;
+}
+function locate2(lines) {
+  const at2 = lines.findIndex(([body]) => KEY2.test(body));
+  const keyLine = lines[at2];
+  if (!keyLine) return null;
+  const [, raw = ""] = KEY2.exec(keyLine[0]) ?? [];
+  const first = raw.replace(/\s+#.*$/, "").trim();
+  const comment = (/\s+#.*$/.exec(raw) ?? [""])[0];
+  let end = at2 + 1;
+  let value = first;
+  if (first.startsWith("[") && !first.includes("]")) {
+    while (end < lines.length && !(lines[end] ?? ["", ""])[0].includes("]")) {
+      value += (lines[end] ?? ["", ""])[0].replace(/(^|\s)#.*$/, "").trim();
+      end += 1;
+    }
+    if (end < lines.length) {
+      value += (lines[end] ?? ["", ""])[0].replace(/(^|\s)#.*$/, "").trim();
+      end += 1;
+    }
+  }
+  return { at: at2, end, value, comment: end === at2 + 1 ? comment : "" };
+}
+function stateOf(file) {
+  const text = readText3(file);
+  if (text === null) return "absent";
+  const found = locate2(linesOf2(stripBom(text)));
+  if (!found) return "absent";
+  return /^\[\s*\]$/.test(found.value) ? "empty" : "set";
+}
+function projectFolders(context) {
+  const project = context.inventory.project;
+  const homed = /* @__PURE__ */ new Set();
+  for (const registration of context.inventory.registrations || []) {
+    if (registration.rowId !== "serena" || !isManaged(registration) || registration.scope === "inherited") continue;
+    const home = registration.entry && registration.entry.env && registration.entry.env.SERENA_HOME;
+    if (home && folderState(configOf(home), home) === "same") homed.add(destinationOf(project, home));
+  }
+  return homed.size ? [...homed] : [path34.join(project, SERENA_FOLDER2)];
+}
+function serenaLanguageServersDetect(context) {
+  const out = [];
+  for (const folder of projectFolders(context)) {
+    const files = SERENA_PROJECT_FILES.map((name) => path34.join(folder, name));
+    const setBy = files.find((file) => stateOf(file) !== "absent");
+    if (!setBy || stateOf(setBy) !== "empty") continue;
+    out.push({ id: FIX_ID.serenaLanguageServers, name: setBy, scope: null, file: setBy, found: `${setBy} leaves language_servers an empty list - serena starts no language server, so every symbol tool fails` });
+  }
+  return out;
+}
+function languagesOf(project) {
+  const listed = spawnSync8("git", ["ls-files", "-z"], { cwd: project, encoding: "utf8", maxBuffer: GIT_LIST_LIMIT, windowsHide: true });
+  if (listed.error || listed.status !== 0) return `git could not list the tracked files in ${project}`;
+  const counts = /* @__PURE__ */ new Map();
+  for (const name of listed.stdout.split("\0")) {
+    const language = LANGUAGE_BY_EXTENSION.get(path34.extname(name).toLowerCase());
+    if (language) counts.set(language, (counts.get(language) ?? 0) + 1);
+  }
+  const order = [...new Set(LANGUAGE_BY_EXTENSION.values())];
+  return order.filter((language) => (counts.get(language) ?? 0) >= LANGUAGE_MIN_FILES).sort((left, right) => (counts.get(right) ?? 0) - (counts.get(left) ?? 0));
+}
+function serenaLanguageServersFix(finding2, context) {
+  const file = fieldOf(finding2, "file");
+  if (stateOf(file) !== "empty") return { ok: true, restart: false, detail: `${file}: language_servers is not an empty list any more - nothing changed` };
+  const languages = languagesOf(context.inventory.project);
+  if (typeof languages === "string") return { ok: false, detail: languages };
+  if (!languages.length) return { ok: true, detail: `no language with ${LANGUAGE_MIN_FILES} or more tracked files - nothing changed` };
+  try {
+    const text = readText3(file) ?? "";
+    const lines = linesOf2(text);
+    const found = locate2(lines.map(([body, ending], index) => [index === 0 ? stripBom(body) : body, ending]));
+    if (!found) return { ok: true, restart: false, detail: `${file}: no language_servers key - nothing changed` };
+    const last = lines[found.end - 1] ?? ["", eolOf(text)];
+    const bom = text.length !== stripBom(text).length && found.at === 0 ? text.slice(0, 1) : "";
+    const next = lines.flatMap(([body, ending], index) => {
+      if (index === found.at) return [`${bom}language_servers: [${languages.join(", ")}]${found.comment}${last[1]}`];
+      return index > found.at && index < found.end ? [] : [body + ending];
+    }).join("");
+    replaceFile(file, next, fs33.statSync(file).mode & 511);
+    return { ok: true, detail: `set language_servers to [${languages.join(", ")}] in ${file}` };
+  } catch (caught) {
+    return { ok: false, detail: `could not write ${file}: ${errorMessage(caught)}` };
+  }
+}
+
 // scripts/fix/fix-functions.ts
 var DETECTORS = /* @__PURE__ */ new Map([
   ["rootMoveDetect", rootMoveDetect],
@@ -7104,7 +7216,8 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["projectRelativePathDetect", projectRelativePathDetect],
   ["mcpOrderDetect", mcpOrderDetect],
   ["helperChildFolderDetect", helperChildFolderDetect],
-  ["macosConfigDetect", macosConfigDetect]
+  ["macosConfigDetect", macosConfigDetect],
+  ["serenaLanguageServersDetect", serenaLanguageServersDetect]
 ]);
 var REGISTRATION_FIXES = /* @__PURE__ */ new Map([
   ["rootRepointFix", rootRepointFix],
@@ -7136,7 +7249,8 @@ var MACHINE_FIXES = /* @__PURE__ */ new Map([
   ["helperMissingFix", helperMissingFix],
   ["helperStaleFix", helperStaleFix],
   ["rootIgnoreFix", rootIgnoreFix],
-  ["mcpOrderFix", mcpOrderFix]
+  ["mcpOrderFix", mcpOrderFix],
+  ["serenaLanguageServersFix", serenaLanguageServersFix]
 ]);
 var FILE_STEPS = /* @__PURE__ */ new Map([
   ["serenaBaseModesSteps", serenaBaseModesSteps],
@@ -7153,9 +7267,9 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
 ]);
 
 // scripts/fix/context-move.ts
-import fs33 from "node:fs";
+import fs34 from "node:fs";
 function writeMissingContext(finding2) {
-  if (!finding2.want || fs33.existsSync(finding2.want)) return null;
+  if (!finding2.want || fs34.existsSync(finding2.want)) return null;
   const written = helperMissingFix({ id: FIX_ID.helperMissing, name: finding2.want, scope: null, found: "", path: finding2.want, shipped: "serenaContext" });
   return `${written.ok ? "ok    " : "FAILED"} serena-context: ${written.detail}`;
 }
@@ -7485,7 +7599,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     for (const { moveTo } of moves)
       for (const kind of ["helper", "bridge", "serenaContext"]) {
         if (moveTo === void 0) continue;
-        const file = path34.join(moveTo, FILES[kind]);
+        const file = path35.join(moveTo, FILES[kind]);
         const state = shippedState(kind, file);
         if (state.state !== "lower") continue;
         const written = helperStaleFix({ id: "helper-stale", name: file, scope: null, found: "", path: file, shipped: kind, from: state.number });
@@ -7647,8 +7761,8 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
   }
   if (refetch.length) {
     result.tmp = result.tmp || tmp || makeTempDir();
-    result.fetchFile = writeJob(result.fetchFile || path34.join(result.tmp, "fetch.json"), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
-    log("", ...nextLines(result.fetchFile, JSON.parse(fs34.readFileSync(result.fetchFile, "utf8"))));
+    result.fetchFile = writeJob(result.fetchFile || path35.join(result.tmp, "fetch.json"), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
+    log("", ...nextLines(result.fetchFile, JSON.parse(fs35.readFileSync(result.fetchFile, "utf8"))));
   }
   const after = detectAll({ ...context, inventory: buildInventory({ project: context.inventory.project, env: context.env, data: context.data }) }, { only });
   const told = /* @__PURE__ */ new Set();
@@ -7709,7 +7823,7 @@ function runFixCommand(argv, { env = process.env, out = (line) => process.stdout
 usage: node dist/fix.mjs --detect | --questions | --apply <id,id|all> [--only <x>] [--input key=value] [--project <dir>] [--data <dir>]`);
     return 2;
   }
-  const project = path35.resolve(args.project || process.cwd());
+  const project = path36.resolve(args.project || process.cwd());
   const data = args.data || null;
   const projectInventory = buildInventory({ project, env, data });
   if (!projectInventory.cli || !projectInventory.cli.ok) {

@@ -30,7 +30,7 @@ export const noRootBlockOf = (family: string): string => `no ${family} root fold
 export const FIX_ID = {
     context7KeyEnv: 'context7-key-env', context7AlwaysLoad: 'context7-always-load', sentryAuthEnv: 'sentry-auth-env', keyToLauncher: 'key-to-launcher', retiredServer: 'retired-server', macosConfig: 'macos-config', startTimeout: 'start-timeout',
     serenaContext: 'serena-context', serenaProjectFolder: 'serena-project-folder', listImport: 'list-import', retiredPlugin: 'retired-plugin', lspBinary: 'lsp-binary', readGuard: 'read-guard',
-    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2',
+    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2', serenaLanguageServers: 'serena-empty-language-servers',
 } as const;
 
 // The answers that settle an open client-drift, in the order a line names them: 'leave' is never one.
@@ -67,3 +67,9 @@ export const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, Value
 // connection serves v2's tools, where a client may need to clear its saved client to sign in (docs/sources.md, 'Atlassian -
 // Rovo MCP server'). atlassian-v2 moves an entry to the catalog's v2 URL.
 export const ATLASSIAN_V1 = { row: 'atlassian', host: 'mcp.atlassian.com', pathPrefix: '/v1/' } as const;
+
+// serena-empty-language-servers: the project files serena reads, the local one first (it overrides the other); the extension
+// each language's files carry, in the order a tie is broken by; and how many tracked files make a language count.
+export const SERENA_PROJECT_FILES = ['project.local.yml', 'project.yml'] as const;
+export const LANGUAGE_BY_EXTENSION: ReadonlyMap<string, string> = new Map<string, string>([['.cs', 'csharp'], ['.ts', 'typescript'], ['.tsx', 'typescript'], ['.js', 'typescript'], ['.py', 'python'], ['.go', 'go'], ['.rs', 'rust'], ['.java', 'java']]);
+export const LANGUAGE_MIN_FILES = 5;

@@ -399,6 +399,129 @@ test('data-folder-ignore: a relative folder here with no ignore is found and fix
     finally { w.clean(); }
 });
 
+// ---- serena-empty-language-servers ----------------------------------------------------------------------------------
+
+// a project of `files` tracked by a real git, with each .serena/ file of `serena` written beside them
+function languageProject(files: Record<string, number>, serena: Record<string, string>)
+{
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ls-')));
+    gitInit(dir);
+    for (const [ext, count] of Object.entries(files))
+        for (let i = 0; i < count; i += 1) { fs.mkdirSync(path.join(dir, 'src'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', `f${i}${ext}`), '\n'); }
+    for (const [name, text] of Object.entries(serena)) { fs.mkdirSync(path.join(dir, '.serena'), { recursive: true }); fs.writeFileSync(path.join(dir, '.serena', name), text); }
+    if (Object.keys(files).length) assert.strictEqual(spawnSync('git', ['-C', dir, 'add', 'src']).status, 0);
+    const ctx = ctxFor({ platform: process.platform, project: dir, machine: noMachine({ exists: (p) => fs.existsSync(p), run: C.realMachine().run }) });
+    return { dir, ctx, clean: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('serena-empty-language-servers: an empty list is found; a filled list, no key and no file are not; the local file wins where it sets the key', () =>
+{
+    const cases: [string, Record<string, string>, string | null][] = [
+        ['empty', { 'project.yml': 'project_name: x\nlanguage_servers: []\n' }, 'project.yml'],
+        ['filled', { 'project.yml': 'language_servers: [csharp]\n' }, null],
+        ['block list', { 'project.yml': 'language_servers:\n  - csharp\n' }, null],
+        ['no key', { 'project.yml': 'project_name: x\n# language_servers: []\n' }, null],
+        ['no file', {}, null],
+        ['empty local over filled base', { 'project.yml': 'language_servers: [csharp]\n', 'project.local.yml': 'language_servers: []\n' }, 'project.local.yml'],
+        ['filled local over empty base', { 'project.yml': 'language_servers: []\n', 'project.local.yml': 'language_servers: [python]\n' }, null],
+        ['local without the key over empty base', { 'project.yml': 'language_servers: []\n', 'project.local.yml': 'project_name: y\n' }, 'project.yml'],
+    ];
+    for (const [label, serena, wantFile] of cases)
+    {
+        const p = languageProject({}, serena);
+        try
+        {
+            const found = F.serenaLanguageServersDetect(p.ctx);
+            assert.deepStrictEqual(found.map((f) => [f.id, f.file]), wantFile ? [['serena-empty-language-servers', path.join(p.dir, '.serena', wantFile)]] : [], label);
+            // through the engine: a machine fix, offered
+            if (wantFile) assert.deepStrictEqual(detectAll(p.ctx, { only: 'serena-empty-language-servers' }).found.map((f) => [f.kind, Boolean(f.blocked)]), [['machine', false]], label);
+        }
+        finally { p.clean(); }
+    }
+});
+
+test('serena-empty-language-servers: the fix sets the list from the tracked files, keeps every other byte, and a re-run finds nothing', () =>
+{
+    const text = '# serena project\r\nproject_name: x\r\nlanguage_servers: []  # set by hand\r\nignored_paths: []\r\n';
+    const p = languageProject({ '.cs': 6, '.ts': 5, '.py': 4 }, { 'project.yml': text });
+    try
+    {
+        const [f] = F.serenaLanguageServersDetect(p.ctx) as [Finding];
+        const r = F.serenaLanguageServersFix(f, p.ctx);
+        assert.strictEqual(r.ok, true, r.detail);
+        const file = path.join(p.dir, '.serena', 'project.yml');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), text.replace('language_servers: []', 'language_servers: [csharp, typescript]'));
+        assert.deepStrictEqual(F.serenaLanguageServersDetect(p.ctx), [], 'read back');
+        // a second run changes nothing
+        assert.strictEqual(F.serenaLanguageServersFix(f, p.ctx).ok, true);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), text.replace('language_servers: []', 'language_servers: [csharp, typescript]'));
+    }
+    finally { p.clean(); }
+});
+
+test('serena-empty-language-servers: a multi-line empty flow list is one line after the fix; the file that set the key is the one written', () =>
+{
+    const p = languageProject({ '.go': 7 }, { 'project.yml': 'a: 1\nlanguage_servers: [\n]\nb: 2\n', 'project.local.yml': 'language_servers: [   ]\nc: 3\n' });
+    try
+    {
+        const [f] = F.serenaLanguageServersDetect(p.ctx) as [Finding];
+        assert.strictEqual(f.file, path.join(p.dir, '.serena', 'project.local.yml'));
+        assert.strictEqual(F.serenaLanguageServersFix(f, p.ctx).ok, true);
+        assert.strictEqual(fs.readFileSync(path.join(p.dir, '.serena', 'project.local.yml'), 'utf8'), 'language_servers: [go]\nc: 3\n');
+        assert.strictEqual(fs.readFileSync(path.join(p.dir, '.serena', 'project.yml'), 'utf8'), 'a: 1\nlanguage_servers: [\n]\nb: 2\n', 'the base file is untouched');
+        // with the local key filled, the base file's list is the empty one
+        const [g] = F.serenaLanguageServersDetect(p.ctx);
+        assert.strictEqual(g, undefined);
+    }
+    finally { p.clean(); }
+});
+
+test('serena-empty-language-servers: fewer than 5 files of a language change nothing and the detail says so; only tracked files count', () =>
+{
+    const text = 'language_servers: []\n';
+    const p = languageProject({ '.cs': 3, '.rs': 4 }, { 'project.yml': text });
+    try
+    {
+        // untracked files do not count
+        for (let i = 0; i < 6; i += 1) fs.writeFileSync(path.join(p.dir, `loose${i}.java`), '\n');
+        const [f] = F.serenaLanguageServersDetect(p.ctx) as [Finding];
+        const r = F.serenaLanguageServersFix(f, p.ctx);
+        assert.deepStrictEqual(r, { ok: true, detail: 'no language with 5 or more tracked files - nothing changed' });
+        assert.strictEqual(fs.readFileSync(path.join(p.dir, '.serena', 'project.yml'), 'utf8'), text);
+        // at the boundary: 5 is kept, 4 is not
+        const q = languageProject({ '.java': 5, '.py': 4 }, { 'project.yml': text });
+        try
+        {
+            const [g] = F.serenaLanguageServersDetect(q.ctx) as [Finding];
+            assert.strictEqual(F.serenaLanguageServersFix(g, q.ctx).ok, true);
+            assert.strictEqual(fs.readFileSync(path.join(q.dir, '.serena', 'project.yml'), 'utf8'), 'language_servers: [java]\n');
+        }
+        finally { q.clean(); }
+    }
+    finally { p.clean(); }
+});
+
+test('serena-empty-language-servers: where a managed serena home sets the folder location, the project folder there is read, not the in-tree one', () =>
+{
+    const p = languageProject({ '.ts': 5 }, { 'project.yml': 'language_servers: []\n' });
+    try
+    {
+        const home = path.join(p.dir, 'serena-home');
+        fs.mkdirSync(home);
+        const entry = SERENA_OLD(home);
+        writeMinimalConfig(path.join(home, 'serena_config.yml'), home);
+        const ctx = ctxFor({ platform: process.platform, project: p.dir, registrations: [reg('serena', entry)], machine: noMachine({ exists: (x) => fs.existsSync(x), run: C.realMachine().run }) });
+        // the home's folder for this project holds no project.yml: nothing is found there, and the in-tree file is not read
+        assert.deepStrictEqual(F.serenaLanguageServersDetect(ctx), []);
+        const moved = path.join(home, 'projects', path.basename(p.dir));
+        fs.mkdirSync(moved, { recursive: true });
+        fs.writeFileSync(path.join(moved, 'project.yml'), 'language_servers: []\n');
+        const [f] = F.serenaLanguageServersDetect(ctx) as [Finding];
+        assert.strictEqual(f.file, path.join(moved, 'project.yml'));
+    }
+    finally { p.clean(); }
+});
+
 // ---- npx-cache-entry ------------------------------------------------------------------------------------------------
 
 // npx's folder for one package spec, as npm 11.6.1's libnpmexec names it: sha512 of the spec, hex, the first 16

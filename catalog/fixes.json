@@ -898,6 +898,18 @@
       "steps": "atlassianV2CursorSteps",
       "verifiedOn": "this build: tests/atlassian-v2.test.ts (2026-12-09)",
       "source": "docs/sources.md 'Atlassian - Rovo MCP server' (the support page and README, read 2026-12-09); the user's request, 2026-12-09 ('add usage of atlassian mcp v2, because v1 will be deprecated soon')"
+    },
+    {
+      "id": "serena-empty-language-servers",
+      "upgrade": "0.13.7",
+      "tool": ["serena"],
+      "os": ["darwin", "linux", "win32"],
+      "kind": "machine",
+      "symptom": "a project's serena project.yml (or project.local.yml, which overrides it) leaves language_servers an empty list, so serena starts no language server and every symbol tool fails; the list is set from the project's tracked source files",
+      "detect": "serenaLanguageServersDetect",
+      "fix": "serenaLanguageServersFix",
+      "verifiedOn": "this build: tests/fix.test.ts serena-empty-language-servers (2026-12-19)",
+      "source": "serena's project.py create_language_server_manager and ls_manager.py from_languages (Context7 /oraios/serena, read 2026-12-19)"
     }
   ]
 }

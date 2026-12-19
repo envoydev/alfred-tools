@@ -16,7 +16,7 @@ const isFolder = (folder: string): boolean => { try { return fs.statSync(folder)
 const exists = (target: string): boolean => { try { fs.lstatSync(target); return true; } catch { return false; } };
 
 // The folder a project's .serena goes to: <home>/projects/<the project's folder name>
-function destinationOf(project: string, home: string): string
+export function destinationOf(project: string, home: string): string
 {
     const name = project.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? '';
     return pathApiOf(home).join(home, PROJECTS_FOLDER, name);

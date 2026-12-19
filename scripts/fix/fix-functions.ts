@@ -14,6 +14,7 @@ export * from './atlassian-v2.ts';
 export * from './retired-server.ts';
 export * from './macos-config.ts';
 export * from './start-timeout.ts';
+export * from './serena-language-servers.ts';
 import { appiumSdkEnvDetect, appiumSdkEnvFix, playwrightWebmcpDetect, playwrightWebmcpFix, serenaContextDetect, serenaContextFix, serenaTelemetryDetect, serenaTelemetryFix, serenaWindowsHomeDetect, serenaWindowsHomeFix, tokenSyncDetect, tokenSyncFix, uvxPythonDetect, uvxPythonFix, windowsArmPythonDetect, windowsArmPythonFix, windowsMcpOneDetect, windowsNpxCmdDetect, windowsNpxCmdFix } from './registration.ts';
 import { dataFolderIgnoreDetect, dataFolderIgnoreFix, lspBinaryDetect, lspBinaryFix, npxCacheEntryDetect, npxCacheEntryFix, retiredPluginDetect, retiredPluginFix } from './machine.ts';
 import { helperMissingDetect, helperMissingFix, helperStaleDetect, helperStaleFix, keyToHelperDetect, keyToHelperFix, rootIgnoreDetect, rootIgnoreFix } from './keys.ts';
@@ -30,6 +31,7 @@ import { retiredServerDetect } from './retired-server.ts';
 import { helperForeignFileDetect, helperForeignFileSteps } from './helper-foreign-file.ts';
 import { macosConfigDetect, macosConfigSteps } from './macos-config.ts';
 import { startTimeoutDetect, startTimeoutSteps } from './start-timeout.ts';
+import { serenaLanguageServersDetect, serenaLanguageServersFix } from './serena-language-servers.ts';
 import type { Detector, FileSteps, MachineFix, RegistrationFix } from './types.ts';
 
 // catalog/fixes.json names its `detect`, `fix` and `steps` functions; this is where they are found, each kind in a table of
@@ -75,6 +77,7 @@ export const DETECTORS: ReadonlyMap<string, Detector> = new Map<string, Detector
     ['mcpOrderDetect', mcpOrderDetect],
     ['helperChildFolderDetect', helperChildFolderDetect],
     ['macosConfigDetect', macosConfigDetect],
+    ['serenaLanguageServersDetect', serenaLanguageServersDetect],
 ]);
 export const REGISTRATION_FIXES: ReadonlyMap<string, RegistrationFix> = new Map<string, RegistrationFix>([
     ['rootRepointFix', rootRepointFix],
@@ -107,6 +110,7 @@ export const MACHINE_FIXES: ReadonlyMap<string, MachineFix> = new Map<string, Ma
     ['helperStaleFix', helperStaleFix],
     ['rootIgnoreFix', rootIgnoreFix],
     ['mcpOrderFix', mcpOrderFix],
+    ['serenaLanguageServersFix', serenaLanguageServersFix],
 ]);
 export const FILE_STEPS: ReadonlyMap<string, FileSteps> = new Map<string, FileSteps>([
     ['serenaBaseModesSteps', serenaBaseModesSteps],
