@@ -501,7 +501,7 @@ test('serena-empty-language-servers: fewer than 5 files of a language change not
     finally { p.clean(); }
 });
 
-test('serena-empty-language-servers: where a managed serena home sets the folder location, the project folder there is read, not the in-tree one', () =>
+test('serena-empty-language-servers: where a managed serena home sets the folder location, the folder there is read when it exists, else the in-tree one', () =>
 {
     const p = languageProject({ '.ts': 5 }, { 'project.yml': 'language_servers: []\n' });
     try
@@ -511,13 +511,16 @@ test('serena-empty-language-servers: where a managed serena home sets the folder
         const entry = SERENA_OLD(home);
         writeMinimalConfig(path.join(home, 'serena_config.yml'), home);
         const ctx = ctxFor({ platform: process.platform, project: p.dir, registrations: [reg('serena', entry)], machine: noMachine({ exists: (x) => fs.existsSync(x), run: C.realMachine().run }) });
-        // the home's folder for this project holds no project.yml: nothing is found there, and the in-tree file is not read
-        assert.deepStrictEqual(F.serenaLanguageServersDetect(ctx), []);
+        // the home's folder for this project is not there: serena falls back to the project's own .serena, which is read
+        const [inTree] = F.serenaLanguageServersDetect(ctx) as [Finding];
+        assert.strictEqual(inTree.file, path.join(p.dir, '.serena', 'project.yml'));
+        assert.strictEqual(F.serenaLanguageServersDetect(ctx).length, 1);
         const moved = path.join(home, 'projects', path.basename(p.dir));
         fs.mkdirSync(moved, { recursive: true });
         fs.writeFileSync(path.join(moved, 'project.yml'), 'language_servers: []\n');
-        const [f] = F.serenaLanguageServersDetect(ctx) as [Finding];
-        assert.strictEqual(f.file, path.join(moved, 'project.yml'));
+        // the home's folder is there: serena reads it, and the in-tree file is not read
+        const found = F.serenaLanguageServersDetect(ctx);
+        assert.deepStrictEqual(found.map((f) => f.file), [path.join(moved, 'project.yml')]);
     }
     finally { p.clean(); }
 });

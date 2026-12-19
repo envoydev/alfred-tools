@@ -7074,6 +7074,13 @@ import { spawnSync as spawnSync8 } from "node:child_process";
 var KEY2 = /^language_servers[ \t]*:(.*?)(\r?)$/;
 var SERENA_FOLDER2 = ".serena";
 var GIT_LIST_LIMIT = 256 * 1024 * 1024;
+var isFolder2 = (folder) => {
+  try {
+    return fs33.statSync(folder).isDirectory();
+  } catch {
+    return false;
+  }
+};
 var readText3 = (file) => {
   try {
     return fs33.readFileSync(file, "utf8");
@@ -7122,13 +7129,17 @@ function stateOf(file) {
 }
 function projectFolders(context) {
   const project = context.inventory.project;
-  const homed = /* @__PURE__ */ new Set();
+  const inTree = path34.join(project, SERENA_FOLDER2);
+  const folders = /* @__PURE__ */ new Set();
   for (const registration of context.inventory.registrations || []) {
     if (registration.rowId !== "serena" || !isManaged(registration) || registration.scope === "inherited") continue;
     const home = registration.entry && registration.entry.env && registration.entry.env.SERENA_HOME;
-    if (home && folderState(configOf(home), home) === "same") homed.add(destinationOf(project, home));
+    if (home && folderState(configOf(home), home) === "same") {
+      const homed = destinationOf(project, home);
+      folders.add(isFolder2(homed) ? homed : inTree);
+    }
   }
-  return homed.size ? [...homed] : [path34.join(project, SERENA_FOLDER2)];
+  return folders.size ? [...folders] : [inTree];
 }
 function serenaLanguageServersDetect(context) {
   const out = [];

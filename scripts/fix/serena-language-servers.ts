@@ -17,6 +17,7 @@ const KEY = /^language_servers[ \t]*:(.*?)(\r?)$/;
 const SERENA_FOLDER = '.serena';
 const GIT_LIST_LIMIT = 256 * 1024 * 1024;
 
+const isFolder = (folder: string): boolean => { try { return fs.statSync(folder).isDirectory(); } catch { return false; } };
 const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
 // The lines of a text with their endings: [[body, eol]].
@@ -69,19 +70,25 @@ function stateOf(file: string): 'absent' | 'empty' | 'set'
     return /^\[\s*\]$/.test(found.value) ? 'empty' : 'set';
 }
 
-// The folders whose project files serena reads for this project: where a managed serena's home sets the folder location,
-// its folder for the project there, else the project's own .serena.
+// The folders whose project files serena reads for this project. serena uses the folder a managed home's
+// project_serena_folder_location names when that folder exists, else the project's own .serena (Context7 /oraios/serena,
+// 'Per-Project Serena Folder Location'), so an in-tree folder that serena-project-folder left in place is the one read.
 function projectFolders(context: FixCtx): string[]
 {
     const project = context.inventory.project;
-    const homed = new Set<string>();
+    const inTree = path.join(project, SERENA_FOLDER);
+    const folders = new Set<string>();
     for (const registration of context.inventory.registrations || [])
     {
         if (registration.rowId !== 'serena' || !isManaged(registration) || registration.scope === 'inherited') continue;
         const home = registration.entry && registration.entry.env && registration.entry.env.SERENA_HOME;
-        if (home && serenaConfig.folderState(serenaConfig.configOf(home), home) === 'same') homed.add(destinationOf(project, home));
+        if (home && serenaConfig.folderState(serenaConfig.configOf(home), home) === 'same')
+        {
+            const homed = destinationOf(project, home);
+            folders.add(isFolder(homed) ? homed : inTree);
+        }
     }
-    return homed.size ? [...homed] : [path.join(project, SERENA_FOLDER)];
+    return folders.size ? [...folders] : [inTree];
 }
 
 export function serenaLanguageServersDetect(context: FixCtx): Finding[]
