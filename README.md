@@ -33,8 +33,8 @@ claude plugin marketplace add envoydev/plugins-marketplaces
 claude plugin install alfred-tools@envoydev
 ```
 
-It needs Node 26 or newer, any 26.x release (since 0.9.0; 0.8.0 and older ran on Node 20.19) and the `claude` CLI on
-your `PATH`. appium-mcp itself asks for Node 26.12.1 or newer on the 26 line: on an older 26.x npm prints an engine
+It needs Node 26 or newer, any 26.x release (0.9.0 to 0.13.7 asked for 26.13; 0.8.0 and older ran on Node 20.19) and
+the `claude` CLI on your `PATH`. appium-mcp itself asks for Node 26.12.1 or newer on the 26 line: on an older 26.x npm prints an engine
 warning and the server still starts, unless your npm sets `engine-strict`.
 The plugin is listed in the `envoydev` marketplace
 ([envoydev/plugins-marketplaces](https://github.com/envoydev/plugins-marketplaces)); it works the same with or without
