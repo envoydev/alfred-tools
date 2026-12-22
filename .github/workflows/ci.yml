@@ -27,6 +27,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [26]
+        # Two more legs on the floor, every step: the dist smoke does not reach every code path, and @types/node 26.6.6
+        # does not guard the floor, so only a run on 26.0.0 shows a newer API. Windows has one too, for the exit bug
+        # that Node has there until 26.7.0 (scripts/core/exit.ts). Their node differs from the list's, so include adds
+        # legs and overwrites none.
+        include:
+          - os: ubuntu-latest
+            node: 26.0.0
+          - os: windows-latest
+            node: 26.0.0
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -37,7 +47,7 @@ jobs:
       # No lockfile is tracked: the build tools are pinned exactly in package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: ${{ matrix.node }}
           package-manager-cache: false
 
       - name: npm install
@@ -83,7 +93,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13.0
+          node-version: 26.0.0
           package-manager-cache: false
 
       - name: node tests/dist-smoke.mjs

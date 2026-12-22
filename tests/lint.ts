@@ -90,7 +90,7 @@ for (const file of commandFiles)
     if (!isManualCommand(fs.readFileSync(file, 'utf8')))
         problems.push(`commands/${path.basename(file)}: no 'disable-model-invocation: true' in its frontmatter`);
 
-// The bundles in dist/ run on Node 26.13 and newer: the old-Node note (OLD_NODE, tests/lint-rules.ts) comes before the
+// The bundles in dist/ run on Node 26 and newer: the old-Node note (OLD_NODE, tests/lint-rules.ts) comes before the
 // first script call in the body (the frontmatter, allowed-tools included, is skipped, as the CALL check skips it).
 for (const file of commandFiles)
 {

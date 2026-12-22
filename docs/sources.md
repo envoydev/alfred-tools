@@ -255,7 +255,8 @@ Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
 - `appium-mcp` 2.1.3 - CONFIRMED from the tarball: bin `appium-mcp`; `NO_UI`, `ALLOW_REMOTE_APP_URLS`,
   `REMOTE_SERVER_URL_ALLOW_REGEX`, `SCREENSHOTS_DIR` and `PAGE_SOURCES_DIR` are still read in `dist`. 2.0.0 is a major
   release: WebDriver 10 and `engines.node` `>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1`
-  (https://github.com/appium/appium-mcp/releases/tag/v2.0.0); this plugin's own floor, Node 26.13, meets it. `npm audit`
+  (https://github.com/appium/appium-mcp/releases/tag/v2.0.0). This plugin's floor (Node 26.0 since 2026-12-22) is below
+  that: on 26.0.0 npm prints `EBADENGINE` and the server still starts (measured 2026-12-22). `npm audit`
   at the cut-off: 6 high, all through one advisory (`ws`, GHSA-37g9-w4hg-h9qr), 0 critical, over 1092 dependencies.
   1.99.3 at its own cut-off had 1 critical (`cross-spawn`, GHSA-ghv9-86vm-4v8m, command injection on Windows) and 20
   high over 1177.
@@ -1878,9 +1879,30 @@ locally). Pinned `esbuild` 0.28.2 (`npm view esbuild@0.28.2`, modified 2026-08-0
 ## Node 26 - the development Node (read 2026-11-24)
 
 - Node 26 became LTS ('Lithium') with v26.13.0 on 2026-10-28; v26.13.1 followed on 2026-11-10 -
-  https://nodejs.org/dist/index.json (the `lts` field). So `engines` reads `>=26.13.0` and CI's checks job sets up
-  `26`. The run-time floor is the same Node 26.13 (the user's ruling, 2026-11-24: 'I want users to use Node 26'):
-  esbuild's `target` is `node26` and the `node26` CI job runs the dist smoke on 26.13.0.
+  https://nodejs.org/dist/index.json (the `lts` field). CI's checks job sets up `26`. The user's ruling,
+  2026-11-24: 'I want users to use Node 26' - the floor was then 26.13.0, until 2026-12-22.
+- The floor is Node 26.0.0, for running and developing (the user's ruling, 2026-12-22: 'run this project current and
+  as installed for any node version of 26.*'). v26.0.0 is dated 2026-05-05 (https://nodejs.org/dist/index.json).
+  `engines` reads `>=26.0.0`, esbuild's `target` is `node26`, the `node26` CI job runs the dist smoke on 26.0.0, and
+  two more `checks` legs run every step on 26.0.0, on Ubuntu and on Windows.
+- Measured 2026-12-22, macOS arm64, nodejs.org builds:
+  - `node tests/dist-smoke.mjs` passes on 26.0.0, 26.1.0, 26.4.0, 26.8.0, 26.12.1, 26.13.0 and 26.15.1.
+  - On 26.0.0 (npm 11.12.1) `npm install`, typecheck, lint, build:check, validate, kit:check and the full `npm test`
+    pass (1446 tests: 1442 pass, 4 skipped, 0 fail), and CI's
+    `npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.325` works.
+  - Started through `npx` on 26.0.0, `appium-mcp@2.1.3`, `@playwright/mcp@0.0.86`, `@upstash/context7-mcp@4.9.2` and
+    `@sentry/mcp-server@0.51.0` all answer `initialize`; appium-mcp prints npm's `EBADENGINE` warning first.
+- Windows: `fetch` then `process.exit()` can abort with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING),
+  file src\win\async.c` - https://github.com/nodejs/node/issues/56645, fixed by
+  https://github.com/nodejs/node/pull/61999 in 26.7.0 (2026-08-05, CHANGELOG_V26). Not reproduced here.
+  `scripts/core/exit.ts` therefore sets `process.exitCode` and lets an async entry end by itself, with an unref'd
+  2-second timer that calls `process.exit()` when a handle stays open.
+- `fs.cpSync` before 26.9.0 copies a 0700 folder as 0755. `moveRootFile` (`scripts/apply/file-steps.ts`) sets the
+  source's mode on the copy it makes across devices (seen on 26.0.0, macOS).
+- `fs.cpSync` before 26.10.0 does not apply `errorOnExist` to a folder already at the target: it merges into it
+  silently, and throws only for a file that is there (seen on 26.0.0, macOS). `serena-folder-move.ts` is safe: its step
+  copies only when nothing is at the target.
+- Windows and Linux on 26.0.0 are not measured yet: the two CI legs prove them.
 - `@types/node` 26.6.6 was published 2026-10-28 and is the `ts6.0` dist-tag (`npm view @types/node`).
 - npm 11.20.0 (with Node 26.13.0) does not run an install script it has not been told to allow: `npm install` prints
   `npm warn install-scripts esbuild@0.28.2 (postinstall: node install.js)` and goes on. esbuild still builds without

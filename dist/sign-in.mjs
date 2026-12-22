@@ -35,15 +35,34 @@ function blockingStdio(streams = [process.stdout, process.stderr]) {
   }
 }
 
+// scripts/core/constants.ts
+var PATH_LIST_SEPARATOR = ";";
+var DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+var PATH_SEPARATOR_PATTERN = /[\\/]/;
+var QUOTED_PATH_ENTRY_PATTERN = /^"(.*)"$/;
+var SHIM_FILE_PATTERN = /\.(?:cmd|bat)$/i;
+var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
+var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
+var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
+var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
+var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+var EXIT_GRACE_MS = 2e3;
+var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
+var MCP_JSON = ".mcp.json";
+
 // scripts/core/exit.ts
 function exitWhenSettled(result, script) {
   void result.then(
-    (code) => process.exit(code),
+    (code) => endWith(code),
     (error) => {
       console.error(`${script}: ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(1);
+      endWith(1);
     }
   );
+}
+function endWith(code) {
+  process.exitCode = code;
+  setTimeout(() => process.exit(), EXIT_GRACE_MS).unref();
 }
 
 // scripts/sign-in/effects.ts
@@ -56,22 +75,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-
-// scripts/core/constants.ts
-var PATH_LIST_SEPARATOR = ";";
-var DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
-var PATH_SEPARATOR_PATTERN = /[\\/]/;
-var QUOTED_PATH_ENTRY_PATTERN = /^"(.*)"$/;
-var SHIM_FILE_PATTERN = /\.(?:cmd|bat)$/i;
-var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
-var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
-var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
-var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
-var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
-var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
-var MCP_JSON = ".mcp.json";
-
-// scripts/core/account.ts
 var homeDir = (env = process.env) => env.HOME || env.USERPROFILE || os.homedir();
 var accountFile = (env = process.env) => env.CLAUDE_CONFIG_DIR ? path.join(path.resolve(env.CLAUDE_CONFIG_DIR), ".claude.json") : path.join(homeDir(env), ".claude.json");
 function projectKey(dir) {

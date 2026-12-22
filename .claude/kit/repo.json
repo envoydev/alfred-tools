@@ -127,7 +127,7 @@
       "keep_js": [
         {
           "path": "tests/dist-smoke.mjs",
-          "reason": "(a) the CI node26 job runs it on Node 26.13.0 with no npm install (.github/workflows/ci.yml, node26 job; AGENTS.md Commands)"
+          "reason": "(a) the CI node26 job runs it on Node 26.0.0 with no npm install (.github/workflows/ci.yml, node26 job; AGENTS.md Commands)"
         },
         {
           "path": "tests/dist-world.mjs",
@@ -135,7 +135,7 @@
         }
       ],
       "notes": [
-        "ES modules in TypeScript, run by Node's type stripping (engines >=26.13.0): erasable syntax only, and an import names its file with its .ts extension. tests/dist-smoke.mjs and tests/dist-world.mjs stay JavaScript under // @ts-check (keep_js).",
+        "ES modules in TypeScript, run by Node's type stripping (engines >=26.0.0): erasable syntax only, and an import names its file with its .ts extension. tests/dist-smoke.mjs and tests/dist-world.mjs stay JavaScript under // @ts-check (keep_js).",
         "scripts/copied/ is CommonJS that a root runs outside the plugin, byte for byte, and tests/matrix/fixtures holds copies a test reads as data: both are left as they are, never scored and never converted.",
         "npm test reads only the top level of tests/ (node --test tests/*.test.ts); tests/matrix and tests/proof run by their own scripts (npm run matrix, npm run proof).",
         "npm run lint is tests/lint.ts, the repo's own lint script; there is no lint or format config file.",

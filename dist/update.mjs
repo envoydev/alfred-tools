@@ -487,15 +487,49 @@ function sortKeys(value) {
 var clone = (value) => structuredClone(value);
 var deepEqual = (left, right) => JSON.stringify(sortKeys(left)) === JSON.stringify(sortKeys(right));
 
+// scripts/core/constants.ts
+var PATH_LIST_SEPARATOR = ";";
+var DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+var PATH_SEPARATOR_PATTERN = /[\\/]/;
+var QUOTED_PATH_ENTRY_PATTERN = /^"(.*)"$/;
+var SHIM_FILE_PATTERN = /\.(?:cmd|bat)$/i;
+var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
+var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
+var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
+var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
+var WHICH_EXTENSIONS = ["", ".exe", ".cmd", ".bat"];
+var SHELL_RUN_PATTERN = /^(npm|npx)$/;
+var CLI_TIMEOUT_MS = 12e4;
+var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+var EXIT_GRACE_MS = 2e3;
+var BRIDGE_WHY = "fills a hosted URL or starts a stdio server with its key from .mcps-secrets each time the server starts";
+var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
+var ROOT_NAME = ".alfred-tools";
+var FORMER_ROOT_NAME = ".preferred-tools";
+var ALFRED_DATA = ".alfred";
+var RECOMMENDED_SUFFIX = " (Recommended)";
+var CHOICE = { own: "own", manage: "manage", add: "add" };
+var MCP_JSON = ".mcp.json";
+var LSP_JSON = ".lsp.json";
+var GITIGNORE_FILE = ".gitignore";
+var PACKAGE_JSON = "package.json";
+var FETCH_FILE = "fetch.json";
+var ALL_SCOPES = ["local", "project", "user"];
+var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
+
 // scripts/core/exit.ts
 function exitWhenSettled(result, script) {
   void result.then(
-    (code) => process.exit(code),
+    (code) => endWith(code),
     (error) => {
       console.error(`${script}: ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(1);
+      endWith(1);
     }
   );
+}
+function endWith(code) {
+  process.exitCode = code;
+  setTimeout(() => process.exit(), EXIT_GRACE_MS).unref();
 }
 
 // scripts/update/command.ts
@@ -513,37 +547,6 @@ import path2 from "node:path";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-// scripts/core/constants.ts
-var PATH_LIST_SEPARATOR = ";";
-var DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
-var PATH_SEPARATOR_PATTERN = /[\\/]/;
-var QUOTED_PATH_ENTRY_PATTERN = /^"(.*)"$/;
-var SHIM_FILE_PATTERN = /\.(?:cmd|bat)$/i;
-var SHIM_NAME_PATTERN = /^(?:(?:npm|npx|pnpm|yarn)|.*\.(?:cmd|bat))$/i;
-var CMD_PROGRAM_PATTERN = /^cmd(\.exe)?$/i;
-var CMD_RUN_FLAG_PATTERN = /^\/c$/i;
-var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
-var WHICH_EXTENSIONS = ["", ".exe", ".cmd", ".bat"];
-var SHELL_RUN_PATTERN = /^(npm|npx)$/;
-var CLI_TIMEOUT_MS = 12e4;
-var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
-var BRIDGE_WHY = "fills a hosted URL or starts a stdio server with its key from .mcps-secrets each time the server starts";
-var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
-var ROOT_NAME = ".alfred-tools";
-var FORMER_ROOT_NAME = ".preferred-tools";
-var ALFRED_DATA = ".alfred";
-var RECOMMENDED_SUFFIX = " (Recommended)";
-var CHOICE = { own: "own", manage: "manage", add: "add" };
-var MCP_JSON = ".mcp.json";
-var LSP_JSON = ".lsp.json";
-var GITIGNORE_FILE = ".gitignore";
-var PACKAGE_JSON = "package.json";
-var FETCH_FILE = "fetch.json";
-var ALL_SCOPES = ["local", "project", "user"];
-var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
-
-// scripts/core/plugin-root.ts
 function findPluginRoot(start) {
   let dir = start;
   for (; ; ) {
@@ -4987,6 +4990,7 @@ function moveRootFile(from, to) {
     } catch (caught) {
       if (errorCode(caught) !== "EXDEV") throw caught;
       fs19.cpSync(from, to, { recursive: true });
+      if (fromStats.isDirectory()) fs19.chmodSync(to, fromStats.mode & 511);
       fs19.rmSync(from, { recursive: true, force: true });
     }
     return { ok: true, detail: `moved ${from} to ${to}` };

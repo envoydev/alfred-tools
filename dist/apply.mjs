@@ -2785,6 +2785,7 @@ function moveRootFile(from, to) {
     } catch (caught) {
       if (errorCode(caught) !== "EXDEV") throw caught;
       fs16.cpSync(from, to, { recursive: true });
+      if (fromStats.isDirectory()) fs16.chmodSync(to, fromStats.mode & 511);
       fs16.rmSync(from, { recursive: true, force: true });
     }
     return { ok: true, detail: `moved ${from} to ${to}` };

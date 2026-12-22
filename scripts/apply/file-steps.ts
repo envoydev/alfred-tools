@@ -322,6 +322,8 @@ export function moveRootFile(from: string, to: string): StepResult
         {
             if (errorCode(caught) !== 'EXDEV') throw caught;
             fs.cpSync(from, to, { recursive: true });
+            // Node 26.0-26.8 copies a 0700 folder, such as the sign-in one, as 0755. Not a link: chmod follows it
+            if (fromStats.isDirectory()) fs.chmodSync(to, fromStats.mode & 0o777);
             fs.rmSync(from, { recursive: true, force: true });
         }
         return { ok: true, detail: `moved ${from} to ${to}` };

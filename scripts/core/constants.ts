@@ -1,5 +1,5 @@
 // The named values core/ reads: how a command is looked up and quoted on Windows, the claude CLI's limits, the names
-// a temp-folder write refuses, and the names several features share: a root folder's, the recommended mark, .mcp.json,
+// a temp-folder write refuses, the grace at an async entry's end, and the names several features share: a root folder's, the recommended mark, .mcp.json,
 // the scope list and the files a step writes or hands on.
 
 // ---- Windows command lines (cmd-line.ts) ----------------------------------------------------------------------------
@@ -27,6 +27,10 @@ export const SHELL_RUN_PATTERN = /^(npm|npx)$/;
 // ---- the claude CLI (claude-cli.ts) ---------------------------------------------------------------------------------
 export const CLI_TIMEOUT_MS = 120000;
 export const CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+
+// ---- the end of an async entry (exit.ts) ------------------------------------------------------------------------------
+// how long a handle that stays open may hold the process after its command settled
+export const EXIT_GRACE_MS = 2000;
 
 // ---- a write into a temp folder (temp-write.ts) ---------------------------------------------------------------------
 // the last parts of a path that name no file
