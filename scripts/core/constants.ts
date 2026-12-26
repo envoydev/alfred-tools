@@ -74,3 +74,6 @@ export const ALL_SCOPES: readonly string[] = ['local', 'project', 'user'];
 // ---- The plugin root (plugin-root.ts) -------------------------------------------------------------------------------
 // The file that marks the plugin's root folder: a bundle in dist/ finds the catalog and the copied files by walking up to it
 export const PLUGIN_MANIFEST = '.claude-plugin/plugin.json';
+
+// a Windows network path, \\server\share or \\?\UNC\..., never the local \\?\C:\ form
+export const NETWORK_PATH = /^\\\\(?:\?\\UNC\\|(?![?.]\\))/i;

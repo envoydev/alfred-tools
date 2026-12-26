@@ -49,7 +49,7 @@ private project names, no absolute local paths, no tokens, nothing from a user's
 
 ```bash
 npm install          # first in a fresh clone: typecheck, lint and test import the pinned typescript
-npm run typecheck    # tsc -p . against the Node 26 types
+npm run typecheck    # tsc -p . against the Node 22.18 types
 npm run lint         # tests/lint.ts - the repo's own rules (allowed-tools, names, types)
 npm run build        # esbuild: scripts/ to the ten bundles in dist/
 npm run build:check  # a fresh in-memory build against dist/ - exit 1 on a difference
@@ -60,8 +60,8 @@ npm run matrix       # real-CLI cases - by hand only, on a throwaway project and
 ```
 
 CI runs `typecheck`, `lint`, `build:check`, `validate`, `test` and `kit:check`, in that order: on Linux, macOS and
-Windows on the runner's current Node 26, and on Linux and Windows on 26.0.0, the run-time floor. A second CI job runs
-`node tests/dist-smoke.mjs` on 26.0.0.
+Windows on the runner's current Node 26, on Linux and Windows on 22.18.0, the run-time floor, on Linux on the current
+Node 24 and on Windows on 24.13.0, which has Windows bugs that later releases fixed. A second CI job, `smoke`, runs `node tests/dist-smoke.mjs` on 22.18.0, 24.0.0 and 26.0.0.
 
 ## Layout
 
@@ -182,8 +182,11 @@ Windows on the runner's current Node 26, and on Linux and Windows on 26.0.0, the
   `node "${CLAUDE_PLUGIN_ROOT}/dist/<entry>.mjs"`, the bundle built from `scripts/<entry>.ts`.
 - **Asks stay within the AskUserQuestion limits** (1-4 questions per call, 2-4 options each). Exactly one option is
   marked `(Recommended)`, listed first, and nothing is applied before the plan is confirmed.
-- **Zero runtime dependencies.** The bundles use Node 26.0 built-ins at run time, the floor `engines` names for
-  developing too. esbuild is a dev dependency, pinned exactly, and only `npm run build` uses it. A plugin's Node dependencies install only with a lockfile and
+- **Zero runtime dependencies.** The bundles use Node 22.18 built-ins at run time, the floor `engines` names for
+  developing too (develop on 24.3 or newer on 24 and on 23.6 or newer on 23: the tests read the warning 24.0-24.2 print
+  when they strip types, and 23 strips none before 23.6).
+  `scripts/` never calls `fs.cpSync` or `fs.rmSync` - `scripts/core/tree.ts` says why, and the lint holds it.
+  esbuild is a dev dependency, pinned exactly, and only `npm run build` uses it. A plugin's Node dependencies install only with a lockfile and
   `--ignore-scripts`, and `claude plugin update` installs none of the new `dependencies` a release adds. So the
   manifest never declares `dependencies`.
 
@@ -224,8 +227,9 @@ far past those dates.
   A case not run is reported as NOT RUN, never implied as passing. Windows-only behaviour is proved on the user's
   Windows VM or reported NOT RUN.
 - **CI runs the same checks, and they run here first** (`.github/workflows/ci.yml`: typecheck, lint, build:check, validate,
-  test, kit:check on Linux, macOS and Windows on the runner's current Node 26, and once more on Linux and Windows on
-  26.0.0, against the Claude Code build pinned there, plus a `node26` job that runs the dist smoke on 26.0.0). Before a push, run those six
+  test, kit:check on Linux, macOS and Windows on the runner's current Node 26, on Linux and Windows on 22.18.0, on Linux
+  on 24 and on Windows on 24.13.0, against the Claude Code build pinned there, plus a `smoke` job that runs the dist smoke on 22.18.0, 24.0.0 and
+  26.0.0). Before a push, run those six
   here in that order and push only when each passes; then watch the remote run to its end - it is what proves Linux and
   Windows (the user's ruling, 2026-11-15). The matrix is not in CI: it stays a by-hand run on a throwaway project.
 - **What only the runner showed** (first CI runs, 2026-11-14): a test that read the real home folder (each test makes

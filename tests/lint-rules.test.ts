@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
 import ts from 'typescript';
-import { CALL, FIRST_CALL, LOCAL_PATH, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES, dataCallProblems, isIndex, isManualCommand, localPathProblem } from './lint-rules.ts';
+import { CALL, FIRST_CALL, LOCAL_PATH, NODE_TREE_CALL, OLD_ENTRY_CALL, OLD_NODE, PLUGIN_ROOT_CALL, WRITES, dataCallProblems, isIndex, isManualCommand, localPathProblem } from './lint-rules.ts';
 
 test('PLUGIN_ROOT_CALL flags a call that skips the plugin root', () =>
 {
@@ -75,11 +75,19 @@ test('FIRST_CALL is the start of a bundle call', () =>
     assert.strictEqual(FIRST_CALL, 'node "${CLAUDE_PLUGIN_ROOT}/dist/');
 });
 
-test('OLD_NODE names the Node 26 floor', () =>
+test('NODE_TREE_CALL catches a call of cpSync or rmSync, never the name in prose or another call', () =>
+{
+    for (const line of ['fs.cpSync(from, to, { recursive: true });', 'rmSync (folder);', 'try { fs.rmSync(file, { force: true }); }'])
+        assert.match(line, NODE_TREE_CALL, line);
+    for (const line of ['copyTree(from, to);', 'fs.rmdirSync(folder);', '// why cpSync and rmSync are not used', 'removeTree(folder);'])
+        assert.doesNotMatch(line, NODE_TREE_CALL, line);
+});
+
+test('OLD_NODE names the Node 22.18 floor', () =>
 {
     assert.strictEqual(
         OLD_NODE,
-        'If a script fails to start with a `SyntaxError`, a `TypeError` that names a missing function, or an error naming a `node:` module, stop and tell the user: alfred-tools needs Node 26 or newer - `node --version` shows yours.',
+        'If a script fails to start with a `SyntaxError`, a `TypeError` that names a missing function, or an error naming a `node:` module, stop and tell the user: alfred-tools needs Node 22.18 or newer - `node --version` shows yours.',
     );
 });
 

@@ -45,7 +45,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs14 = __require("node:fs");
+    var fs15 = __require("node:fs");
     var os4 = __require("node:os");
     var path15 = __require("node:path");
     var crypto = __require("node:crypto");
@@ -65,7 +65,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs14.readFileSync(file);
+        buf = fs15.readFileSync(file);
       } catch {
         return null;
       }
@@ -156,7 +156,7 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs14 = __require("node:fs");
+    var fs15 = __require("node:fs");
     var os4 = __require("node:os");
     var path15 = __require("node:path");
     var { spawn } = __require("node:child_process");
@@ -361,7 +361,7 @@ var require_mcp_bridge = __commonJS({
       const files = runChain(dir, parsed.globalRoot ? path15.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs14.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs15.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -398,7 +398,7 @@ var require_mcp_bridge = __commonJS({
       if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
       const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
       const tail = [...parsed.args, CLIENT_FLAG, metadata];
-      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs14.existsSync) : { command: parsed.command, args: tail };
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs15.existsSync) : { command: parsed.command, args: tail };
       return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
     }
     var fail = (text, code = EXIT.failed) => {
@@ -481,7 +481,7 @@ function blockingStdio(streams = [process.stdout, process.stderr]) {
 }
 
 // scripts/core/temp-write.ts
-import fs2 from "node:fs";
+import fs3 from "node:fs";
 import path2 from "node:path";
 
 // scripts/core/constants.ts
@@ -501,17 +501,29 @@ var ALL_SCOPES = ["local", "project", "user"];
 var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 
 // scripts/core/tmpdir.ts
-import fs from "node:fs";
+import fs2 from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// scripts/core/tree.ts
+import fs from "node:fs";
+function removeFile(file) {
+  try {
+    fs.unlinkSync(file);
+  } catch (caught) {
+    if (errorCode(caught) !== "ENOENT") throw caught;
+  }
+}
+
+// scripts/core/tmpdir.ts
 var PREFIX = "alfred-tools-";
 var MAX_AGE_MS = 24 * 3600 * 1e3;
-var realPathOf = (target) => fs.realpathSync.native(target);
+var realPathOf = (target) => fs2.realpathSync.native(target);
 var tempRoot = () => realPathOf(os.tmpdir());
 function isOurTempDir(dir) {
   try {
     const real = realPathOf(dir);
-    return path.dirname(real) === tempRoot() && path.basename(real).startsWith(PREFIX) && fs.statSync(real).isDirectory();
+    return path.dirname(real) === tempRoot() && path.basename(real).startsWith(PREFIX) && fs2.statSync(real).isDirectory();
   } catch {
     return false;
   }
@@ -526,9 +538,9 @@ function checkedTarget(file) {
 }
 function writeJsonNoFollow(file, value) {
   const temporary = `${file}.tmp`;
-  fs2.rmSync(temporary, { force: true });
-  fs2.writeFileSync(temporary, JSON.stringify(value, null, 2), { flag: "wx" });
-  fs2.renameSync(temporary, file);
+  removeFile(temporary);
+  fs3.writeFileSync(temporary, JSON.stringify(value, null, 2), { flag: "wx" });
+  fs3.renameSync(temporary, file);
 }
 
 // scripts/inventory/constants.ts
@@ -545,21 +557,21 @@ var LIST_UNREAD_NOTES = /* @__PURE__ */ new Map([
 ]);
 
 // scripts/inventory/inventory.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import path13 from "node:path";
 
 // scripts/catalog/catalog.ts
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import path4 from "node:path";
 
 // scripts/core/plugin-root.ts
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 function findPluginRoot(start) {
   let dir = start;
   for (; ; ) {
-    if (fs3.existsSync(path3.join(dir, PLUGIN_MANIFEST))) return dir;
+    if (fs4.existsSync(path3.join(dir, PLUGIN_MANIFEST))) return dir;
     const parent = path3.dirname(dir);
     if (parent === dir) throw new Error(`alfred-tools: no ${PLUGIN_MANIFEST} above ${start}`);
     dir = parent;
@@ -589,7 +601,7 @@ var CATALOG_DIR = path4.join(pluginRoot(), "catalog");
 function readChecked(file, isDoc) {
   let value;
   try {
-    value = JSON.parse(fs4.readFileSync(file, "utf8"));
+    value = JSON.parse(fs5.readFileSync(file, "utf8"));
   } catch (caught) {
     throw new Error(`catalog: ${file} cannot be read (${errorMessage(caught)}) - reinstall the plugin`, { cause: caught });
   }
@@ -622,7 +634,7 @@ __export(account_exports, {
   readRegistration: () => readRegistration,
   readState: () => readState
 });
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import os2 from "node:os";
 import path5 from "node:path";
 import { spawnSync } from "node:child_process";
@@ -631,20 +643,20 @@ var configDir = (env = process.env) => env.CLAUDE_CONFIG_DIR ? path5.resolve(env
 var accountFile = (env = process.env) => env.CLAUDE_CONFIG_DIR ? path5.join(path5.resolve(env.CLAUDE_CONFIG_DIR), ".claude.json") : path5.join(homeDir(env), ".claude.json");
 function projectKey(dir) {
   try {
-    return fs5.realpathSync.native(dir);
+    return fs6.realpathSync.native(dir);
   } catch {
     return path5.resolve(dir);
   }
 }
 function localRoot(project) {
-  if (fs5.existsSync(path5.join(project, ".git")) || !fs5.existsSync(project)) return project;
+  if (fs6.existsSync(path5.join(project, ".git")) || !fs6.existsSync(project)) return project;
   const result = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: project, encoding: "utf8", windowsHide: true });
   return result.status === 0 && result.stdout.trim() ? path5.resolve(result.stdout.trim()) : project;
 }
 function readState(file, isDoc) {
   let text;
   try {
-    text = fs5.readFileSync(file, "utf8");
+    text = fs6.readFileSync(file, "utf8");
   } catch (caught) {
     const missing = errorCode(caught) === "ENOENT";
     return { file, state: missing ? "missing" : "unreadable", doc: null, error: missing ? null : errorMessage(caught) };
@@ -668,7 +680,7 @@ function entryKey(projects, project, platform) {
   if (platform !== "win32") return [projectKey(project), path5.resolve(project)].find((key) => Boolean(projects[key]));
   let real = null;
   try {
-    real = fs5.realpathSync.native(project);
+    real = fs6.realpathSync.native(project);
   } catch {
   }
   const want = [path5.win32.resolve(project), real].filter((folder) => Boolean(folder)).map((folder) => folder.replace(/\\/g, "/"));
@@ -795,12 +807,12 @@ function maskCredentials(entry, row) {
 }
 
 // scripts/roots/roots.ts
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import path9 from "node:path";
 
 // scripts/core/machine.ts
-import fs6 from "node:fs";
-var existsOf = (context) => context.exists || ((file) => fs6.existsSync(file));
+import fs7 from "node:fs";
+var existsOf = (context) => context.exists || ((file) => fs7.existsSync(file));
 
 // scripts/entries/platform.ts
 import path6 from "node:path";
@@ -999,7 +1011,7 @@ function readMap(dataDir) {
   const file = path9.join(dataDir, FILES.map);
   let text;
   try {
-    text = fs7.readFileSync(file, "utf8");
+    text = fs8.readFileSync(file, "utf8");
   } catch (caught) {
     const code = errorCode(caught);
     return code === "ENOENT" ? emptyMap() : { ...emptyMap(), note: `${file} cannot be read (${code}) - read as empty`, state: "unreadable" };
@@ -1170,11 +1182,11 @@ function markRetired(inventory, catalog) {
 }
 
 // scripts/inventory/existing.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path11 from "node:path";
 
 // scripts/mcps-list/mcps-list.ts
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 
 // scripts/mcps-list/guards.ts
 var isOptionalString3 = (value) => value === void 0 || isString(value);
@@ -1188,7 +1200,7 @@ var newerOrBad2 = (version) => typeof version === "number" && version > LIST_VER
 function readVersioned(file, version, parse = (text) => JSON.parse(stripBom(text))) {
   let text;
   try {
-    text = fs8.readFileSync(file, "utf8");
+    text = fs9.readFileSync(file, "utf8");
   } catch (caught) {
     const code = errorCode(caught);
     return code === "ENOENT" || code === "ENOTDIR" ? null : { note: `${file} cannot be read (${code}) - read as empty`, state: "unreadable" };
@@ -1246,7 +1258,7 @@ function readOldRecord(file) {
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 var readJsonFile = (file) => {
   try {
-    return parseJson(fs9.readFileSync(file, "utf8"));
+    return parseJson(fs10.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
@@ -1283,7 +1295,7 @@ function fingerprintOf(entry, catalog) {
 }
 
 // scripts/roots/workspace.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path12 from "node:path";
 var JSON_NAME = "workspace.json";
 var LEGACY_NAME = "workspace";
@@ -1330,7 +1342,7 @@ function fromObject(workspaceJson) {
 }
 var readText = (file) => {
   try {
-    return { kind: "text", text: fs10.readFileSync(file, "utf8") };
+    return { kind: "text", text: fs11.readFileSync(file, "utf8") };
   } catch (caught) {
     const code = errorCode(caught);
     return isAbsent(code) ? { kind: "missing" } : { kind: "error", code };
@@ -1381,7 +1393,7 @@ var at = (folder, relativePath) => path12.resolve(folder, relativePath.replace(/
 var movedData = (env) => /^(?:[\\/]|[A-Za-z]:[\\/])/.test(String((env || {}).ALFRED_CODE_DATA_PATH || "").trim());
 function anyRecordAbove(folder) {
   for (let dir = folder; ; dir = path12.dirname(dir)) {
-    if ([JSON_NAME, LEGACY_NAME].some((fileName) => fs10.existsSync(path12.join(dir, ALFRED_DATA, fileName)))) return true;
+    if ([JSON_NAME, LEGACY_NAME].some((fileName) => fs11.existsSync(path12.join(dir, ALFRED_DATA, fileName)))) return true;
     if (path12.dirname(dir) === dir) return false;
   }
 }
@@ -1430,7 +1442,7 @@ function workspaceOf(project, env = process.env) {
       }
       visited.add(child);
       if (ignores.some((ignoredFolder) => child === ignoredFolder || inside(child, ignoredFolder))) continue;
-      if (!fs10.existsSync(child)) {
+      if (!fs11.existsSync(child)) {
         notes.push(`${child} is listed as a child of ${folder} but is missing - skipped`);
         continue;
       }
@@ -1447,7 +1459,7 @@ function workspaceOf(project, env = process.env) {
 }
 
 // scripts/cursor/cursor-mcp.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
@@ -1465,7 +1477,7 @@ var serversIn2 = (doc) => Object.fromEntries(Object.entries(doc.mcpServers).filt
 function readCursor(file) {
   let stats;
   try {
-    stats = fs11.lstatSync(file);
+    stats = fs12.lstatSync(file);
   } catch (caught) {
     const code = errorCode(caught);
     return code === "ENOENT" || code === "ENOTDIR" ? { state: "absent", doc: { mcpServers: {} }, servers: {}, lineEnd: "\n" } : { state: "bad", doc: null, lineEnd: "\n", error: code };
@@ -1473,7 +1485,7 @@ function readCursor(file) {
   if (stats.isSymbolicLink()) return { state: "symlink", doc: null, lineEnd: "\n" };
   let text;
   try {
-    text = fs11.readFileSync(file, "utf8");
+    text = fs12.readFileSync(file, "utf8");
   } catch (caught) {
     return { state: "bad", doc: null, lineEnd: "\n", error: errorCode(caught) };
   }
@@ -1510,7 +1522,7 @@ var settingsOf = (scope, project, env) => path13.join(
 );
 var realOf = (folderPath) => {
   try {
-    return fs12.realpathSync.native(folderPath);
+    return fs13.realpathSync.native(folderPath);
   } catch {
     return path13.resolve(folderPath);
   }
@@ -1519,7 +1531,7 @@ function ancestorMcpFiles(project) {
   const out = [];
   for (let dir = realOf(project), up = path13.dirname(dir); up !== dir; dir = up, up = path13.dirname(dir)) {
     const file = path13.join(up, MCP_JSON);
-    if (fs12.existsSync(file)) out.push({ dir: up, file });
+    if (fs13.existsSync(file)) out.push({ dir: up, file });
   }
   return out;
 }
@@ -1763,38 +1775,38 @@ function callsIn(lines, into = {}) {
 var unreadableNote = (unreadable, separator, inherited, scopeWords) => `${unreadable.file} is ${unreadable.state}${unreadable.error ? ` (${unreadable.error})` : ""}${separator}${unreadable.scope === "inherited" ? inherited : LIST_UNREAD_NOTES.get(unreadable.scope) ?? scopeWords(unreadable.scope)}`;
 
 // scripts/usage/effects.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import os3 from "node:os";
 import path14 from "node:path";
 var transcriptsIn = (dir) => {
   try {
-    return fs13.readdirSync(dir).filter((name) => name.endsWith(TRANSCRIPT_EXTENSION)).map((name) => path14.join(dir, name));
+    return fs14.readdirSync(dir).filter((name) => name.endsWith(TRANSCRIPT_EXTENSION)).map((name) => path14.join(dir, name));
   } catch {
     return [];
   }
 };
 var realPath = (folder) => {
   try {
-    return fs13.realpathSync(folder);
+    return fs14.realpathSync(folder);
   } catch {
     return folder;
   }
 };
 var modifiedMs = (file) => {
   try {
-    return fs13.statSync(file).mtimeMs;
+    return fs14.statSync(file).mtimeMs;
   } catch {
     return 0;
   }
 };
 function* linesOf(file) {
-  const descriptor = fs13.openSync(file, "r");
+  const descriptor = fs14.openSync(file, "r");
   try {
     const chunk = Buffer.alloc(READ_CHUNK_BYTES);
     let pending = [];
     let pendingBytes = 0;
     let skipping = false;
-    for (let read = fs13.readSync(descriptor, chunk); read > 0; read = fs13.readSync(descriptor, chunk)) {
+    for (let read = fs14.readSync(descriptor, chunk); read > 0; read = fs14.readSync(descriptor, chunk)) {
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE, start); end >= 0 && end < read; end = chunk.indexOf(NEWLINE, start)) {
         if (!skipping) yield Buffer.concat([...pending, chunk.subarray(start, end)]).toString("utf8");
@@ -1814,7 +1826,7 @@ function* linesOf(file) {
     }
     if (!skipping && pendingBytes) yield Buffer.concat(pending).toString("utf8");
   } finally {
-    fs13.closeSync(descriptor);
+    fs14.closeSync(descriptor);
   }
 }
 function readUsage(project, env) {

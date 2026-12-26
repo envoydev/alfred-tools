@@ -8,12 +8,14 @@ import { pathApiOf } from '../entries/platform.ts';
 import { projectsOf } from './serena-projects.ts';
 import type { SerenaFolderMoveStep } from '../plan/types.ts';
 import type { InTreeFolder, MoveOps, StepResult } from './types.ts';
+import { copyTree, removeTree } from '../core/tree.ts';
 
 const SERENA_FOLDER = '.serena';
 const PROJECTS_FOLDER = 'projects';
 
 const isFolder = (folder: string): boolean => { try { return fs.statSync(folder).isDirectory(); } catch { return false; } };
 const exists = (target: string): boolean => { try { fs.lstatSync(target); return true; } catch { return false; } };
+const isLink = (target: string): boolean => { try { return fs.lstatSync(target).isSymbolicLink(); } catch { return false; } };
 
 // The folder a project's .serena goes to: <home>/projects/<the project's folder name>
 export function destinationOf(project: string, home: string): string
@@ -22,10 +24,11 @@ export function destinationOf(project: string, home: string): string
     return pathApiOf(home).join(home, PROJECTS_FOLDER, name);
 }
 
-// Why a project's folder stays where it is, or null: the project holds no .git, the destination exists, git tracks a file
+// Why a project's folder stays where it is, or null: it is a link, the project holds no .git, the destination exists, git tracks a file
 // under the folder or could not be asked.
 function stayReason(project: string, from: string, to: string): string | null
 {
+    if (isLink(from)) return 'it is a link, so the folder it points at stays where it is';
     if (!exists(pathApiOf(project).join(project, '.git'))) return 'the project has no .git, so serena would lose the project';
     if (exists(to)) return `${to} is there already`;
     const listed = spawnSync('git', ['-C', project, 'ls-files', '--', SERENA_FOLDER], { encoding: 'utf8', windowsHide: true });
@@ -57,14 +60,10 @@ export function inTreeLines(file: string, home: string): string[]
     return inTreeFolders(file, home).flatMap((folder) => (folder.reason === null ? [] : [`serena keeps using ${folder.from} - ${folder.reason}`]));
 }
 
-// A copy that takes nothing already at the destination: `force: false` is what makes `errorOnExist` hold
-const copyWhole = (from: string, to: string): void => fs.cpSync(from, to, { recursive: true, force: false, errorOnExist: true });
-const removeWhole = (folder: string): void => fs.rmSync(folder, { recursive: true, force: true });
-
-// The rename, or - across devices - a copy and the removal of the source. A partial copy is removed when the copy fails, never
-// what was at the destination before. -> null when the folder moved, else the error code of a source that could not be
+// The rename, or - across devices - a copy and the removal of the source. A copy that fails removes what it made itself
+// (core/tree.ts). -> null when the folder moved, else the error code of a source that could not be
 // removed after a whole copy.
-export function moveFolder(from: string, to: string, { rename = fs.renameSync, copy = copyWhole, remove = removeWhole }: MoveOps = {}): string | null
+export function moveFolder(from: string, to: string, { rename = fs.renameSync, copy = copyTree, remove = removeTree }: MoveOps = {}): string | null
 {
     fs.mkdirSync(pathApiOf(to).dirname(to), { recursive: true });
     try { rename(from, to); return null; }
@@ -72,13 +71,7 @@ export function moveFolder(from: string, to: string, { rename = fs.renameSync, c
     {
         if (errorCode(caught) !== 'EXDEV') throw caught;
     }
-    const existed = exists(to);
-    try { copy(from, to); }
-    catch (copyFailure)
-    {
-        if (!existed) remove(to);
-        throw copyFailure;
-    }
+    copy(from, to);
     try { remove(from); }
     catch (removeFailure) { return errorCode(removeFailure) ?? errorMessage(removeFailure); }
     return null;

@@ -15,9 +15,9 @@ export function exitWhenSettled(result: Promise<number>, script: string): void
     );
 }
 
-// The process ends by itself: on Windows with Node 26.0-26.6, process.exit() right after a fetch can abort on a libuv
-// assertion (nodejs/node issue 56645, fixed in 26.7.0). The unref'd timer keeps no process alive, and only ends one that
-// a handle still holds after the grace.
+// The process ends by itself: on Windows with Node 24 before 24.20.0 and Node 26 before 26.7.0, process.exit() right
+// after a fetch can abort on a libuv assertion (nodejs/node issue 56645). The unref'd timer keeps no process alive, and
+// only ends one that a handle still holds after the grace.
 function endWith(code: number): void
 {
     process.exitCode = code;

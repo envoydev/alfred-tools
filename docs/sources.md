@@ -255,8 +255,8 @@ Unchanged: `serena-agent` 2.1.0 and `macos-mcp` 0.4.7 are the newest releases.
 - `appium-mcp` 2.1.3 - CONFIRMED from the tarball: bin `appium-mcp`; `NO_UI`, `ALLOW_REMOTE_APP_URLS`,
   `REMOTE_SERVER_URL_ALLOW_REGEX`, `SCREENSHOTS_DIR` and `PAGE_SOURCES_DIR` are still read in `dist`. 2.0.0 is a major
   release: WebDriver 10 and `engines.node` `>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1`
-  (https://github.com/appium/appium-mcp/releases/tag/v2.0.0). This plugin's floor (Node 26.0 since 2026-12-22) is below
-  that: on 26.0.0 npm prints `EBADENGINE` and the server still starts (measured 2026-12-22). `npm audit`
+  (https://github.com/appium/appium-mcp/releases/tag/v2.0.0). This plugin's floor (Node 22.18 since 2026-12-26) is below
+  that on each line: on 26.0.0 npm prints `EBADENGINE` and the server still starts (measured 2026-12-22). `npm audit`
   at the cut-off: 6 high, all through one advisory (`ws`, GHSA-37g9-w4hg-h9qr), 0 critical, over 1092 dependencies.
   1.99.3 at its own cut-off had 1 critical (`cross-spawn`, GHSA-ghv9-86vm-4v8m, command injection on Windows) and 20
   high over 1177.
@@ -1551,7 +1551,8 @@ kept locally; this list is the record).
   `.ts` entry with empty stderr; 22.14.0 and 22.16.0 throw `ERR_UNKNOWN_FILE_EXTENSION` (ESM) or a `SyntaxError` on
   `import type` (CommonJS).
 - Node 23 strips by default only from v23.6.0: 'v23.6.0 Type stripping is enabled by default' -
-  https://nodejs.org/docs/latest-v23.x/api/typescript.html (History). So `engines` reads `^22.18.0 || >=23.6.0`.
+  https://nodejs.org/docs/latest-v23.x/api/typescript.html (History). So `engines` read `^22.18.0 || >=23.6.0` until
+  2026-11-24; it is `>=22.18.0` since 2026-12-26, because the bundles strip no types.
 - A `.ts` file's module system follows the nearest `package.json` `type`, as for `.js` (typescript.html). With no
   `type` field, an ESM `.ts` prints `[MODULE_TYPELESS_PACKAGE_JSON] Warning` on stderr (measured on 22.23.3, 24.11.0,
   26.13.0; not in the docs).
@@ -1876,15 +1877,43 @@ locally). Pinned `esbuild` 0.28.2 (`npm view esbuild@0.28.2`, modified 2026-08-0
   `{ postinstall: 'node install.js' }` (checked 2026-11-24). So the install step runs one script from esbuild.
 - npm page: https://www.npmjs.com/package/esbuild.
 
-## Node 26 - the development Node (read 2026-11-24)
+## Node - the floor and the development Node (read 2026-11-24, floor moved 2026-12-26)
 
 - Node 26 became LTS ('Lithium') with v26.13.0 on 2026-10-28; v26.13.1 followed on 2026-11-10 -
   https://nodejs.org/dist/index.json (the `lts` field). CI's checks job sets up `26`. The user's ruling,
   2026-11-24: 'I want users to use Node 26' - the floor was then 26.13.0, until 2026-12-22.
-- The floor is Node 26.0.0, for running and developing (the user's ruling, 2026-12-22: 'run this project current and
-  as installed for any node version of 26.*'). v26.0.0 is dated 2026-05-05 (https://nodejs.org/dist/index.json).
-  `engines` reads `>=26.0.0`, esbuild's `target` is `node26`, the `node26` CI job runs the dist smoke on 26.0.0, and
-  two more `checks` legs run every step on 26.0.0, on Ubuntu and on Windows.
+- The floor is Node 22.18.0, for running and developing, up to the latest (the user's ruling, 2026-12-26: 'implement an
+  ability to run current plugin with node version 22.18 as minimum up to the latest'). `engines` reads `>=22.18.0`,
+  `@types/node` is pinned at 22.18.13, esbuild's `target` is `node22.18`, the `smoke` CI job runs the dist smoke on
+  22.18.0, 24.0.0 and 26.0.0, and `checks` legs run every step on 22.18.0, on Ubuntu and on Windows, on the current 24
+  on Ubuntu, and on 24.13.0 on Windows (it has the silent `rmSync` and the exit abort below, and is past 24.3).
+- History: the floor was Node 26.0.0 from 2026-12-22 to 2026-12-26 (the user's ruling then: 'run this project current
+  and as installed for any node version of 26.*'). v26.0.0 is dated 2026-05-05 (https://nodejs.org/dist/index.json).
+- Measured 2026-12-26, with https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V24.md and
+  https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V26.md:
+  - macOS: on 22.18.0 the unchanged repo passes every check. On 24.0.0 every check passes but 24 tests fail, only
+    because 24.0-24.2 print type stripping's `ExperimentalWarning`, gone from 24.3.0
+    (https://nodejs.org/docs/latest-v24.x/api/typescript.html). The `dist/` bundles strip nothing, so users do not see
+    it; developing on 24 needs 24.3 or newer.
+  - Windows 11 ARM64, a path with non-ASCII letters: on 22.18.0 `fs.cpSync` kills the process (exit 0xC0000409); on
+    24.0.0 and 24.13.0 `fs.rmSync` removes nothing and throws nothing (fixed in 24.13.1,
+    https://github.com/nodejs/node/pull/61108). `cpSync`'s fix for 24 is in 24.15.0
+    (https://github.com/nodejs/node/pull/61950). On 22.18.0 `rmSync`, unlink, rename, `copyFile`, readdir, `mkdtemp`
+    and junctions work on such paths.
+  - `fs.cpSync` copies a 0700 folder as 0755 on 22.18.0 and 22.24.0, and with `errorOnExist` it merges silently into
+    a folder already there on 22.18.0, 22.24.0 and 24.0.0; both are fixed by 24.22.0 (seen fixed on 24.24.0). So
+    `scripts/` calls neither `cpSync` nor `rmSync`: `scripts/core/tree.ts` stands in for both, and the lint holds it.
+  - Windows: `fetch` then `process.exit()` (below) aborted in 10 of 10 runs on 24.0.0 and on 24.13.0, and in 0 of 10
+    on 22.18.0; it is fixed in 24.20.0 and in 26.7.0.
+  - Started through `npx` on 22.18.0 and 24.0.0, `appium-mcp@2.1.3`, `@playwright/mcp@0.0.86`,
+    `@upstash/context7-mcp@4.9.2` and `@sentry/mcp-server@0.51.0` all answer `initialize`; appium-mcp prints npm's
+    `EBADENGINE` warning first.
+  - CI's `npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.325` works with
+    22.18.0's npm 10.9.3.
+  - With the change: the full `npm test` on macOS arm64 is 1471 tests, 1467 pass, 4 skipped, 0 fail on each of 22.18.0,
+    24.24.0 and 26.15.1. On Windows 11 ARM64 with 22.18.0 it is 1376 pass, 94 skipped and 1 fail: a test's own clean-up
+    met `EBUSY` on a loaded machine, and its file passes alone (12 of 12). The copy, move and exit tests pass there in a
+    non-ASCII temp folder on 22.18.0 and on 24.13.0. Linux is not measured here: the CI legs prove it.
 - Measured 2026-12-22, macOS arm64, nodejs.org builds:
   - `node tests/dist-smoke.mjs` passes on 26.0.0, 26.1.0, 26.4.0, 26.8.0, 26.12.1, 26.13.0 and 26.15.1.
   - On 26.0.0 (npm 11.12.1) `npm install`, typecheck, lint, build:check, validate, kit:check and the full `npm test`
@@ -1894,16 +1923,11 @@ locally). Pinned `esbuild` 0.28.2 (`npm view esbuild@0.28.2`, modified 2026-08-0
     `@sentry/mcp-server@0.51.0` all answer `initialize`; appium-mcp prints npm's `EBADENGINE` warning first.
 - Windows: `fetch` then `process.exit()` can abort with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING),
   file src\win\async.c` - https://github.com/nodejs/node/issues/56645, fixed by
-  https://github.com/nodejs/node/pull/61999 in 26.7.0 (2026-08-05, CHANGELOG_V26). Not reproduced here.
+  https://github.com/nodejs/node/pull/61999 in 26.7.0 (2026-08-05, CHANGELOG_V26), and in 24.20.0; reproduced on Node 24 (above).
   `scripts/core/exit.ts` therefore sets `process.exitCode` and lets an async entry end by itself, with an unref'd
   2-second timer that calls `process.exit()` when a handle stays open.
-- `fs.cpSync` before 26.9.0 copies a 0700 folder as 0755. `moveRootFile` (`scripts/apply/file-steps.ts`) sets the
-  source's mode on the copy it makes across devices (seen on 26.0.0, macOS).
-- `fs.cpSync` before 26.10.0 does not apply `errorOnExist` to a folder already at the target: it merges into it
-  silently, and throws only for a file that is there (seen on 26.0.0, macOS). `serena-folder-move.ts` is safe: its step
-  copies only when nothing is at the target.
-- Windows and Linux on 26.0.0 are not measured yet: the two CI legs prove them.
-- `@types/node` 26.6.6 was published 2026-10-28 and is the `ts6.0` dist-tag (`npm view @types/node`).
+- `fs.cpSync` before 26.9.0 copies a 0700 folder as 0755, and before 26.10.0 does not apply `errorOnExist` to a folder
+  already at the target (seen on 26.0.0, macOS). Neither reaches the plugin since 2026-12-26 (`scripts/core/tree.ts`).
 - npm 11.20.0 (with Node 26.13.0) does not run an install script it has not been told to allow: `npm install` prints
   `npm warn install-scripts esbuild@0.28.2 (postinstall: node install.js)` and goes on. esbuild still builds without
   that script - its binary comes from `@esbuild/<platform>-<arch>` (measured 2026-11-24 in a fresh scratch install,

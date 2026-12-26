@@ -23,6 +23,7 @@ import type { ListServer, McpsList } from '../mcps-list/types.ts';
 import type { ShippedKind } from '../roots/types.ts';
 import type { ListWriteStep, RecordRootStep, RetireShippedStep } from '../plan/types.ts';
 import type { ApplyCtx, ApplyPlan, ApplyReport, StepResult } from './types.ts';
+import { copyTree, removeTree } from '../core/tree.ts';
 
 // The text with each line appended in its own line ending; existing bytes are never rewritten.
 const appendLines = (text: string, lines: string[]): string => { const lineEnd = eolOf(text); return `${text}${text && !/\r?\n$/.test(text) ? lineEnd : ''}${lines.map((line) => `${line}${lineEnd}`).join('')}`; };
@@ -321,16 +322,16 @@ export function moveRootFile(from: string, to: string): StepResult
         catch (caught)
         {
             if (errorCode(caught) !== 'EXDEV') throw caught;
-            fs.cpSync(from, to, { recursive: true });
-            // Node 26.0-26.8 copies a 0700 folder, such as the sign-in one, as 0755. Not a link: chmod follows it
-            if (fromStats.isDirectory()) fs.chmodSync(to, fromStats.mode & 0o777);
-            fs.rmSync(from, { recursive: true, force: true });
+            copyTree(from, to);
+            // the copy is whole, so the steps after this one go on and use it
+            try { removeTree(from); }
+            catch (caught) { return { ok: true, detail: `copied to ${to}; ${from} could not be removed - ${errorCode(caught) ?? errorMessage(caught)}: remove it by hand` }; }
         }
         return { ok: true, detail: `moved ${from} to ${to}` };
     }
     if (fromStats.isFile() && there.isFile() && fs.readFileSync(from).equals(fs.readFileSync(to)))
     {
-        fs.rmSync(from);
+        fs.unlinkSync(from);
         return { ok: true, detail: `${to} holds the same as ${from} - removed ${from}` };
     }
     return { ok: false, detail: `${to} is there already and is not ${from} - nothing moved; move or remove one of them, then run the command again` };
@@ -356,7 +357,7 @@ export function retireShipped(step: RetireShippedStep): StepResult
     if (state === 'edited') return { ok: true, detail: `left ${step.file} - edited by hand` };
     if (state !== 'same') return { ok: true, detail: `left ${step.file} - not this plugin's current copy` };
     if (step.namedBy.length) return { ok: true, detail: `left ${step.file} - still named by ${step.namedBy.join(', ')}` };
-    fs.rmSync(step.file);
+    fs.unlinkSync(step.file);
     return { ok: true, detail: `removed ${step.file}` };
 }
 

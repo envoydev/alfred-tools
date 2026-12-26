@@ -245,12 +245,27 @@ test('moveFolder never copies over what is at the destination: a file there stay
     assert.strictEqual(fs.readFileSync(path.join(taken.to, 'project.yml'), 'utf8'), 'mine\n');
 });
 
-test('moveFolder removes a copy that failed part-way into an empty destination', () => {
+test('moveFolder removes a copy that failed part-way into an empty destination', (t) => {
     const { from, to } = movable('fm-partial');
-    const partial = () => { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'half.yml'), 'half\n'); throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); };
-    assert.throws(() => moveFolder(from, to, { rename: crossDevice, copy: partial }), { code: 'ENOSPC' });
+    fs.writeFileSync(path.join(from, 'zz-second.yml'), 'second\n');
+    const copyFile = fs.copyFileSync;
+    t.mock.method(fs, 'copyFileSync', (source: string, target: string, flags?: number) => {
+        if (source.endsWith('zz-second.yml')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        copyFile(source, target, flags);
+    });
+    assert.throws(() => moveFolder(from, to, { rename: crossDevice }), { code: 'ENOSPC' });
     assert.ok(!fs.existsSync(to), 'the partial copy is gone');
     assert.ok(fs.existsSync(path.join(from, 'project.yml')), 'the source is whole');
+});
+
+test('serenaFolderMove leaves a .serena that is itself a link', () => {
+    const { project, from, to } = movable('fm-linked');
+    const real = `${from}-real`;
+    fs.renameSync(from, real);
+    fs.symlinkSync(real, from, 'junction');
+    const result = serenaFolderMove({ op: 'serena-folder-move', project, from, to, why: 'test' });
+    assert.deepStrictEqual(result, { ok: true, detail: `left ${from} - it is a link, so the folder it points at stays where it is` });
+    assert.deepStrictEqual([fs.lstatSync(from).isSymbolicLink(), fs.existsSync(to)], [true, false]);
 });
 
 test('serenaFolderMove reports a half move when the copy worked and the source could not be removed', () => {

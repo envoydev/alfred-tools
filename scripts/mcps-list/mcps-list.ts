@@ -23,6 +23,7 @@ import type { TokenField } from '../keys/types.ts';
 import type { Registration } from '../entries/types.ts';
 import type { Family, InventoryView, RootsCtx } from '../roots/types.ts';
 import type { ListChanges, ListRead, ListServer, Live, McpsList, OldRecord, OwnEntry, ReadState, StepLike } from './types.ts';
+import { removeFile } from '../core/tree.ts';
 
 export const LIST_VERSION = 1;
 
@@ -116,7 +117,7 @@ export function writeList(file: string, doc: { version?: number | undefined; ser
     {
         if (!read) return { ok: true, detail: `${file}: no server is listed - nothing to write` };
         if (read.state) return { ok: true, detail: `${read.note.replace(/ - read as empty$/, '')} - not this plugin's list, left as it is` };
-        fs.rmSync(file, { force: true });
+        removeFile(file);
         return { ok: true, detail: `removed ${file} - no server is listed` };
     }
     const out: McpsList = { version: LIST_VERSION, servers, own };

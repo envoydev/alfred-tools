@@ -26,7 +26,7 @@ export function buildOptions(root: string): BuildOptions
         bundle: true,
         platform: 'node',
         format: 'esm',
-        target: 'node26',
+        target: 'node22.18',
         outdir: DIST_DIR,
         outExtension: { '.js': '.mjs' },
         charset: 'utf8',

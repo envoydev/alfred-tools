@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { parseAskBlocks, problemsOf } from './ask-blocks.ts';
 import { sendsToOther, walkTexts } from './ask-texts.ts';
-import { ABBREVIATIONS, BRIDGE_FIRST_LINE, CATALOG_PATH, FIRST_CALL, HELPER_FIRST_LINE, OLD_ENTRY_CALL, OLD_NODE, ONE_LETTER_OK, PLUGIN_ROOT_CALL, SERENA_FIRST_LINE, WRITES,
+import { ABBREVIATIONS, BRIDGE_FIRST_LINE, CATALOG_PATH, FIRST_CALL, HELPER_FIRST_LINE, NODE_TREE_CALL, OLD_ENTRY_CALL, OLD_NODE, ONE_LETTER_OK, PLUGIN_ROOT_CALL, SERENA_FIRST_LINE, WRITES,
     dataCallProblems, isIndex, isManualCommand, localPathProblem } from './lint-rules.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -90,7 +90,7 @@ for (const file of commandFiles)
     if (!isManualCommand(fs.readFileSync(file, 'utf8')))
         problems.push(`commands/${path.basename(file)}: no 'disable-model-invocation: true' in its frontmatter`);
 
-// The bundles in dist/ run on Node 26 and newer: the old-Node note (OLD_NODE, tests/lint-rules.ts) comes before the
+// The bundles in dist/ run on Node 22.18 and newer: the old-Node note (OLD_NODE, tests/lint-rules.ts) comes before the
 // first script call in the body (the frontmatter, allowed-tools included, is skipped, as the CALL check skips it).
 for (const file of commandFiles)
 {
@@ -226,6 +226,14 @@ const scan = (rel: string): void => {
     }
 };
 scan('.');
+
+// No script calls Node's cpSync or rmSync (NODE_TREE_CALL, tests/lint-rules.ts): scripts/core/tree.ts stands in for both
+const sourceFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => entry.isDirectory() ? sourceFiles(path.join(dir, entry.name)) : /\.(ts|js)$/.test(entry.name) ? [path.join(dir, entry.name)] : []);
+for (const file of sourceFiles(path.join(root, 'scripts')))
+    fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        if (NODE_TREE_CALL.test(line)) problems.push(`${path.relative(root, file)}:${i + 1}: calls Node's cpSync or rmSync - use scripts/core/tree.ts`);
+    });
 
 // Names that say what they hold (spec, Names): no one-letter binding or property in scripts/ but i, j, k and
 // _, and none of the abbreviations the plan names (ONE_LETTER_OK, ABBREVIATIONS and isIndex are tests/lint-rules.ts's).

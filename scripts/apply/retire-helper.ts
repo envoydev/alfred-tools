@@ -69,6 +69,6 @@ export function retireHelper(step: RetireHelperStep, context: ApplyCtx, options:
     if (!fs.existsSync(step.file)) return { ok: true, detail: `${step.file} is already gone` };
     const kept = keepReason(step.file, { project: context.project, env: context.env, ...options });
     if (kept) return { ok: true, detail: `left ${step.file} - ${kept}` };
-    fs.rmSync(step.file);
+    fs.unlinkSync(step.file);
     return { ok: true, detail: `removed ${step.file}` };
 }

@@ -45,9 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs6 = __require("node:fs");
+    var fs7 = __require("node:fs");
     var os3 = __require("node:os");
-    var path10 = __require("node:path");
+    var path11 = __require("node:path");
     var crypto = __require("node:crypto");
     var HELPER_VERSION2 = 7;
     var SECRETS2 = ".mcps-secrets";
@@ -65,7 +65,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs6.readFileSync(file);
+        buf = fs7.readFileSync(file);
       } catch {
         return null;
       }
@@ -79,8 +79,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path10.join(home, ".alfred-tools"), path10.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path10.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path11.join(home, ".alfred-tools"), path11.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path11.join(d, SECRETS2)))];
     }
     var digestOf2 = (text) => crypto.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn2(name, files) {
@@ -123,7 +123,7 @@ var require_mcp_headers = __commonJS({
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf(__dirname, extraRoot ? path10.resolve(extraRoot) : null, home);
+      const files = chainOf(__dirname, extraRoot ? path11.resolve(extraRoot) : null, home);
       const found = valueIn2(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -156,9 +156,9 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs6 = __require("node:fs");
+    var fs7 = __require("node:fs");
     var os3 = __require("node:os");
-    var path10 = __require("node:path");
+    var path11 = __require("node:path");
     var { spawn } = __require("node:child_process");
     var BRIDGE_VERSION2 = 8;
     var NEEDS_HELPER = 4;
@@ -281,7 +281,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper2 || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path10.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path11.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -334,7 +334,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path10.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path11.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -348,20 +348,20 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists) {
-      const base = path10.win32.basename(command).toLowerCase();
+      const base = path11.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path10.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path11.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper: helper2, exists } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path10.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path11.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs6.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs7.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -391,14 +391,14 @@ var require_mcp_bridge = __commonJS({
       const parsed = parseClientName(argv);
       if (parsed.error) return parsed;
       const h = helper2 || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path10.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path11.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
       const name = cleanedName(found.value);
       if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
       const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
       const tail = [...parsed.args, CLIENT_FLAG, metadata];
-      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs6.existsSync) : { command: parsed.command, args: tail };
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs7.existsSync) : { command: parsed.command, args: tail };
       return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
     }
     var fail = (text, code = EXIT.failed) => {
@@ -742,9 +742,9 @@ function realMachine({ env = process.env, platform = process.platform } = {}) {
 }
 
 // scripts/prereq/prereq.ts
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import os2 from "node:os";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // scripts/entries/platform.ts
 import path6 from "node:path";
@@ -757,7 +757,43 @@ var KEY_FILES = [path7.join(ROOT_NAME, ".secrets"), path7.join(FORMER_ROOT_NAME,
 var SECRETS = FILES.secrets;
 
 // scripts/roots/roots.ts
+import path9 from "node:path";
+
+// scripts/core/tree.ts
+import fs5 from "node:fs";
 import path8 from "node:path";
+function removeFolder(folder) {
+  try {
+    fs5.rmdirSync(folder);
+  } catch (caught) {
+    const code = errorCode(caught);
+    if (process.platform !== "win32" || code !== "EPERM" && code !== "EACCES") throw caught;
+    fs5.chmodSync(folder, 448);
+    fs5.rmdirSync(folder);
+  }
+}
+function removeTree(target) {
+  let stats;
+  try {
+    stats = fs5.lstatSync(target);
+  } catch (caught) {
+    if (errorCode(caught) === "ENOENT") return;
+    throw caught;
+  }
+  if (!stats.isDirectory()) {
+    removeFile(target);
+    return;
+  }
+  for (const name of fs5.readdirSync(target)) removeTree(path8.join(target, name));
+  removeFolder(target);
+}
+function removeFile(file) {
+  try {
+    fs5.unlinkSync(file);
+  } catch (caught) {
+    if (errorCode(caught) !== "ENOENT") throw caught;
+  }
+}
 
 // scripts/entries/entry.ts
 var import_mcp_bridge = __toESM(require_mcp_bridge(), 1);
@@ -768,7 +804,7 @@ var helper = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge2 = __toESM(require_mcp_bridge(), 1);
 var ROOT_FILE_NAMES = [FILES.secrets, FILES.helper, FILES.bridge, FILES.list, FILES.record, FILES.serenaContext, ".secrets"];
 var READ_GUARD = { signIns: `Read(//**/${FILES.signIns}/**)`, secrets: `Read(//**/${FILES.secrets})` };
-var COPIED_FOLDER = path8.join("scripts", "copied");
+var COPIED_FOLDER = path9.join("scripts", "copied");
 
 // scripts/apply/serena-config.ts
 var FOLDER_KEY = "project_serena_folder_location";
@@ -873,10 +909,10 @@ function browser(context, which) {
 }
 function auditPrereqs(packageSpec, context) {
   const machine = context.machine;
-  const dir = fs5.mkdtempSync(path9.join(os2.tmpdir(), AUDIT_DIR_PREFIX));
+  const dir = fs6.mkdtempSync(path10.join(os2.tmpdir(), AUDIT_DIR_PREFIX));
   const tail = (result) => String(result && (result.stderr || result.stdout) || "no output").trim().split("\n").slice(-2).join(" | ");
   try {
-    fs5.writeFileSync(path9.join(dir, "package.json"), JSON.stringify({ name: "pt-audit", version: "1.0.0", private: true, dependencies: { [packageSpec.name]: packageSpec.version } }));
+    fs6.writeFileSync(path10.join(dir, "package.json"), JSON.stringify({ name: "pt-audit", version: "1.0.0", private: true, dependencies: { [packageSpec.name]: packageSpec.version } }));
     const lock = machine.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-fund", "--no-audit"], { cwd: dir, env: { npm_config_before: packageSpec.cutoff } });
     if (!lock || lock.status !== 0) return { ok: false, note: `audit not run: npm install --package-lock-only failed: ${tail(lock)}` };
     const auditRun = machine.run("npm", ["audit", "--json"], { cwd: dir });
@@ -897,7 +933,7 @@ function auditPrereqs(packageSpec, context) {
     };
     return { ok: true, counts: { critical: count("critical"), high: count("high"), moderate: count("moderate"), low: count("low"), total: count("total") } };
   } finally {
-    fs5.rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
   }
 }
 function checkPrereqs(picks, context, catalog = load(), { withAudit = false } = {}) {
@@ -948,7 +984,7 @@ function picksFrom(argv, catalog) {
   if (rows >= 0) return (argv[rows + 1] || "").split(",").filter(Boolean).map((id) => ({ row: id, route: recommended(id) }));
   const file = argv.find((argument) => !argument.startsWith("--"));
   if (!file) return null;
-  const answers = parseJson(fs5.readFileSync(file, "utf8"));
+  const answers = parseJson(fs6.readFileSync(file, "utf8"));
   if (!isAnswersFile(answers)) throw new Error(`${file} is not an answers file - nothing checked`);
   const changed = Object.values(answers.change || {}).flatMap((change) => change && change.row && change.route ? [{ row: change.row, route: change.route }] : []);
   return Object.entries(answers.picks || {}).map(([id, pick]) => ({ row: id, route: pick && pick.route || recommended(id) })).concat(changed);

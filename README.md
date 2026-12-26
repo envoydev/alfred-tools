@@ -33,9 +33,10 @@ claude plugin marketplace add envoydev/plugins-marketplaces
 claude plugin install alfred-tools@envoydev
 ```
 
-It needs Node 26 or newer, any 26.x release (0.9.0 to 0.13.7 asked for 26.13; 0.8.0 and older ran on Node 20.19) and
-the `claude` CLI on your `PATH`. appium-mcp itself asks for Node 26.12.1 or newer on the 26 line: on an older 26.x npm prints an engine
-warning and the server still starts, unless your npm sets `engine-strict`.
+It needs Node 22.18 or newer - 22.x, 24.x and 26.x (0.9.0 to 0.13.8 asked for Node 26; 0.8.0 and older ran on Node
+20.19) - and the `claude` CLI on your `PATH`. appium-mcp itself asks for Node 22.23.4 or newer on 22, 24.22.1 or newer
+on 24 and 26.12.1 or newer on 26: on an older one npm prints an engine warning and the server still starts, unless your
+npm sets `engine-strict`.
 The plugin is listed in the `envoydev` marketplace
 ([envoydev/plugins-marketplaces](https://github.com/envoydev/plugins-marketplaces)); it works the same with or without
 alfred-code installed. If you added `envoydev` from `envoydev/alfred-code` before, the catalog has moved: its
@@ -508,7 +509,8 @@ npm run refresh-pins -- --write   # move catalog/tools.json; a moved pin is a re
 
 The commands run the bundles in `dist/`, not the TypeScript in `scripts/`. Edit `scripts/`, run `npm run build` and
 commit both - never edit `dist/` by hand. Building and running
-the plugin both need Node 26 or newer.
+the plugin both need Node 22.18 or newer. For developing, take 24.3 or newer on 24, since the tests read the warning
+24.0-24.2 print when they strip types, and 23.6 or newer on 23, which strips none before that.
 
 This repo's own rules are in `AGENTS.md` (not loaded by installs).
 

@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTree } from './tree.ts';
 
 const PREFIX = 'alfred-tools-';
 const MAX_AGE_MS = 24 * 3600 * 1000;
@@ -32,7 +33,7 @@ export function releaseTempDir(dir: string | null | undefined, log: (line: strin
 {
     if (!dir) return false;
     if (!isOurTempDir(dir)) { log(`${dir} left as it is: not a folder alfred-tools made in the temp folder`); return false; }
-    fs.rmSync(realPathOf(dir), { recursive: true, force: true });
+    removeTree(realPathOf(dir));
     return true;
 }
 
@@ -47,7 +48,7 @@ function sweepTempDirs(now: number = Date.now()): void
         try
         {
             const stats = fs.lstatSync(folder);
-            if (stats.isDirectory() && now - stats.mtimeMs > MAX_AGE_MS) fs.rmSync(folder, { recursive: true, force: true });
+            if (stats.isDirectory() && now - stats.mtimeMs > MAX_AGE_MS) removeTree(folder);
         }
         catch { /* not ours to remove */ }
     }

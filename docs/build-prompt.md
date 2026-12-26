@@ -8,8 +8,8 @@ everything it relies on is either stated here or named with the file to read.
 Graded 2026-10-27 by independent reviewers: 79 -> 79 -> 88 -> 95; six findings fixed after the last grade.
 
 The brief names the first build's JavaScript files (`scripts/*.js`, Node 22). Since then `scripts/` is TypeScript
-(2026-11-14), the commands run the `dist/*.mjs` bundles built from it, and the plugin needs Node 26 or newer
-(2026-12-22; 26.13 or newer from 2026-11-24). `AGENTS.md` has the current layout and floor.
+(2026-11-14), the commands run the `dist/*.mjs` bundles built from it, and the plugin needs Node 22.18 or newer
+(2026-12-26; 26.0 or newer from 2026-12-22, 26.13 or newer from 2026-11-24). `AGENTS.md` has the current layout and floor.
 
 ---
 

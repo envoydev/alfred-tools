@@ -19,6 +19,7 @@ import { isAnswersFile } from '../plan/files/shapes.ts';
 import { AUDIT_DIR_PREFIX } from './constants.ts';
 import type { Catalog, CatalogPackage } from '../catalog/types.ts';
 import type { AuditResult, CheckResult, PrereqCheck, PrereqCtx, PrereqPick, PrereqReport, ToolCheck } from './types.ts';
+import { removeTree } from '../core/tree.ts';
 
 const versionOf = (text: unknown): string | null => (/(\d+\.\d+(?:\.\d+)?)/.exec(String(text || '')) || [])[1] || null;
 
@@ -95,7 +96,7 @@ function auditPrereqs(packageSpec: CatalogPackage, context: PrereqCtx): AuditRes
         const count = (level: string): number => { const value = vulnerabilities[level]; return typeof value === 'number' ? value || 0 : 0; };
         return { ok: true, counts: { critical: count('critical'), high: count('high'), moderate: count('moderate'), low: count('low'), total: count('total') } };
     }
-    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    finally { removeTree(dir); }
 }
 
 export function checkPrereqs(picks: PrereqPick[], context: PrereqCtx, catalog: Catalog = catalogLib.load(), { withAudit = false }: { withAudit?: boolean } = {}): PrereqReport

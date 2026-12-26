@@ -23,6 +23,7 @@ import * as hud from '../hud/hud-statusline.ts';
 import type { InvRegistration } from '../inventory/types.ts';
 import type { Finding, FixCtx, MachineFixResult, RunResult } from './types.ts';
 import type { PathApi } from '../core/types.ts';
+import { removeTree } from '../core/tree.ts';
 
 // ---- retired-plugin (spec D8, D9, 0.5.0) -------------------------------------------------------------------------------
 // typescript-lsp, csharp-lsp and claude-hud work in Claude Code alone, so the catalog no longer lists them. Each id the row
@@ -337,7 +338,7 @@ export function npxCacheEntryFix(finding: Finding, context: FixCtx): MachineFixR
     const pathApi = pathFor(context.platform);
     const folder = common.proposalOf(finding, 'path');
     if (!NPX_FOLDER.test(pathApi.basename(folder)) || pathApi.basename(pathApi.dirname(folder)) !== '_npx') return { ok: false, detail: `${folder} is not an npx cache folder - left as it is` };
-    try { fs.rmSync(folder, { recursive: true, force: true }); }
+    try { removeTree(folder); }
     catch (caught) { return { ok: false, detail: `could not remove ${folder}: ${errorMessage(caught)}` }; }
     const registration = context.inventory.registrations.find((candidate) => candidate.name === finding.name && candidate.scope === finding.scope && !candidate.shadowed);
     const step = registration ? fetchStep(registration.name, registration.entry, registration.rowId) : null;

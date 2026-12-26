@@ -13,6 +13,7 @@ import { errorCode, errorMessage, isRecord, isServerEntry } from '../core/guards
 import type { Catalog } from '../catalog/types.ts';
 import type { InventoryView } from '../roots/types.ts';
 import type { FileOps, OrderStep, StepLike } from './types.ts';
+import { removeFile } from '../core/tree.ts';
 
 const LEFT = 'left as it is - /alfred-tools:fix (mcp-order) orders it';
 const ORDER_REASON = '.mcp.json: the catalog servers in your order, your own after them - no value changes';
@@ -103,7 +104,7 @@ export function orderFile(file: string, catalog: Catalog, own: Set<string> = new
     }
     catch (caught)
     {
-        try { fs.rmSync(temporary, { force: true }); } catch { /* nothing to remove */ }
+        try { removeFile(temporary); } catch { /* nothing to remove */ }
         return warn(`could not be written (${errorCode(caught) || errorMessage(caught)})`);
     }
     return { ok: true, changed: true, detail: `ordered ${file}: the catalog servers first, your own after them - no value changed` };

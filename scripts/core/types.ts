@@ -147,5 +147,12 @@ export interface MachineProbe
     nodeVersion: string;
 }
 
-// path's POSIX or Windows flavour - the type @types/node 26 no longer names (it was path.PlatformPath)
+// a path core/tree.ts made while it copied
+export interface CopiedEntry
+{
+    path: string;
+    isFolder: boolean;
+}
+
+// path's POSIX or Windows flavour - written so, since newer @types/node releases no longer name path.PlatformPath
 export type PathApi = typeof path.posix;

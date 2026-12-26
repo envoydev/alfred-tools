@@ -41,9 +41,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs7 = __require("node:fs");
+    var fs8 = __require("node:fs");
     var os3 = __require("node:os");
-    var path8 = __require("node:path");
+    var path9 = __require("node:path");
     var crypto = __require("node:crypto");
     var HELPER_VERSION = 7;
     var SECRETS2 = ".mcps-secrets";
@@ -61,7 +61,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs7.readFileSync(file);
+        buf = fs8.readFileSync(file);
       } catch {
         return null;
       }
@@ -75,8 +75,8 @@ var require_mcp_headers = __commonJS({
       return values;
     }
     function chainOf(dir, extraRoot, home) {
-      const dirs = [dir, extraRoot, path8.join(home, ".alfred-tools"), path8.join(home, ".alfred")].filter(Boolean);
-      return [...new Set(dirs.map((d) => path8.join(d, SECRETS2)))];
+      const dirs = [dir, extraRoot, path9.join(home, ".alfred-tools"), path9.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path9.join(d, SECRETS2)))];
     }
     var digestOf = (text) => crypto.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
     function valueIn(name, files) {
@@ -119,7 +119,7 @@ var require_mcp_headers = __commonJS({
       if ("error" in parsed) return { out: {}, note: parsed.error };
       const { root: extraRoot, pairs } = parsed;
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = chainOf(__dirname, extraRoot ? path8.resolve(extraRoot) : null, home);
+      const files = chainOf(__dirname, extraRoot ? path9.resolve(extraRoot) : null, home);
       const found = valueIn(name, files);
       if (found) {
         const out = { Authorization: authValue(scheme, found.value) };
@@ -152,9 +152,9 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs7 = __require("node:fs");
+    var fs8 = __require("node:fs");
     var os3 = __require("node:os");
-    var path8 = __require("node:path");
+    var path9 = __require("node:path");
     var { spawn: spawn2 } = __require("node:child_process");
     var BRIDGE_VERSION = 8;
     var NEEDS_HELPER = 4;
@@ -277,7 +277,7 @@ var require_mcp_bridge = __commonJS({
       if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
       const h = helper || require_mcp_headers();
       const home = env.HOME || env.USERPROFILE || os3.homedir();
-      const files = h.chainOf(dir, globalRoot ? path8.resolve(globalRoot) : null, home);
+      const files = h.chainOf(dir, globalRoot ? path9.resolve(globalRoot) : null, home);
       const key = h.valueIn(keyName, files);
       if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
       const nearest = (name) => {
@@ -330,7 +330,7 @@ var require_mcp_bridge = __commonJS({
       };
     }
     function runChain(dir, globalRoot) {
-      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path8.join(d, SECRETS2)))];
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path9.join(d, SECRETS2)))];
     }
     function parseRun(argv) {
       const usage = { error: RUN_USAGE, code: EXIT.usage };
@@ -344,20 +344,20 @@ var require_mcp_bridge = __commonJS({
       return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
     }
     function winLaunch(command, args, env, exists) {
-      const base = path8.win32.basename(command).toLowerCase();
+      const base = path9.win32.basename(command).toLowerCase();
       const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
       const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
-      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path8.win32.join(folder, command + ext))))) return { command, args };
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path9.win32.join(folder, command + ext))))) return { command, args };
       return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
     }
     function runLaunch(argv, env, { dir, platform, helper, exists } = {}) {
       const parsed = parseRun(argv);
       if (parsed.error) return parsed;
       const h = helper || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path8.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path9.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs7.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs8.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -387,14 +387,14 @@ var require_mcp_bridge = __commonJS({
       const parsed = parseClientName(argv);
       if (parsed.error) return parsed;
       const h = helper || require_mcp_headers();
-      const files = runChain(dir, parsed.globalRoot ? path8.resolve(parsed.globalRoot) : null);
+      const files = runChain(dir, parsed.globalRoot ? path9.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
       const name = cleanedName(found.value);
       if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
       const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
       const tail = [...parsed.args, CLIENT_FLAG, metadata];
-      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs7.existsSync) : { command: parsed.command, args: tail };
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs8.existsSync) : { command: parsed.command, args: tail };
       return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
     }
     var fail = (text, code = EXIT.failed) => {
@@ -510,21 +510,59 @@ function endWith(code) {
 }
 
 // scripts/apply/fetch-command.ts
-import fs6 from "node:fs";
-import path7 from "node:path";
+import fs7 from "node:fs";
+import path8 from "node:path";
 
 // scripts/core/tmpdir.ts
-import fs from "node:fs";
+import fs2 from "node:fs";
 import os from "node:os";
+import path2 from "node:path";
+
+// scripts/core/tree.ts
+import fs from "node:fs";
 import path from "node:path";
+function removeFolder(folder) {
+  try {
+    fs.rmdirSync(folder);
+  } catch (caught) {
+    const code = errorCode(caught);
+    if (process.platform !== "win32" || code !== "EPERM" && code !== "EACCES") throw caught;
+    fs.chmodSync(folder, 448);
+    fs.rmdirSync(folder);
+  }
+}
+function removeTree(target) {
+  let stats;
+  try {
+    stats = fs.lstatSync(target);
+  } catch (caught) {
+    if (errorCode(caught) === "ENOENT") return;
+    throw caught;
+  }
+  if (!stats.isDirectory()) {
+    removeFile(target);
+    return;
+  }
+  for (const name of fs.readdirSync(target)) removeTree(path.join(target, name));
+  removeFolder(target);
+}
+function removeFile(file) {
+  try {
+    fs.unlinkSync(file);
+  } catch (caught) {
+    if (errorCode(caught) !== "ENOENT") throw caught;
+  }
+}
+
+// scripts/core/tmpdir.ts
 var PREFIX = "alfred-tools-";
 var MAX_AGE_MS = 24 * 3600 * 1e3;
-var realPathOf = (target) => fs.realpathSync.native(target);
+var realPathOf = (target) => fs2.realpathSync.native(target);
 var tempRoot = () => realPathOf(os.tmpdir());
 function isOurTempDir(dir) {
   try {
     const real = realPathOf(dir);
-    return path.dirname(real) === tempRoot() && path.basename(real).startsWith(PREFIX) && fs.statSync(real).isDirectory();
+    return path2.dirname(real) === tempRoot() && path2.basename(real).startsWith(PREFIX) && fs2.statSync(real).isDirectory();
   } catch {
     return false;
   }
@@ -535,19 +573,19 @@ function releaseTempDir(dir, log = console.log) {
     log(`${dir} left as it is: not a folder alfred-tools made in the temp folder`);
     return false;
   }
-  fs.rmSync(realPathOf(dir), { recursive: true, force: true });
+  removeTree(realPathOf(dir));
   return true;
 }
 
 // scripts/apply/fetch.ts
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import { spawn, spawnSync as spawnSync3 } from "node:child_process";
 
 // scripts/core/claude-cli.ts
 import { spawnSync } from "node:child_process";
 
 // scripts/core/cmd-line.ts
-import path2 from "node:path";
+import path3 from "node:path";
 function argvQuote(arg) {
   let out = '"';
   let slashes2 = 0;
@@ -569,15 +607,15 @@ function envValue(env, name) {
 }
 function resolveOnPath(name, env, exists, cwd) {
   const hasPath = PATH_SEPARATOR_PATTERN.test(name);
-  const hasExtension = path2.extname(name) !== "";
-  const asWritten = cwd === void 0 || path2.isAbsolute(name) ? name : path2.resolve(cwd, name);
+  const hasExtension = path3.extname(name) !== "";
+  const asWritten = cwd === void 0 || path3.isAbsolute(name) ? name : path3.resolve(cwd, name);
   if ((hasPath || hasExtension) && exists(asWritten)) return asWritten;
   if (hasPath) return null;
   const extensions = [...hasExtension ? [""] : [], ...(envValue(env, "PATHEXT") || DEFAULT_PATHEXT).split(PATH_LIST_SEPARATOR).filter(Boolean)];
   const directories = [...cwd === void 0 ? [] : [cwd], ...(envValue(env, "PATH") ?? "").split(PATH_LIST_SEPARATOR).map((directory) => directory.replace(QUOTED_PATH_ENTRY_PATTERN, "$1")).filter(Boolean)];
   for (const directory of directories) {
     for (const extension of extensions) {
-      const file = path2.join(directory, `${name}${extension}`);
+      const file = path3.join(directory, `${name}${extension}`);
       if (exists(file)) return file;
     }
   }
@@ -609,28 +647,28 @@ function runClaude(args, { cwd, env, input, timeout = CLI_TIMEOUT_MS } = {}) {
 }
 
 // scripts/core/account.ts
-import fs2 from "node:fs";
+import fs3 from "node:fs";
 import os2 from "node:os";
-import path3 from "node:path";
+import path4 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
 var homeDir = (env = process.env) => env.HOME || env.USERPROFILE || os2.homedir();
-var accountFile = (env = process.env) => env.CLAUDE_CONFIG_DIR ? path3.join(path3.resolve(env.CLAUDE_CONFIG_DIR), ".claude.json") : path3.join(homeDir(env), ".claude.json");
+var accountFile = (env = process.env) => env.CLAUDE_CONFIG_DIR ? path4.join(path4.resolve(env.CLAUDE_CONFIG_DIR), ".claude.json") : path4.join(homeDir(env), ".claude.json");
 function projectKey(dir) {
   try {
-    return fs2.realpathSync.native(dir);
+    return fs3.realpathSync.native(dir);
   } catch {
-    return path3.resolve(dir);
+    return path4.resolve(dir);
   }
 }
 function localRoot(project) {
-  if (fs2.existsSync(path3.join(project, ".git")) || !fs2.existsSync(project)) return project;
+  if (fs3.existsSync(path4.join(project, ".git")) || !fs3.existsSync(project)) return project;
   const result = spawnSync2("git", ["rev-parse", "--show-toplevel"], { cwd: project, encoding: "utf8", windowsHide: true });
-  return result.status === 0 && result.stdout.trim() ? path3.resolve(result.stdout.trim()) : project;
+  return result.status === 0 && result.stdout.trim() ? path4.resolve(result.stdout.trim()) : project;
 }
 function readState(file, isDoc) {
   let text;
   try {
-    text = fs2.readFileSync(file, "utf8");
+    text = fs3.readFileSync(file, "utf8");
   } catch (caught) {
     const missing = errorCode(caught) === "ENOENT";
     return { file, state: missing ? "missing" : "unreadable", doc: null, error: missing ? null : errorMessage(caught) };
@@ -647,13 +685,13 @@ function readState(file, isDoc) {
 }
 var isAccountTop = (value) => (value["mcpServers"] === void 0 || isServerMap(value["mcpServers"])) && (value["projects"] === void 0 || isRecord(value["projects"]));
 function entryKey(projects, project, platform) {
-  if (platform !== "win32") return [projectKey(project), path3.resolve(project)].find((key) => Boolean(projects[key]));
+  if (platform !== "win32") return [projectKey(project), path4.resolve(project)].find((key) => Boolean(projects[key]));
   let real = null;
   try {
-    real = fs2.realpathSync.native(project);
+    real = fs3.realpathSync.native(project);
   } catch {
   }
-  const want = [path3.win32.resolve(project), real].filter((folder) => Boolean(folder)).map((folder) => folder.replace(/\\/g, "/"));
+  const want = [path4.win32.resolve(project), real].filter((folder) => Boolean(folder)).map((folder) => folder.replace(/\\/g, "/"));
   return want.find((candidate) => Object.hasOwn(projects, candidate)) ?? Object.keys(projects).find((projectPath) => want.some((candidate) => candidate.toLowerCase() === projectPath.toLowerCase()));
 }
 function readAccount(env, project, platform = process.platform) {
@@ -670,7 +708,7 @@ function readAccount(env, project, platform = process.platform) {
 }
 function readRegistration(name, scope, project, env) {
   if (scope === "project") {
-    const state = readState(path3.join(project, MCP_JSON), isAccountProject);
+    const state = readState(path4.join(project, MCP_JSON), isAccountProject);
     return state.doc && state.doc.mcpServers ? state.doc.mcpServers[name] : void 0;
   }
   const account = readAccount(env, project);
@@ -678,9 +716,9 @@ function readRegistration(name, scope, project, env) {
 }
 
 // scripts/entries/platform.ts
-import path4 from "node:path";
+import path5 from "node:path";
 var slashes = (pathText) => pathText.replace(/\\/g, "/");
-var pathApiOf = (pathText) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(pathText) ? path4.win32 : path4.posix;
+var pathApiOf = (pathText) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(pathText) ? path5.win32 : path5.posix;
 
 // scripts/entries/locations.ts
 function expandVars(text, env) {
@@ -700,10 +738,10 @@ function alfredSerenaHome(home) {
 
 // scripts/keys/keys.ts
 var import_mcp_headers = __toESM(require_mcp_headers(), 1);
-import path6 from "node:path";
+import path7 from "node:path";
 
 // scripts/entries/launcher.ts
-import path5 from "node:path";
+import path6 from "node:path";
 
 // scripts/entries/constants.ts
 var RUN = { flag: "--run", end: "--", optional: "?" };
@@ -711,7 +749,7 @@ var HEADER_FLAG = "--header";
 var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 
 // scripts/entries/launcher.ts
-var isNodeCommand = (command) => path5.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
+var isNodeCommand = (command) => path6.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
 var isBridgePath = (argument) => slashes(argument).split("/").pop() === FILES.bridge;
 function clientNameParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
@@ -730,7 +768,7 @@ function clientNameParts(entry) {
 }
 
 // scripts/keys/keys.ts
-var KEY_FILES = [path6.join(ROOT_NAME, ".secrets"), path6.join(FORMER_ROOT_NAME, ".secrets")];
+var KEY_FILES = [path7.join(ROOT_NAME, ".secrets"), path7.join(FORMER_ROOT_NAME, ".secrets")];
 var SECRETS = FILES.secrets;
 
 // scripts/entries/entry.ts
@@ -793,18 +831,18 @@ function bridgeParts(entry) {
 }
 
 // scripts/apply/serena-config.ts
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 
 // scripts/core/replace-file.ts
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 function replaceFile(file, text, mode) {
   const temporary = `${file}.${process.pid}.tmp`;
   try {
-    fs3.writeFileSync(temporary, text, mode === void 0 ? void 0 : { mode });
-    if (mode !== void 0) fs3.chmodSync(temporary, mode);
-    fs3.renameSync(temporary, file);
+    fs4.writeFileSync(temporary, text, mode === void 0 ? void 0 : { mode });
+    if (mode !== void 0) fs4.chmodSync(temporary, mode);
+    fs4.renameSync(temporary, file);
   } catch (error) {
-    fs3.rmSync(temporary, { force: true });
+    removeFile(temporary);
     throw error;
   }
 }
@@ -860,7 +898,7 @@ function locate(lines) {
 }
 var readText = (file) => {
   try {
-    return fs4.readFileSync(file, "utf8");
+    return fs5.readFileSync(file, "utf8");
   } catch {
     return null;
   }
@@ -889,7 +927,7 @@ function emptyBaseModes(file) {
   return { changed: true, detail: `set base_modes: [] in ${file}` };
 }
 function replaceInPlace(file, next) {
-  replaceFile(file, next, fs4.statSync(file).mode & 511);
+  replaceFile(file, next, fs5.statSync(file).mode & 511);
 }
 var FOLDER_KEY = "project_serena_folder_location";
 var FOLDER_LINE = new RegExp(`^${FOLDER_KEY}[ \\t]*:(.*?)(\\r?)$`);
@@ -955,7 +993,7 @@ function fetchSpawnArgs(argv, platform, shim) {
 }
 function realFetch(argv, { cwd, env }) {
   const [command = "", ...rest] = argv;
-  const shim = process.platform === "win32" ? shimOfLaunch(command, rest, env, fs5.existsSync, cwd) : void 0;
+  const shim = process.platform === "win32" ? shimOfLaunch(command, rest, env, fs6.existsSync, cwd) : void 0;
   const spawnArguments = fetchSpawnArgs(argv, process.platform, shim);
   return spawnSync3(spawnArguments.file, spawnArguments.args, { cwd, env, encoding: "utf8", timeout: FETCH_LIMIT_MS, windowsHide: true, shell: spawnArguments.shell, stdio: ["ignore", "pipe", "pipe"] });
 }
@@ -1121,7 +1159,7 @@ async function runFetchCommand(argv) {
   }
   let job;
   try {
-    job = JSON.parse(fs6.readFileSync(file, "utf8"));
+    job = JSON.parse(fs7.readFileSync(file, "utf8"));
   } catch (caught) {
     console.error(`fetch: cannot read ${file} (${errorMessage(caught)})`);
     return 2;
@@ -1132,7 +1170,7 @@ async function runFetchCommand(argv) {
   }
   const log = (...lines) => console.log(lines.join("\n"));
   const result = await runFetchJob(job, { log });
-  releaseTempDir(path7.dirname(path7.resolve(file)), log);
+  releaseTempDir(path8.dirname(path8.resolve(file)), log);
   return result.warnings.length ? 1 : 0;
 }
 
