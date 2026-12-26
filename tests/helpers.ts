@@ -10,6 +10,7 @@ import { folderValue } from '../scripts/apply/serena-config.ts';
 import { fetchStep } from '../scripts/entries/names.ts';
 import { CURSOR_COMMANDS } from '../scripts/cursor/constants.ts';
 import { KEYCHAIN_STUB } from './dist-world.mjs';
+import { errorCode } from '../scripts/core/guards.ts';
 import { isRecord, isTextList, isTextMap } from '../scripts/core/shapes.ts';
 import type { AccountFile, ServerEntry, ServerMap } from '../scripts/core/types.ts';
 import type { ListServer, McpsList, OldRecord } from '../scripts/mcps-list/types.ts';
@@ -48,6 +49,21 @@ function basePath(platform = process.platform, envPath = process.env.PATH || '')
     const parts = envPath.split(path.delimiter).filter((d) => !CURSOR_COMMANDS.some((n) => exts.some((x) => fs.existsSync(path.join(d, `${n}${x}`)))));
     if (platform !== 'win32') return parts.join(path.delimiter);
     return parts.filter((d) => !SHIMMED.some((n) => ['.exe', '.com'].some((x) => fs.existsSync(path.join(d, `${n}${x}`))))).join(path.delimiter);
+}
+
+// What rmSync throws on Windows for a folder a child process has not left yet: EBUSY on Node 22.18.0, EPERM on 26.15.1
+const IN_USE = ['EBUSY', 'EPERM'];
+
+// A test's temp folder, removed; one in use is tried again for about two seconds. Not rmSync's own maxRetries: on Windows
+// with Node 22.18.0 it gives up at once (measured 2026-12-26).
+export function removeTemp(dir: string, remove = (target: string) => fs.rmSync(target, { recursive: true, force: true }), waitMs = 100): void
+{
+    for (let triesLeft = 20; ; triesLeft -= 1)
+    {
+        try { remove(dir); return; }
+        catch (caught) { if (triesLeft === 0 || !IN_USE.includes(errorCode(caught) ?? '')) throw caught; }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
+    }
 }
 
 // A throwaway world in a temp folder: `claude`, npm, uvx and docker on its PATH are the fakes, and `clean()` removes it.
@@ -89,7 +105,7 @@ export function world(prefix = 'pt-')
     const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l).argv) : []);
     const fetches = () => (fs.existsSync(fetchLog) ? fs.readFileSync(fetchLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
     const writes = () => calls().filter((a) => (a[0] === 'mcp' && ['add-json', 'remove'].includes(a[1])) || (a[0] === 'plugin' && !['list'].includes(a[1]) && !(a[1] === 'marketplace' && a[2] === 'list')));
-    const clean = () => fs.rmSync(dir, { recursive: true, force: true });
+    const clean = () => removeTemp(dir);
     return { dir, project, account, home, bin, log, env, calls, writes, fetches, clean };
 }
 

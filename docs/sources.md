@@ -1912,8 +1912,10 @@ locally). Pinned `esbuild` 0.28.2 (`npm view esbuild@0.28.2`, modified 2026-08-0
     22.18.0's npm 10.9.3.
   - With the change: the full `npm test` on macOS arm64 is 1471 tests, 1467 pass, 4 skipped, 0 fail on each of 22.18.0,
     24.24.0 and 26.15.1. On Windows 11 ARM64 with 22.18.0 it is 1376 pass, 94 skipped and 1 fail: a test's own clean-up
-    met `EBUSY` on a loaded machine, and its file passes alone (12 of 12). The copy, move and exit tests pass there in a
-    non-ASCII temp folder on 22.18.0 and on 24.13.0. Linux is not measured here: the CI legs prove it.
+    met `EBUSY` on a loaded machine, and its file passes alone (12 of 12); the tests' `clean()` now tries a folder in use
+    again. There `rmSync` throws `EBUSY` for such a folder on 22.18.0 and `EPERM` on 26.15.1, and `maxRetries: 20` with
+    `retryDelay: 100` gave up after 1 ms on 22.18.0 but waited and removed it on 26.15.1. The copy, move and exit tests
+    pass there in a non-ASCII temp folder on 22.18.0 and on 24.13.0. Linux is not measured here: the CI legs prove it.
 - Measured 2026-12-22, macOS arm64, nodejs.org builds:
   - `node tests/dist-smoke.mjs` passes on 26.0.0, 26.1.0, 26.4.0, 26.8.0, 26.12.1, 26.13.0 and 26.15.1.
   - On 26.0.0 (npm 11.12.1) `npm install`, typecheck, lint, build:check, validate, kit:check and the full `npm test`
