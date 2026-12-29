@@ -4474,7 +4474,7 @@ function heldCopies(file, before, after, context, out) {
     if (copy === void 0) {
       hold.push(name);
       out.notes.push(`${name} is on the list for Cursor but not in ${file} - left; run /alfred-tools:fix`);
-    } else if (!sameOrBehind(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row))) {
+    } else if (!sameOrBehind(keepOf(catalog, normalize(copy, managed.list), managed.row), keepOf(catalog, normalize(managed.entry, managed.list), managed.row))) {
       hold.push(name);
       out.notes.push(`${name}: Cursor's copy in ${file} was changed by hand - left; run /alfred-tools:fix`);
     }
@@ -5853,9 +5853,10 @@ var FIX_ID = {
   helperMissing: "helper-missing",
   signInName: "sign-in-name",
   atlassianV2: "atlassian-v2",
+  cursorBridge: "cursor-bridge",
   serenaLanguageServers: "serena-empty-language-servers"
 };
-var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2]);
+var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
 var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
 var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
 

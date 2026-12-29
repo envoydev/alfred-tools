@@ -120,7 +120,7 @@ export interface ListCtx extends Machine
     cursorNames?: Record<string, string> | undefined; // answers.cursorNames
     recordEntries?: Record<string, OwnEntry[]> | undefined;
     recordLive?: Live | undefined;
-    normalizeCopy?: ((entry: ServerEntry) => ServerEntry) | undefined;
+    normalizeCopy?: ((entry: ServerEntry, list?: string | null) => ServerEntry) | undefined; // `list`: the file the copy comes from
     rootMoves?: RootMove[] | undefined; // the root files a root change moves (planRootChange)
 }
 // The plan's own context: makeCtx's, the changes it plans, and what planMcp records for the lists.

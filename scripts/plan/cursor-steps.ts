@@ -356,7 +356,7 @@ const sameOrBehind = (copy: ServerEntry, listed: ServerEntry): boolean => deepEq
 
 // The managed names a cursor-write leaves alone (spec D1, D9): each the file lacks (a hand removal) or holds with another
 // value than its list - one only behind it excepted - compared after kept.maskCredentials. Named in the plan; the names this plan drops are not held.
-export function heldCopies(file: string, before: Map<string, Managed>, after: Map<string, Managed>, context: { catalog?: Catalog | undefined; normalizeCopy?: ((entry: ServerEntry) => ServerEntry) | undefined }, out: Pick<PlanOut, 'notes'>): string[]
+export function heldCopies(file: string, before: Map<string, Managed>, after: Map<string, Managed>, context: { catalog?: Catalog | undefined; normalizeCopy?: ListCtx['normalizeCopy'] }, out: Pick<PlanOut, 'notes'>): string[]
 {
     const catalog = context.catalog || catalogLib.load();
     const have = serversOf(cursorMcp.readCursor(file));
@@ -373,7 +373,7 @@ export function heldCopies(file: string, before: Map<string, Managed>, after: Ma
             hold.push(name);
             out.notes.push(`${name} is on the list for Cursor but not in ${file} - left; run /alfred-tools:fix`);
         }
-        else if (!sameOrBehind(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row)))
+        else if (!sameOrBehind(keepOf(catalog, normalize(copy, managed.list), managed.row), keepOf(catalog, normalize(managed.entry, managed.list), managed.row)))
         {
             hold.push(name);
             out.notes.push(`${name}: Cursor's copy in ${file} was changed by hand - left; run /alfred-tools:fix`);

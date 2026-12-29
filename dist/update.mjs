@@ -4156,7 +4156,7 @@ function heldCopies(file, before, after, context, out) {
     if (copy === void 0) {
       hold.push(name);
       out.notes.push(`${name} is on the list for Cursor but not in ${file} - left; run /alfred-tools:fix`);
-    } else if (!sameOrBehind(keepOf(catalog, normalize(copy), managed.row), keepOf(catalog, normalize(managed.entry), managed.row))) {
+    } else if (!sameOrBehind(keepOf(catalog, normalize(copy, managed.list), managed.row), keepOf(catalog, normalize(managed.entry, managed.list), managed.row))) {
       hold.push(name);
       out.notes.push(`${name}: Cursor's copy in ${file} was changed by hand - left; run /alfred-tools:fix`);
     }
@@ -6124,10 +6124,14 @@ var FIX_ID = {
   helperMissing: "helper-missing",
   signInName: "sign-in-name",
   atlassianV2: "atlassian-v2",
+  cursorBridge: "cursor-bridge",
   serenaLanguageServers: "serena-empty-language-servers"
 };
 var DRIFT_SETTLING = ["restore", "keep", "drop"];
-var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2]);
+var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
+var helperElsewhereBlockOf = (own, family, root2) => `its entry reads the key through a helper in ${own}, not in the ${family} root ${root2}, where the bridge goes - remove it with /alfred-tools:configure, then add it again with /alfred-tools:install`;
+var PLAIN_VERSION = /^\d+\.\d+\.\d+$/;
+var CURSOR_BRIDGE_FOUND = "kept for Cursor alone, its entry reads the key through a helper Cursor does not run, so Cursor connects without the key - it gets mcp-bridge.js, which reads the key at each start";
 var LAUNCHER_SCOPES = ["local", "user"];
 var DECLINE = { prefix: "mcp:", hash: "sha256", hexLength: 12, userScope: "user" };
 var READ_GUARD_RESIDUAL = {
@@ -7962,7 +7966,7 @@ function restoreLauncherSteps(step, context, notes = []) {
 }
 function openDriftsOf(finding2, found) {
   const drifts = found.filter((candidate) => candidate.id === FIX_ID.clientDrift && candidate.name === finding2.name && candidate.scope === finding2.scope);
-  if (finding2.id === FIX_ID.signInName || finding2.id === FIX_ID.atlassianV2) return drifts;
+  if (finding2.id === FIX_ID.signInName || finding2.id === FIX_ID.atlassianV2 || finding2.id === FIX_ID.cursorBridge) return drifts;
   return finding2.id === FIX_ID.keyToLauncher ? drifts.filter((candidate) => candidate.app === "claude" || finding2.listOnly === true) : [];
 }
 var waitsForDrift = (finding2, found) => openDriftsOf(finding2, found).length > 0;
@@ -8555,15 +8559,33 @@ function context7AlwaysLoadDetect(context) {
 var context7AlwaysLoadFix = (entry) => ({ ...entry, [ALWAYS_LOAD_KEY]: false });
 
 // scripts/plan/member-steps.ts
-function memberStepsOf(source, server, write) {
-  const { inventory, env, catalog } = source;
-  const out = { steps: [], notes: [], errors: [] };
+function membersSource(source, server) {
+  const { inventory, env } = source;
   const record = server.family === "project" && server.scope === "project" ? workspaceRecordOf(inventory, { project: inventory.project, env }) : null;
   const familyList = inventory.lists ? inventory.lists[server.family] : null;
-  if (!record || !record.root || !familyList) return { steps: [], notes: [], readBack: [] };
-  const listContext = { platform: inventory.os, project: inventory.project, home: homeDir(env), env, catalog, uses: [] };
-  const beforeServers = familyList.servers || [];
-  const built = memberSteps(inventory, listContext, out, { record, target: server.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: server.family, settle: settleOf(out, {}) });
+  if (!record || !record.root || !familyList) return null;
+  return { record, familyList, beforeServers: familyList.servers || [], listContext: { platform: inventory.os, project: inventory.project, home: homeDir(env), env, uses: [] } };
+}
+function memberCopiesOf(source, server) {
+  const found = membersSource(source, server);
+  if (!found) return [];
+  const { record, familyList, beforeServers, listContext } = found;
+  const out = { steps: [], notes: [], errors: [] };
+  const built = memberSteps(source.inventory, { ...listContext, catalog: source.catalog }, out, { record, target: server.list, listFile: familyList.file, beforeServers, afterServers: beforeServers, upserts: [], family: server.family, settle: settleOf(out, {}) });
+  return built.steps.flatMap((step) => {
+    if (built.managed.get(step.file)?.get(server.name)?.list !== server.list) return [];
+    const read2 = readCursor(step.file);
+    const copy = read2.state === "ok" && Object.hasOwn(read2.servers, server.name) ? read2.servers[server.name] : void 0;
+    return copy ? [copy] : [];
+  });
+}
+function memberStepsOf(source, server, write, normalizeCopy) {
+  const { inventory, env, catalog } = source;
+  const out = { steps: [], notes: [], errors: [] };
+  const found = membersSource({ inventory, env }, server);
+  if (!found) return { steps: [], notes: [], readBack: [] };
+  const { record, familyList, beforeServers, listContext } = found;
+  const built = memberSteps(inventory, { ...listContext, catalog, normalizeCopy }, out, { record, target: server.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: server.family, settle: settleOf(out, {}) });
   const holdsServer = (file) => {
     const read2 = readCursor(file);
     return read2.state === "ok" && Object.hasOwn(read2.servers, server.name);
@@ -8574,12 +8596,13 @@ function memberStepsOf(source, server, write) {
 }
 
 // scripts/fix/moved-forms.ts
+var withArgument = (entry, from, to) => ({ ...entry, args: (entry.args ?? []).map((argument) => argument === from ? to : argument) });
 function movedForm(form, move) {
   const moved = move(form);
   if (moved) return moved;
   const bridge = bridgeParts(form);
   const url = bridge ? move({ type: "http", url: bridge.template })?.url : void 0;
-  return bridge && url !== void 0 ? { ...form, args: (form.args ?? []).map((argument) => argument === bridge.template ? url : argument) } : null;
+  return bridge && url !== void 0 ? withArgument(form, bridge.template, url) : null;
 }
 function movedServer(server, move) {
   const { cursorEntry, ...held } = server;
@@ -8594,12 +8617,13 @@ function movedServer(server, move) {
 }
 
 // scripts/fix/list-entry-move.ts
-function listEntryMoveSteps(finding2, context, move, reason, notes) {
+var listEntryMoveSteps = (finding2, context, move, reason, notes) => listEntrySteps(finding2, context, (server) => movedServer(server, move), reason, notes);
+function listEntrySteps(finding2, context, change, reason, notes) {
   const list = fieldOf(finding2, "list");
   const read2 = readList(list);
   const server = read2 && !read2.state ? read2.servers.find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope) : void 0;
   if (!server) throw new Error(`${finding2.name}: not in ${list} any more - nothing written`);
-  const moved = movedServer(server, move);
+  const moved = change(server);
   if (!moved) throw new Error(`${finding2.name}: ${list} no longer holds the form ${finding2.id} moves - nothing written`);
   const family = fieldOf(finding2, "family") === "global" ? "global" : "project";
   const place = { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} };
@@ -8609,7 +8633,7 @@ function listEntryMoveSteps(finding2, context, move, reason, notes) {
   const said = `${finding2.name} (${server.scope}): ${reason}`;
   const write = { op: "list-write", file: list, family, upserts: [{ server: moved.server, after: null, cursorFile, was: server }], drops: [], own: null, why: `${list}: ${said}` };
   const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${said}` };
-  const members = memberStepsOf({ inventory: context.inventory, env: context.env ?? {}, catalog: context.catalog }, { name: server.name, scope: server.scope, family, list }, write);
+  const members = memberStepsOf({ inventory: context.inventory, env: context.env ?? {}, catalog: context.catalog }, { name: server.name, scope: server.scope, family, list }, write, moved.normalizeCopy);
   notes.push(...members.notes);
   return { steps: [write, cursorWrite2, ...members.steps], runs: moved.runs };
 }
@@ -8834,6 +8858,67 @@ function atlassianV2CursorSteps(finding2, context, _input = {}, notes = []) {
   return bridgedMoveSteps(finding2, context, (entry) => movedOf(entry, context, finding2.scope ?? ""), `Atlassian's v2 endpoint`, notes);
 }
 
+// scripts/fix/cursor-bridge.ts
+function blockOf2(context, scope, entry) {
+  const family = familyOf(scope);
+  const root2 = rootsOf(context)[family];
+  if (!root2) return noRootBlockOf(family);
+  const helper2 = helperParts(entry.headersHelper)?.path;
+  if (helper2 === void 0) return null;
+  const pathApi = pathFor(context.platform);
+  const own = pathApi.dirname(helper2);
+  return isInside2(pathApi, root2, own, { orSame: true }) && isInside2(pathApi, own, root2, { orSame: true }) ? null : helperElsewhereBlockOf(own, family, root2);
+}
+function cursorBridgeDetect(context) {
+  const tools = fixRowOf(context, FIX_ID.cursorBridge).tool;
+  return cursorOnlyServers(context.inventory).flatMap(({ server, file }) => {
+    if (server.row === null || !tools.includes(server.row) || server.cursorEntry || v1UrlOf(server.entry) || !bridgeFormOf(server.entry, context.catalog)) return [];
+    const blocked = blockOf2(context, server.scope, server.entry);
+    return [finding(FIX_ID.cursorBridge, { rowId: server.row, name: server.name, scope: server.scope }, CURSOR_BRIDGE_FOUND, { route: server.route, listOnly: true, list: file, family: familyOf(server.scope), ...blocked ? { blocked } : {} })];
+  });
+}
+function pinOf5(entry) {
+  const spec = bridgeParts(entry)?.packageSpec;
+  const [, name, version] = spec ? PINNED_ARGUMENT.exec(spec) ?? [] : [];
+  return spec && name !== void 0 && version !== void 0 ? { spec, name, version } : null;
+}
+function ownCopyOf(copy, listed, form) {
+  const url = bridgeParts(copy)?.template;
+  const target = listed.url;
+  if (url === void 0 || target === void 0 || url !== target && !v1UrlOf({ type: "http", url })) return null;
+  const moved = withArgument(copy, url, target);
+  const pin = pinOf5(moved);
+  const formPin = pinOf5(form);
+  const cutoff = moved.env?.[CUTOFF_ENV];
+  if (!pin || !formPin || cutoff === void 0 || pin.name !== formPin.name || !PLAIN_VERSION.test(pin.version)) return null;
+  const asForm = { ...withArgument(moved, pin.spec, formPin.spec), env: { ...moved.env, [CUTOFF_ENV]: form.env?.[CUTOFF_ENV] ?? "" } };
+  return deepEqual(asForm, forCursor(form)) ? { copy: moved, version: pin.version, cutoff } : null;
+}
+function newestForm(context, listed, form, copies) {
+  let newest = { copy: form, version: pinOf5(form)?.version ?? "", cutoff: form.env?.[CUTOFF_ENV] ?? "" };
+  for (const own of copies.flatMap((copy) => ownCopyOf(copy, listed, form) ?? [])) {
+    const order = compareVersions(own.version, newest.version);
+    if (order === 1 || order === 0 && own.cutoff > newest.cutoff) newest = own;
+  }
+  return bridgeFormOf(listed, context.catalog, newest.copy) ?? form;
+}
+function cursorBridgeSteps(finding2, context, _input = {}, notes = []) {
+  const list = fieldOf(finding2, "list");
+  const source = { inventory: context.inventory, env: context.env ?? {}, catalog: context.catalog };
+  const { steps } = listEntrySteps(finding2, context, (server) => {
+    const form = server.cursorEntry ? null : bridgeFormOf(server.entry, context.catalog);
+    if (!form) return null;
+    const family = familyOf(server.scope);
+    const cursorEntry = newestForm(context, server.entry, form, memberCopiesOf(source, { name: server.name, scope: server.scope, family, list }));
+    const normalizeCopy = (copy, from) => from === list && ownCopyOf(copy, server.entry, form) ? forCursor(server.entry) : copy;
+    return { server: { ...server, cursorEntry }, runs: cursorEntry, normalizeCopy };
+  }, "Cursor gets the key bridge back", notes);
+  const fileContext = { platform: context.platform, project: context.inventory.project, home: context.home, roots: rootsOf(context), uses: [] };
+  useRoots(fileContext, fieldOf(finding2, "scope"), { helper: true, bridge: true, cursorOnly: true, keyFile: null, keyName: null, data: null });
+  const files = fileSteps(context.inventory, fileContext, { notes });
+  return [...files.before, ...steps, ...files.after];
+}
+
 // scripts/fix/retired-server.ts
 import crypto2 from "node:crypto";
 import path37 from "node:path";
@@ -9046,6 +9131,7 @@ var DETECTORS = /* @__PURE__ */ new Map([
   ["keyToLauncherDetect", keyToLauncherDetect],
   ["signInNameDetect", signInNameDetect],
   ["atlassianV2Detect", atlassianV2Detect],
+  ["cursorBridgeDetect", cursorBridgeDetect],
   ["serenaContextDetect", serenaContextDetect],
   ["serenaBaseModesDetect", serenaBaseModesDetect],
   ["serenaProjectFolderDetect", serenaProjectFolderDetect],
@@ -9116,6 +9202,7 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
   ["keyToLauncherCursorSteps", keyToLauncherCursorSteps],
   ["signInNameCursorSteps", signInNameCursorSteps],
   ["atlassianV2CursorSteps", atlassianV2CursorSteps],
+  ["cursorBridgeSteps", cursorBridgeSteps],
   ["macosConfigSteps", macosConfigSteps]
 ]);
 

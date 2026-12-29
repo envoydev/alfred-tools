@@ -92,6 +92,7 @@ test('every live fix row names a detector and a fix that exist, a tool the catal
         assert.strictEqual(typeof (F as Record<string, unknown>)[f.detect], 'function', `${f.id}: no ${f.detect}`);
         if (f.advice) assert.strictEqual(f.fix, null, `${f.id}: an advice row has no fix`);
         else if (f.kind === 'file') assert.deepStrictEqual([f.fix, typeof (F as Record<string, unknown>)[f.steps!]], [null, 'function'], `${f.id}: a file row plans through ${f.steps}`);
+        else if (f.kind === 'registration' && f.fix === null) assert.strictEqual(typeof (F as Record<string, unknown>)[f.steps!], 'function', `${f.id}: no ${f.steps}`);
         else assert.strictEqual(typeof (F as Record<string, unknown>)[f.fix!], 'function', `${f.id}: no ${f.fix}`);
     }
     const held = detect(ctxFor({ platform: 'win32' })).held;

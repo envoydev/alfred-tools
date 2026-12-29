@@ -6,6 +6,10 @@ import type { ServerEntry } from '../core/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { EntryMove, MovedServer } from './types.ts';
 
+// The entry with each argument that is `from` swapped for `to`: a bridge holds its URL as one.
+export const withArgument = (entry: ServerEntry, from: string, to: string): ServerEntry =>
+    ({ ...entry, args: (entry.args ?? []).map((argument) => (argument === from ? to : argument)) });
+
 // One form moved: by `move` itself, or - for Cursor's bridge, which holds its URL as an argument - with that argument
 // swapped for the URL `move` gives a plain entry of it, so the pin, the key's name and what the user added stay.
 function movedForm(form: ServerEntry, move: EntryMove): ServerEntry | null
@@ -14,7 +18,7 @@ function movedForm(form: ServerEntry, move: EntryMove): ServerEntry | null
     if (moved) return moved;
     const bridge = bridgeParts(form);
     const url = bridge ? move({ type: 'http', url: bridge.template })?.url : undefined;
-    return bridge && url !== undefined ? { ...form, args: (form.args ?? []).map((argument) => (argument === bridge.template ? url : argument)) } : null;
+    return bridge && url !== undefined ? withArgument(form, bridge.template, url) : null;
 }
 
 // The server with its forms moved, and the form Cursor runs; null when neither needs the move. A shared sign-in has one

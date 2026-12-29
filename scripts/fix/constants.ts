@@ -30,14 +30,23 @@ export const noRootBlockOf = (family: string): string => `no ${family} root fold
 export const FIX_ID = {
     context7KeyEnv: 'context7-key-env', context7AlwaysLoad: 'context7-always-load', sentryAuthEnv: 'sentry-auth-env', keyToLauncher: 'key-to-launcher', retiredServer: 'retired-server', macosConfig: 'macos-config', startTimeout: 'start-timeout',
     serenaContext: 'serena-context', serenaProjectFolder: 'serena-project-folder', listImport: 'list-import', retiredPlugin: 'retired-plugin', lspBinary: 'lsp-binary', readGuard: 'read-guard',
-    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2', serenaLanguageServers: 'serena-empty-language-servers',
+    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2', cursorBridge: 'cursor-bridge', serenaLanguageServers: 'serena-empty-language-servers',
 } as const;
 
 // The answers that settle an open client-drift, in the order a line names them: 'leave' is never one.
 export const DRIFT_SETTLING = ['restore', 'keep', 'drop'] as const;
 
 // The upgrade rows that write a changed Cursor copy, so each waits for an open client-drift.
-export const DRIFT_WAITING: ReadonlySet<string> = new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2]);
+export const DRIFT_WAITING: ReadonlySet<string> = new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
+
+// What a cursor-bridge finding says where the entry's helper is in another folder than the root the bridge goes to.
+export const helperElsewhereBlockOf = (own: string, family: string, root: string): string => `its entry reads the key through a helper in ${own}, not in the ${family} root ${root}, where the bridge goes - remove it with /alfred-tools:configure, then add it again with /alfred-tools:install`;
+
+// A version that is three numbers and nothing else.
+export const PLAIN_VERSION = /^\d+\.\d+\.\d+$/;
+
+// What a cursor-bridge finding says.
+export const CURSOR_BRIDGE_FOUND = 'kept for Cursor alone, its entry reads the key through a helper Cursor does not run, so Cursor connects without the key - it gets mcp-bridge.js, which reads the key at each start';
 
 // The scopes whose stdio key a launcher carries: a committed Project file takes none.
 export const LAUNCHER_SCOPES = ['local', 'user'] as const;

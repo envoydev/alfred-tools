@@ -453,8 +453,10 @@ only what you pick, in one confirmation:
   your Claude Code settings (see 'Start limit' below). 0.8.0 adds two: each `.serena/` folder already in a project
   moves to serena's home when it safely can (else it is named with its reason), and the old key helper file of a
   hand-added server is removed once nothing names it and git does not track it. These run before the version moves,
-  so all of these changes stay. When update moves alfred-tools itself, the new version's own data moves run only from
-  the new code: run `/alfred-tools:update` again after the restart.
+  so all of these changes stay. 0.13.10 adds one: a keyed atlassian set up for Cursor only that 0.13.9 left without
+  its key bridge gets it back, in Cursor's file and in workspace members; a copy you edited by hand is left and named.
+  When update moves alfred-tools itself, the new version's own data moves run only from the new code: run
+  `/alfred-tools:update` again after the restart.
 - **Cursor** - asked with the updates, once per root, when Cursor is on this machine and the root's servers are set
   up for Claude Code only. 'Not now' is remembered in the list.
 

@@ -7,7 +7,7 @@ import type { Inventory, InvRegistration } from '../inventory/types.ts';
 import type { Family, ShippedKind } from '../roots/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { FetchJob, JobStep } from '../apply/types.ts';
-import type { PlanStep, Question } from '../plan/types.ts';
+import type { ListCtx, PlanStep, Question } from '../plan/types.ts';
 import type { CursorPlace } from '../cursor/types.ts';
 import type { Log, RunCli } from '../apply/types.ts';
 
@@ -272,4 +272,12 @@ export interface MovedServer
 {
     server: ListServer;
     runs: ServerEntry;
+    normalizeCopy?: ListCtx['normalizeCopy'];
+}
+// A member's bridge copy that is this plugin's own, on the list's URL, with the pin and cut-off it holds.
+export interface OwnBridgeCopy
+{
+    copy: ServerEntry;
+    version: string;
+    cutoff: string;
 }
