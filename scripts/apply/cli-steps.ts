@@ -4,6 +4,9 @@ import { deepEqual } from '../core/json-file.ts';
 import * as kept from '../core/kept.ts';
 import { isRecord } from '../core/guards.ts';
 import * as keys from '../keys/keys.ts';
+import * as lists from '../mcps-list/mcps-list.ts';
+import { matchEntry } from '../inventory/inventory.ts';
+import type { ListServer } from '../mcps-list/types.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { PlanStep } from '../plan/types.ts';
@@ -20,6 +23,18 @@ export function restoreBy(context: { catalog: Catalog }, step: { row?: string | 
 export const rowOf = (context: { catalog: Catalog }, step: { row?: string | null | undefined }): CatalogRow | null => (step.row ? context.catalog.byId.get(step.row) || null : null);
 
 export const readRegistration = account.readRegistration;
+
+// The server as Claude Code holds it now, as the list takes it; null when it does not hold it. The row and route are the
+// server's own; after a stop (`stopped`) the entry may be the one from before the plan, so they are the catalog's match of
+// the entry as read, and the listed key name stands when neither the entry nor the key files name one.
+export function heldByClaude(context: Pick<ApplyCtx, 'project' | 'env' | 'catalog'>, server: Omit<ListServer, 'entry'>, keyFiles: string[], stopped?: { listedKey: string | null }): ListServer | null
+{
+    const entry = readRegistration(server.name, server.scope, context.project, context.env);
+    if (!entry) return null;
+    const match = stopped ? matchEntry(entry, context.catalog) : null;
+    const { row, route } = match ? { row: match.rowId, route: match.route } : server;
+    return lists.fromRegistration({ name: server.name, scope: server.scope, route, entry }, rowOf(context, { row }), server.clients || ['claude'], keyFiles, stopped?.listedKey);
+}
 
 export function makeRunner({ project, env, runCli }: Pick<ApplyCtx, 'project' | 'env' | 'runCli'>): Call
 {

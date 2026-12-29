@@ -2124,14 +2124,14 @@ function valueOf(entry, field, tokenVar) {
   if (after === void 0 || !value.startsWith(before) || !value.endsWith(after)) return null;
   return value.slice(before.length, value.length - after.length);
 }
-function fromRegistration(registration, row, clients, files = []) {
+function fromRegistration(registration, row, clients, files = [], listedKey = null) {
   const route = row && row.routes && registration.route ? row.routes[registration.route] : null;
   let key = launcherParts(registration.entry)?.keyName ?? null;
   const [field] = tokenFields(registration.entry, route);
   const tokenVar = route && route.tokenVar;
   if (field && tokenVar) {
     const value = valueOf(registration.entry, field, tokenVar);
-    key = value && nameOfValue(files, value) || tokenVar;
+    key = value && nameOfValue(files, value) || key || listedKey || tokenVar;
   }
   return { name: registration.name, scope: registration.scope, row: row ? row.id : null, route: registration.route, clients: clients.slice(), entry: maskCredentials(registration.entry, row), key };
 }
@@ -3261,6 +3261,13 @@ function restoreBy(context, step, name, scope, entry) {
 }
 var rowOf = (context, step) => step.row ? context.catalog.byId.get(step.row) || null : null;
 var readRegistration2 = readRegistration;
+function heldByClaude(context, server, keyFiles, stopped) {
+  const entry = readRegistration2(server.name, server.scope, context.project, context.env);
+  if (!entry) return null;
+  const match = stopped ? matchEntry(entry, context.catalog) : null;
+  const { row, route } = match ? { row: match.rowId, route: match.route } : server;
+  return fromRegistration({ name: server.name, scope: server.scope, route, entry }, rowOf(context, { row }), server.clients || ["claude"], keyFiles, stopped?.listedKey);
+}
 function makeRunner({ project, env, runCli }) {
   return (argv) => {
     const result = runCli(argv, { cwd: project, env });
@@ -3480,10 +3487,6 @@ function writeJson(file, doc, read2) {
   return backupPath;
 }
 var readNote = (read2, backupPath) => read2 && read2.note ? ` - ${read2.note}${backupPath ? `; the old file kept as ${backupPath}` : ""}` : "";
-function heldByClaude(context, server, keyFiles) {
-  const got = readRegistration2(server.name, server.scope, context.project, context.env);
-  return got ? fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ["claude"], keyFiles) : null;
-}
 function listWrite(step, context, { failure = false } = {}) {
   const read2 = readList(step.file);
   let base = read2;
@@ -3504,7 +3507,7 @@ function listWrite(step, context, { failure = false } = {}) {
   for (const upsert of step.upserts || []) {
     if (upsert.after && !applied.has(upsert.after)) continue;
     if (upsert.was !== void 0 && unwritten(upsert.cursorFile)) {
-      settle(serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || []));
+      settle(serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || [], { listedKey: upsert.was?.key ?? upsert.server.key }));
       continue;
     }
     let server = { ...upsert.server };
@@ -3530,7 +3533,7 @@ function listWrite(step, context, { failure = false } = {}) {
   }
   for (const drop of step.drops || []) {
     if (drop.after && !applied.has(drop.after)) continue;
-    if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, []));
+    if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, [], { listedKey: drop.was.key }));
     else drops.push(drop.key);
   }
   const doc = mergeList(base, { upserts, drops, own: step.own ? ownOf(step.own) : void 0, cursorOffer: step.cursorOffer });

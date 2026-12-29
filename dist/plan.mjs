@@ -2006,14 +2006,14 @@ function valueOf(entry, field, tokenVar) {
   if (after === void 0 || !value.startsWith(before) || !value.endsWith(after)) return null;
   return value.slice(before.length, value.length - after.length);
 }
-function fromRegistration(registration, row, clients, files = []) {
+function fromRegistration(registration, row, clients, files = [], listedKey = null) {
   const route = row && row.routes && registration.route ? row.routes[registration.route] : null;
   let key = launcherParts(registration.entry)?.keyName ?? null;
   const [field] = tokenFields(registration.entry, route);
   const tokenVar = route && route.tokenVar;
   if (field && tokenVar) {
     const value = valueOf(registration.entry, field, tokenVar);
-    key = value && nameOfValue(files, value) || tokenVar;
+    key = value && nameOfValue(files, value) || key || listedKey || tokenVar;
   }
   return { name: registration.name, scope: registration.scope, row: row ? row.id : null, route: registration.route, clients: clients.slice(), entry: maskCredentials(registration.entry, row), key };
 }
@@ -3356,9 +3356,9 @@ function rewindPick(picks, answers, pick) {
   else if (next.picks.skipped?.includes(pick)) next.picks.skipped = next.picks.skipped.filter((skipped) => skipped !== pick);
   return next;
 }
-function resolveSkipTarget(picks, named, rowOf2) {
+function resolveSkipTarget(picks, named, rowOf) {
   if ((picks.rows ?? []).includes(named) || (picks.targets ?? []).includes(named)) return { pick: named };
-  const sharing = (picks.targets ?? []).filter((target) => rowOf2(target) === named);
+  const sharing = (picks.targets ?? []).filter((target) => rowOf(target) === named);
   const [only] = sharing;
   if (sharing.length === 1 && only !== void 0) return { pick: only };
   if (sharing.length > 1) return refuse(`'${named}' names ${sharing.length} targets (${sharing.join(", ")}): skip one by its key`);
@@ -5792,16 +5792,16 @@ function printWalk(inventory, picks, args) {
   return EXIT_CODE.ok;
 }
 function skipTarget(inventory, picks, answers, args, named, files) {
-  let rowOf2 = () => void 0;
+  let rowOf = () => void 0;
   if (!(picks.rows ?? []).includes(named) && !(picks.targets ?? []).includes(named)) {
     const output = walkOutput(inventory, picks, args, walkHost());
     if ("waits" in output) {
       console.error(output.waits);
       return EXIT_CODE.stopped;
     }
-    rowOf2 = (target) => output.targets[target]?.row;
+    rowOf = (target) => output.targets[target]?.row;
   }
-  const resolved2 = resolveSkipTarget(picks, named, rowOf2);
+  const resolved2 = resolveSkipTarget(picks, named, rowOf);
   if ("refused" in resolved2) return refuse3(resolved2.refused);
   return persist(skipPick(picks, answers, resolved2.pick), { ...args, pick: resolved2.pick }, inventory, files);
 }

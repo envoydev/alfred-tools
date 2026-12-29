@@ -108,6 +108,48 @@ test('an upsert with after and an entry keeps the entry given', inWorld((w) => {
     assert.deepStrictEqual(stopped(w, { upserts, applied: [KEY], cursorWritten: true, failure: false }), [server(NEW_ENTRY, ['cursor'])]);
 }));
 
+// A fake GitHub key built at run time, and github's local entry: plain (the key in its env) or the launcher (a name only).
+const FAKE_KEY = ['ghp', 'z'.repeat(36)].join('_');
+const KEY_VARIABLE = 'GITHUB_PERSONAL_ACCESS_TOKEN';
+const DOCKER_ARGS = ['run', '-i', '--rm', '-e', KEY_VARIABLE, 'ghcr.io/github/github-mcp-server:v2.3.0', 'stdio'];
+const plainGithub = { command: 'docker', args: DOCKER_ARGS, env: { [KEY_VARIABLE]: FAKE_KEY } };
+const github = (extra: Partial<ListServer> = {}): ListServer => server(OLD_ENTRY, ['cursor'], { row: 'github', route: 'local', key: 'MY_OWN_NAME', ...extra });
+const holds = (w: World, entry: ServerEntry) => writeJson(path.join(w.project, '.mcp.json'), { mcpServers: { docs: entry } });
+function onlyServer(w: World, run: Parameters<typeof stopped>[1]): ListServer
+{
+    const servers = stopped(w, run) as ListServer[];
+    assert.strictEqual(servers.length, 1);
+    assert.ok(!JSON.stringify(servers).includes(FAKE_KEY), 'no key value in the list');
+    return servers[0]!;
+}
+
+test('after a stop, an upsert keeps the listed key name when nothing else names it', inWorld((w) => {
+    holds(w, plainGithub);
+    const planned = github({ clients: ['claude', 'cursor'] });
+    for (const was of [null, github()])
+        assert.strictEqual(onlyServer(w, { upserts: [upsertOf(w, { server: planned, was })] }).key, 'MY_OWN_NAME');
+    // the listed name wins over the one the plan gives the server
+    assert.strictEqual(onlyServer(w, { upserts: [upsertOf(w, { server: { ...planned, key: 'PLANNED_NAME' }, was: github() })] }).key, 'MY_OWN_NAME');
+}));
+
+test('after a stop, a drop put back keeps the listed key name', inWorld((w) => {
+    holds(w, plainGithub);
+    const drops = [{ key: KEY, after: null, was: github(), cursorFile: cursorFileOf(w) }];
+    assert.strictEqual(onlyServer(w, { listed: [github()], drops }).key, 'MY_OWN_NAME');
+}));
+
+test('after a stop, a launcher\'s own key name wins over the listed one', inWorld((w) => {
+    holds(w, { command: 'node', args: [path.join(w.dir, 'mcp-bridge.js'), '--run', `${KEY_VARIABLE}=LAUNCHER_NAME`, '--', 'docker', ...DOCKER_ARGS] });
+    assert.strictEqual(onlyServer(w, { upserts: [upsertOf(w, { server: github(), was: github() })] }).key, 'LAUNCHER_NAME');
+    assert.strictEqual(onlyServer(w, { listed: [github()], drops: [{ key: KEY, after: null, was: github(), cursorFile: cursorFileOf(w) }] }).key, 'LAUNCHER_NAME');
+}));
+
+test('after a stop, the row and route are the ones of the entry Claude Code holds', inWorld((w) => {
+    holds(w, plainGithub);
+    const listedServer = onlyServer(w, { upserts: [upsertOf(w, { server: github({ route: 'remote' }), was: null })] });
+    assert.deepStrictEqual([listedServer.row, listedServer.route], ['github', 'local']);
+}));
+
 test('adoptedClients ignores Cursor-only servers', () => {
     const inventoryOf = (servers: ListServer[]) => ({ lists: { project: { file: 'mcps.json', servers, own: [] }, global: null } }) as unknown as Inventory;
     const cursorOnly = server(OLD_ENTRY, ['cursor'], { name: 'cursor-only' });

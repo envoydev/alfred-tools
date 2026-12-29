@@ -12,7 +12,7 @@ import * as catalogLib from '../catalog/catalog.ts';
 import * as roots from '../roots/roots.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
-import { readRegistration, rowOf } from './cli-steps.ts';
+import { heldByClaude } from './cli-steps.ts';
 import { afterStop } from './list-after-stop.ts';
 import { writeMinimalConfig } from './serena-config.ts';
 import { COMMONJS_PACKAGE_JSON, GITIGNORE_ALL } from './constants.ts';
@@ -196,13 +196,6 @@ function writeJson(file: string, doc: unknown, read: { state?: string | undefine
 }
 const readNote = (read: { note?: string | undefined } | null | undefined, backupPath: string | null): string => (read && read.note ? ` - ${read.note}${backupPath ? `; the old file kept as ${backupPath}` : ''}` : '');
 
-// The server as Claude Code holds it now, as the list takes it; null when it does not hold it.
-function heldByClaude(context: ApplyCtx, server: Omit<ListServer, 'entry'>, keyFiles: string[]): ListServer | null
-{
-    const got = readRegistration(server.name, server.scope, context.project, context.env);
-    return got ? lists.fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ['claude'], keyFiles) : null;
-}
-
 // <root>/mcps.json as the plan computed it (spec D1): each upsert whose registration step was applied (`after` in
 // report.appliedKeys, or none), an entry the plan left empty filled from the registration as read back through
 // kept.maskCredentials; each drop whose step was applied; the own entries by the 0.4.x record's rules (mcpsList.ownOf), or
@@ -234,7 +227,7 @@ export function listWrite(step: ListWriteStep, context: ApplyCtx, { failure = fa
         if (upsert.after && !applied.has(upsert.after)) continue;
         if (upsert.was !== undefined && unwritten(upsert.cursorFile))
         {
-            settle(lists.serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || []));
+            settle(lists.serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || [], { listedKey: upsert.was?.key ?? upsert.server.key }));
             continue;
         }
         let server = { ...upsert.server };
@@ -267,7 +260,7 @@ export function listWrite(step: ListWriteStep, context: ApplyCtx, { failure = fa
     for (const drop of step.drops || [])
     {
         if (drop.after && !applied.has(drop.after)) continue;
-        if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, []));
+        if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, [], { listedKey: drop.was.key }));
         else drops.push(drop.key);
     }
     const doc = lists.mergeList(base, { upserts, drops, own: step.own ? lists.ownOf(step.own) : undefined, cursorOffer: step.cursorOffer });
