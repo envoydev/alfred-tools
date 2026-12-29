@@ -6078,6 +6078,7 @@ var FIX_ID = {
   serenaLanguageServers: "serena-empty-language-servers"
 };
 var DRIFT_SETTLING = ["restore", "keep", "drop"];
+var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2]);
 var LAUNCHER_SCOPES = ["local", "user"];
 var DECLINE = { prefix: "mcp:", hash: "sha256", hexLength: 12, userScope: "user" };
 var READ_GUARD_RESIDUAL = {
@@ -7099,7 +7100,8 @@ function npmCacheOf(context, registration, memo) {
 var startsHere = (context, registration) => isManaged(registration) && registration.approval !== "rejected" && !(registration.scope === "inherited" && registration.shadowed) && registration.rowId !== null && fixRowOf(context, "npx-cache-entry").tool.includes(registration.rowId);
 var npxServers = (context) => [
   ...context.inventory.registrations.filter((registration) => startsHere(context, registration)),
-  ...cursorRunsOf(context, "npx-cache-entry")
+  // every Cursor-only server, whatever its row: a hosted keyed one's bridge runs mcp-remote through npx
+  ...cursorOnlyRuns(context.inventory)
 ];
 function npxCacheEntryDetect(context) {
   const pathApi = pathFor(context.platform);
@@ -7799,8 +7801,8 @@ function keyToLauncherCursorSteps(finding2, context, _input = {}, notes = []) {
   const family = fieldOf(finding2, "family");
   const moved = { ...server, entry: launched };
   delete moved.cursorEntry;
-  const write = { op: "list-write", file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${why}` };
   const cursorFile = fileFor(family, { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} });
+  const write = { op: "list-write", file: list, family, upserts: [{ server: moved, after: null, cursorFile, was: server }], drops: [], own: null, why: `${list}: ${why}` };
   const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES.global }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${why}` };
   return [...files.before, write, cursorWrite2, ...files.after];
 }
@@ -9117,8 +9119,8 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     result.skipped.push(finding2);
     log(`skipped client-drift on ${where(finding2)}: ${why}`);
   }
-  const openDrift = picked.some((candidate) => candidate.id === FIX_ID.keyToLauncher) ? clientDriftDetect(context) : [];
-  for (const finding2 of picked.filter((candidate) => !result.skipped.includes(candidate) && waitsForDrift(candidate, openDrift))) {
+  const openDrift = picked.some((candidate) => DRIFT_WAITING.has(candidate.id)) ? clientDriftDetect(context) : [];
+  for (const finding2 of picked.filter((candidate) => !result.skipped.includes(candidate) && !writesNameLineOnly(candidate) && waitsForDrift(candidate, openDrift))) {
     result.skipped.push(finding2);
     log(`skipped ${finding2.id} on ${where(finding2)}: client-drift is open on it - answer that first (${driftAnswersOf(finding2, openDrift)}), then run fix again`);
   }

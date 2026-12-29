@@ -31,7 +31,7 @@ import { clientDriftDetect } from './lists.ts';
 import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
 import { retiredServerSteps } from './retired-server.ts';
 import { bridgeUsesOf, writesNameLineOnly } from './sign-in-name.ts';
-import { FIX_ID } from './constants.ts';
+import { FIX_ID, DRIFT_WAITING } from './constants.ts';
 import { CURSOR_APP } from '../cursor/constants.ts';
 import { errorMessage } from '../core/guards.ts';
 import { deepEqual } from '../core/json-file.ts';
@@ -257,8 +257,9 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         log(`skipped client-drift on ${where(finding)}: ${why}`);
     }
     // the guard reads the open drift whatever `only` narrowed the findings to
-    const openDrift = picked.some((candidate) => candidate.id === FIX_ID.keyToLauncher) ? clientDriftDetect(context) : [];
-    for (const finding of picked.filter((candidate) => !result.skipped.includes(candidate) && waitsForDrift(candidate, openDrift)))
+    const openDrift = picked.some((candidate) => DRIFT_WAITING.has(candidate.id)) ? clientDriftDetect(context) : [];
+    // a name line alone changes no server, so it waits for nothing
+    for (const finding of picked.filter((candidate) => !result.skipped.includes(candidate) && !writesNameLineOnly(candidate) && waitsForDrift(candidate, openDrift)))
     {
         result.skipped.push(finding);
         log(`skipped ${finding.id} on ${where(finding)}: client-drift is open on it - answer that first (${driftAnswersOf(finding, openDrift)}), then run fix again`);

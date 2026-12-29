@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as common from './common.ts';
+import { cursorOnlyRuns } from '../inventory/cursor-only.ts';
 import * as rename from './rename.ts';
 import { rootOfEntry } from '../entries/locations.ts';
 import { bridgeParts } from '../entries/entry.ts';
@@ -314,7 +315,8 @@ const startsHere = (context: FixCtx, registration: InvRegistration) => common.is
 // Cursor runs.
 const npxServers = (context: FixCtx): InvRegistration[] => [
     ...context.inventory.registrations.filter((registration) => startsHere(context, registration)),
-    ...common.cursorRunsOf(context, 'npx-cache-entry'),
+    // every Cursor-only server, whatever its row: a hosted keyed one's bridge runs mcp-remote through npx
+    ...cursorOnlyRuns(context.inventory),
 ];
 
 export function npxCacheEntryDetect(context: FixCtx): Finding[]

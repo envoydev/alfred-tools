@@ -211,8 +211,9 @@ export function keyToLauncherCursorSteps(finding: Finding, context: FixCtx, _inp
     // a stale cursorEntry would be written to Cursor in place of the launcher
     const moved: PlannedServer = { ...server, entry: launched };
     delete moved.cursorEntry;
-    const write: ListWriteStep = { op: 'list-write', file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${why}` };
     const cursorFile = cursorMcp.fileFor(family, { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} });
+    // `was`: the server as listed goes back when Cursor's file was not written
+    const write: ListWriteStep = { op: 'list-write', file: list, family, upserts: [{ server: moved, after: null, cursorFile, was: server }], drops: [], own: null, why: `${list}: ${why}` };
     const cursorWrite: CursorWritePlanStep = { op: 'cursor-write', file: cursorFile, family, lists: [{ file: list, scopes: SCOPES.global }], before: [finding.name], only: [finding.name], skip: [], replace: [], why: `${cursorFile}: ${why}` };
     return [...files.before, write, cursorWrite, ...files.after];
 }

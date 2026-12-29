@@ -61,6 +61,7 @@ const occurrences = (text: string, part: string) => text.split(part).length - 1;
 for (const [title, row, pick] of [
     ['an npx server', 'playwright-chrome', { scope: 'project' }],
     ['a hosted keyed server, whose bridge runs mcp-remote through npx', 'context7', { route: 'remote', scope: 'project' }],
+    ['a hosted keyed server on a row the fix names no tool for', 'github', { route: 'remote', scope: 'project' }],
 ] as const)
 {
     test(`Cursor only, ${title}: the broken download is found, removed and fetched for Cursor`, inWorld((w) =>

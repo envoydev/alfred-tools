@@ -36,6 +36,9 @@ export const FIX_ID = {
 // The answers that settle an open client-drift, in the order a line names them: 'leave' is never one.
 export const DRIFT_SETTLING = ['restore', 'keep', 'drop'] as const;
 
+// The upgrade rows that write a changed Cursor copy, so each waits for an open client-drift.
+export const DRIFT_WAITING: ReadonlySet<string> = new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2]);
+
 // The scopes whose stdio key a launcher carries: a committed Project file takes none.
 export const LAUNCHER_SCOPES = ['local', 'user'] as const;
 
