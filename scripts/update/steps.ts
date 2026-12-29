@@ -22,13 +22,20 @@ export function pickOffers(out: UpdateCheck, ids: string[]): { picked: (Offer | 
     return { picked: [...everything, ...more], kept };
 }
 
-// The apps an update run's restart line is for, from the offers it applied: Cursor for the pin of a server set up for
-// Cursor only, else Claude Code. `rewrote`: a new way to pass data rewrote a registration.
-export function restartApps(applied: string[], offers: Offer[], rewrote: boolean): string[]
+// The apps one applied offer changed: Cursor for the pin of a server set up for Cursor only, the users of a copied file
+// where such a server is one of them, else Claude Code.
+function appsOfOffer(offer: Offer | undefined): string[]
 {
-    const cursorOnly = new Set(offers.flatMap((offer) => ((offer.kind === 'cursor-pin' || offer.kind === 'cursor-sync') && !(offer.server.clients || []).includes('claude') ? [offer.id] : [])));
-    const apps = applied.map((id) => (cursorOnly.has(id) ? CURSOR_APP.written : 'claude'));
-    return [...new Set([...apps, ...(rewrote ? ['claude'] : [])])];
+    if (offer?.kind === 'cursor-pin' || offer?.kind === 'cursor-sync') return (offer.server.clients || []).includes('claude') ? ['claude'] : [CURSOR_APP.written];
+    return (offer && 'apps' in offer && offer.apps) || ['claude'];
+}
+
+// The apps an update run's restart line is for, from the offers it applied and the new ways to pass data: `rewrote` one of
+// Claude Code's servers, `rewroteCursor` one set up for Cursor only.
+export function restartApps(applied: string[], offers: Offer[], rewrote: boolean, rewroteCursor = false): string[]
+{
+    const apps = applied.flatMap((id) => appsOfOffer(offers.find((offer) => offer.id === id)));
+    return [...new Set([...apps, ...(rewrote ? ['claude'] : []), ...(rewroteCursor ? [CURSOR_APP.written] : [])])];
 }
 
 // The line the apply prints for an offer `all` leaves out because alfred-code is set up.

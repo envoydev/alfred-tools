@@ -45,6 +45,7 @@ export interface ApplyCtx extends UpdateCtx
 {
     fetches: FetchJob[];
     restart: boolean;
+    restartCursor: boolean;
     touched: Set<string>;
     reapprove: string[];
 }
@@ -141,6 +142,7 @@ export interface FileOffer extends OfferBase
 {
     kind: 'helper' | 'bridge' | 'context'; // stored - do not rename
     file: string; // stored - do not rename
+    apps?: string[]; // stored - do not rename; who uses the file, where a Cursor-only server does
     root: string; // stored - do not rename
     from: string; // stored - do not rename
     to: string; // stored - do not rename

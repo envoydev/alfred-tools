@@ -42,6 +42,14 @@ export const managedServers = (inventory: Inventory): InvRegistration[] => [...i
 // does not.
 export const cursorOnlyRuns = (inventory: Pick<Inventory, 'registrations' | 'lists'>): InvRegistration[] => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
 
+// Is a finding on a server set up for Cursor only? By its name and scope, or `onCursorOnly` where its name is a file that
+// only such servers use. Not by a finding's `cursorOnly`: that says only Cursor's copy is behind (token-sync).
+export function onCursorOnlyServer(inventory: Pick<Inventory, 'registrations' | 'lists'>): (finding: { onCursorOnly?: boolean | undefined; name: string; scope: string | null }) => boolean
+{
+    const keys = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
+    return ({ onCursorOnly, name, scope }) => Boolean(onCursorOnly) || (scope !== null && keys.has(serverKey({ name, scope })));
+}
+
 // The apps a server is set up for now: Claude Code whenever a registration holds it, Cursor as its family's list says.
 export function appsOf(inventory: Inventory, target: Pick<InvRegistration, 'name' | 'scope' | 'cursorOnly'>): string[]
 {

@@ -10,6 +10,9 @@ import { runFixCommand } from '../scripts/fix/command.ts';
 import { detectAll, questions } from '../scripts/fix/fix.ts';
 import { clientDriftSteps } from '../scripts/fix/lists.ts';
 import * as roots from '../scripts/roots/roots.ts';
+import * as cli from '../scripts/core/claude-cli.ts';
+import { GITHUB_KEY, globalRoot, keyValue, plainGithub, secrets } from './launcher-helpers.ts';
+import { installPlain } from './update-helpers.ts';
 import { CURSOR_RESTART } from '../scripts/plan/constants.ts';
 import type { PickAnswer } from '../scripts/plan/types.ts';
 import type { ServerEntry } from '../scripts/core/types.ts';
@@ -75,7 +78,7 @@ test('keep on a Cursor-only drift writes the list alone', inWorld((w) =>
     assert.strictEqual(lastLine(applied.text), CURSOR_RESTART);
 }));
 
-test('with a Claude Code server repaired in the same run the restart line is Claude Code\'s', inWorld((w) =>
+test('with a Claude Code server repaired in the same run the restart line names both apps', inWorld((w) =>
 {
     install(w, 'memory', { scope: 'project' });
     install(w, 'context7', { route: 'local', scope: 'local' }, ['claude']);
@@ -87,7 +90,43 @@ test('with a Claude Code server repaired in the same run the restart line is Cla
     const applied = fix(w, ['--apply', 'client-drift', '--input', `${KEEP}=keep`, '--input', 'drift:claude:context7~local=restore']);
     assert.strictEqual(applied.code, 0, applied.text);
     assert.match(lastLine(applied.text), CLAUDE_TEXT);
-    assert.doesNotMatch(applied.text, /Restart Cursor|restart Cursor/);
+    assert.ok(lastLine(applied.text).endsWith(` ${CURSOR_RESTART}`), applied.text);
+}));
+
+// the run the review reproduced: Cursor's entry rewritten beside a change in Claude Code's settings
+test('key-to-launcher of a Cursor-only server with read-guard names both apps', inWorld((w) =>
+{
+    const key = keyValue();
+    secrets(globalRoot(w), { [GITHUB_KEY]: key });
+    installPlain(w, 'github', 'user', plainGithub(key));
+    assert.strictEqual(cli.runClaude(['mcp', 'remove', 'github', '-s', 'user'], { cwd: w.project, env: w.env }).status, 0);
+    assert.strictEqual(fix(w, ['--apply', 'none', '--input', 'drift:claude:github~user=drop']).code, 0);
+    fs.rmSync(path.join(w.account, 'settings.json'), { force: true });
+    const applied = fix(w, ['--apply', 'key-to-launcher,read-guard']);
+    assert.strictEqual(applied.code, 0, applied.text);
+    assert.match(applied.text, /fixed +key-to-launcher/);
+    assert.match(applied.text, /fixed +read-guard/);
+    assert.match(lastLine(applied.text), CLAUDE_TEXT);
+    assert.ok(lastLine(applied.text).endsWith(` ${CURSOR_RESTART}`), applied.text);
+    assert.ok(!applied.text.includes(key));
+}));
+
+// a run that fetches: the job keeps both apps, so the fetch run's last line names both
+test('the fetch job of a mixed run keeps both apps', inWorld((w) =>
+{
+    install(w, 'memory', { scope: 'local' }, ['claude']);
+    install(w, 'context7', { route: 'remote', scope: 'project' });
+    const older = (entry: ServerEntry): ServerEntry => ({ ...entry, args: (entry.args ?? []).filter((argument, at, all) => argument !== '--python' && all[at - 1] !== '--python') });
+    const account = path.join(w.account, '.claude.json');
+    const doc = readJson(account) as { projects: Record<string, { mcpServers: Record<string, ServerEntry> }> };
+    for (const held of Object.values(doc.projects)) if (held.mcpServers['memory']) held.mcpServers['memory'] = older(held.mcpServers['memory']);
+    writeJson(account, doc);
+    writeJson(path.join(rootsOf(w).project, roots.FILES.list), { version: 1, own: [], servers: listed(w).map((server) => (server.name === 'memory' ? { ...server, entry: older(server.entry) } : server)) });
+    editCopy(w, 'context7', mine);
+    const applied = fix(w, ['--apply', 'uvx-python', '--input', 'drift:cursor:context7~project=keep']);
+    assert.strictEqual(applied.code, 0, applied.text);
+    assert.match(applied.text, /After the fetch reports, restart Cursor|restart Cursor/i);
+    assert.deepStrictEqual(takeJob(applied.text).apps, ['claude', 'cursor']);
 }));
 
 // the fetch run's last line comes from the job's apps: it says the same app as fix's own

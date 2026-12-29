@@ -2210,6 +2210,10 @@ function asRegistrations(inventory, entryOf) {
   }]);
 }
 var cursorOnlyRuns = (inventory) => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
+function onCursorOnlyServer(inventory) {
+  const keys = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
+  return ({ onCursorOnly, name, scope }) => Boolean(onCursorOnly) || scope !== null && keys.has(serverKey({ name, scope }));
+}
 
 // scripts/inventory/existing.ts
 import fs9 from "node:fs";
@@ -7728,9 +7732,8 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
 // scripts/fix/restart.ts
 function restartAfter(inventory, counted, fetchFile, log) {
   if (!counted.length) return;
-  const cursorOnly = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
-  const allCursor = counted.every(({ onCursorOnly, name, scope }) => onCursorOnly || scope !== null && cursorOnly.has(serverKey({ name, scope })));
-  const apps = [allCursor ? CURSOR_APP.written : "claude"];
+  const isCursorOnly2 = onCursorOnlyServer(inventory);
+  const apps = [...counted.every(isCursorOnly2) ? [] : ["claude"], ...counted.some(isCursorOnly2) ? [CURSOR_APP.written] : []];
   if (fetchFile) setJobApps(fetchFile, apps);
   log("", restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`, Boolean(fetchFile)));
 }

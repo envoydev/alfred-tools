@@ -10,6 +10,7 @@ import { clientDriftDetect } from '../fix/lists.ts';
 import { driftAnswersOf, waitsForDrift } from '../fix/key-to-launcher.ts';
 import { isManaged } from '../inventory/fingerprint.ts';
 import { cursorOnlyRuns } from '../inventory/cursor-only.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { ShippedKind } from '../roots/types.ts';
 import type { Finding } from '../fix/types.ts';
@@ -27,18 +28,38 @@ export function helperOffers(context: UpdateCtx, out: UpdateCheck): void
     const dirs = new Set(roots.FAMILIES.flatMap((family) => { const root = familyRoots && familyRoots[family]; return root && root.path ? [root.path] : []; }));
     const bridgeDirs = new Set<string>();
     const contextDirs = new Set<string>();
+    // the apps of the servers that use each file: an offer on one a Cursor-only server uses says so to the apply
+    const users = new Map<string, Set<string>>();
     // a Cursor-only server with the entry Cursor runs: a hosted keyed route names the bridge only there (D8)
     for (const registration of [...(context.inventory.registrations || []), ...cursorOnlyRuns(context.inventory)])
     {
-        if (!registration.rowId || !isManaged(registration) || registration.scope === 'inherited') continue;
+        const uses = (kind: ShippedKind, dir: string): string =>
+        {
+            const file = pathApi.join(dir, roots.FILES[kind]);
+            users.set(file, (users.get(file) ?? new Set()).add(registration.cursorOnly ? CURSOR_APP.written : 'claude'));
+            return dir;
+        };
+        const offered = Boolean(registration.rowId) && isManaged(registration) && registration.scope !== 'inherited';
         // serena's context file (0.5.0, D7), where the entry names this plugin's
         const contextArg = (registration.entry.args || [])[contextArgAt(registration.entry)];
-        if (contextArg !== undefined) contextDirs.add(pathApi.dirname(roots.absOf(contextArg, rootContext)));
+        if (contextArg !== undefined)
+        {
+            const dir = uses('serenaContext', pathApi.dirname(roots.absOf(contextArg, rootContext)));
+            if (offered) contextDirs.add(dir);
+        }
         const named = roots.helperPathOf(registration.entry && registration.entry.headersHelper);
-        if (named) dirs.add(pathApi.dirname(roots.absOf(named, rootContext)));
+        if (named)
+        {
+            const dir = uses('helper', pathApi.dirname(roots.absOf(named, rootContext)));
+            if (offered) dirs.add(dir);
+        }
         // a bridge's or a launcher's folder holds its bridge and the helper it requires (0.4.0)
         const bridgeFile = bridgeFileOf(registration.entry);
-        if (bridgeFile) bridgeDirs.add(pathApi.dirname(roots.absOf(bridgeFile, rootContext)));
+        if (bridgeFile)
+        {
+            const dir = uses('bridge', uses('helper', pathApi.dirname(roots.absOf(bridgeFile, rootContext))));
+            if (offered) bridgeDirs.add(dir);
+        }
     }
     for (const root of bridgeDirs) dirs.add(root);
     const offer = (kind: ShippedKind, root: string, version: number) =>
@@ -47,7 +68,10 @@ export function helperOffers(context: UpdateCtx, out: UpdateCheck): void
         const file = pathApi.join(root, name);
         const { state, number } = roots.shippedState(kind, file);
         const idKind = kind === 'serenaContext' ? 'context' : kind;
-        if (state === 'lower') out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root, from: String(number), to: String(version), group: 'helper', label: `${name} in ${root}` });
+        const apps = users.get(file);
+        const forCursor = apps?.has(CURSOR_APP.written) ? { apps: [...apps].sort() } : {};
+        const onlyCursor = apps?.has(CURSOR_APP.written) && apps.size === 1 ? ' (Cursor)' : '';
+        if (state === 'lower') out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root, from: String(number), to: String(version), group: 'helper', label: `${name} in ${root}${onlyCursor}`, ...forCursor });
         else if (state === 'higher') out.notes.push(`${name} in ${root} is newer than this plugin - update alfred-tools`);
         else if (state === 'edited') out.notes.push(`${name} in ${root} changed since alfred-tools wrote it - left; /alfred-tools:fix (helper-stale) rewrites it`);
     };

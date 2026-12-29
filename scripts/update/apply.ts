@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as inventory from '../inventory/inventory.ts';
+import { onCursorOnlyServer } from '../inventory/cursor-only.ts';
 import { fetchStep } from '../entries/names.ts';
 import * as fetchLib from '../apply/fetch.ts';
 import { apply } from '../apply/run.ts';
@@ -177,7 +178,13 @@ function updateUpgrade(context: ApplyCtx, offer: UpgradeOffer, dir: string, log:
     const fixContext = fixLib.makeCtx({ inventory: projectInventory, catalog: upgradeCatalog(context.catalog), env: context.env, machine: context.machine, data: context.data });
     const result = fixLib.applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || undefined, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true, restart: false });
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
-    for (const finding of result.applied.filter((candidate) => candidate.kind === 'registration' && !writesNameLineOnly(candidate))) { context.restart = true; context.touched.add(`${finding.name}~${finding.scope}`); }
+    // a server set up for Cursor only is Cursor's to restart, whatever the row's kind
+    const isCursorOnly = onCursorOnlyServer(projectInventory);
+    for (const finding of result.applied.filter((candidate) => !writesNameLineOnly(candidate)))
+    {
+        if (isCursorOnly(finding)) context.restartCursor = true;
+        else if (finding.kind === 'registration') { context.restart = true; context.touched.add(`${finding.name}~${finding.scope}`); }
+    }
     // a plugin taken out leaves the session's plugins as they were until it reloads
     if (result.applied.some((finding) => finding.id === 'retired-plugin')) context.restart = true;
     const ok = !result.failed && !result.remaining.length && (result.applied.length > 0 || result.gone);
@@ -268,7 +275,7 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
     const chosen = ordered(picked, context.catalog);
     const dir = tmp || makeTempDir();
     result.dir = dir;
-    const applying: ApplyCtx = { ...context, fetches: [], restart: false, touched: new Set(), reapprove: [] };
+    const applying: ApplyCtx = { ...context, fetches: [], restart: false, restartCursor: false, touched: new Set(), reapprove: [] };
     for (const choice of chosen)
     {
         if (typeof choice === 'string') { result.unknown.push(choice); log(`NOT OFFERED ${choice}: nothing is behind under that id`); continue; }
@@ -296,7 +303,7 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
     // registration (a .gitignore or the .mcp.json order changes nothing a session started), and Cursor's offer answered
     // 'Not now' writes the list alone
     const restarting = result.applied.filter((id) => !id.startsWith('helper:') && !id.startsWith('upgrade:') && input[id] !== 'declined');
-    const apps = restartApps(restarting, out.offers, applying.restart);
+    const apps = restartApps(restarting, out.offers, applying.restart, applying.restartCursor);
     const job = fetchLib.fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob) => fetchJob.check))], apps);
     if (job.fetch.length)
     {

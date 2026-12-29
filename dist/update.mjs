@@ -2487,6 +2487,10 @@ function asRegistrations(inventory, entryOf) {
 }
 var managedServers = (inventory) => [...inventory.registrations, ...asRegistrations(inventory, (server) => server.entry)];
 var cursorOnlyRuns = (inventory) => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
+function onCursorOnlyServer(inventory) {
+  const keys = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
+  return ({ onCursorOnly, name, scope }) => Boolean(onCursorOnly) || scope !== null && keys.has(serverKey({ name, scope }));
+}
 function appsOf(inventory, target) {
   if (target.cursorOnly) return ["cursor"];
   const list = target.scope === "inherited" ? null : inventory.lists?.[familyOf(target.scope)];
@@ -8848,9 +8852,8 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
 // scripts/fix/restart.ts
 function restartAfter(inventory, counted, fetchFile, log) {
   if (!counted.length) return;
-  const cursorOnly = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
-  const allCursor = counted.every(({ onCursorOnly, name, scope }) => onCursorOnly || scope !== null && cursorOnly.has(serverKey({ name, scope })));
-  const apps = [allCursor ? CURSOR_APP.written : "claude"];
+  const isCursorOnly2 = onCursorOnlyServer(inventory);
+  const apps = [...counted.every(isCursorOnly2) ? [] : ["claude"], ...counted.some(isCursorOnly2) ? [CURSOR_APP.written] : []];
   if (fetchFile) setJobApps(fetchFile, apps);
   log("", restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`, Boolean(fetchFile)));
 }
@@ -9199,14 +9202,29 @@ function helperOffers(context, out) {
   }));
   const bridgeDirs = /* @__PURE__ */ new Set();
   const contextDirs = /* @__PURE__ */ new Set();
+  const users = /* @__PURE__ */ new Map();
   for (const registration of [...context.inventory.registrations || [], ...cursorOnlyRuns(context.inventory)]) {
-    if (!registration.rowId || !isManaged(registration) || registration.scope === "inherited") continue;
+    const uses = (kind, dir) => {
+      const file = pathApi.join(dir, FILES[kind]);
+      users.set(file, (users.get(file) ?? /* @__PURE__ */ new Set()).add(registration.cursorOnly ? CURSOR_APP.written : "claude"));
+      return dir;
+    };
+    const offered = Boolean(registration.rowId) && isManaged(registration) && registration.scope !== "inherited";
     const contextArg = (registration.entry.args || [])[contextArgAt(registration.entry)];
-    if (contextArg !== void 0) contextDirs.add(pathApi.dirname(absOf(contextArg, rootContext2)));
+    if (contextArg !== void 0) {
+      const dir = uses("serenaContext", pathApi.dirname(absOf(contextArg, rootContext2)));
+      if (offered) contextDirs.add(dir);
+    }
     const named = helperPathOf(registration.entry && registration.entry.headersHelper);
-    if (named) dirs.add(pathApi.dirname(absOf(named, rootContext2)));
+    if (named) {
+      const dir = uses("helper", pathApi.dirname(absOf(named, rootContext2)));
+      if (offered) dirs.add(dir);
+    }
     const bridgeFile = bridgeFileOf(registration.entry);
-    if (bridgeFile) bridgeDirs.add(pathApi.dirname(absOf(bridgeFile, rootContext2)));
+    if (bridgeFile) {
+      const dir = uses("bridge", uses("helper", pathApi.dirname(absOf(bridgeFile, rootContext2))));
+      if (offered) bridgeDirs.add(dir);
+    }
   }
   for (const root2 of bridgeDirs) dirs.add(root2);
   const offer = (kind, root2, version) => {
@@ -9214,7 +9232,10 @@ function helperOffers(context, out) {
     const file = pathApi.join(root2, name);
     const { state, number } = shippedState(kind, file);
     const idKind = kind === "serenaContext" ? "context" : kind;
-    if (state === "lower") out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root: root2, from: String(number), to: String(version), group: "helper", label: `${name} in ${root2}` });
+    const apps = users.get(file);
+    const forCursor5 = apps?.has(CURSOR_APP.written) ? { apps: [...apps].sort() } : {};
+    const onlyCursor = apps?.has(CURSOR_APP.written) && apps.size === 1 ? " (Cursor)" : "";
+    if (state === "lower") out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root: root2, from: String(number), to: String(version), group: "helper", label: `${name} in ${root2}${onlyCursor}`, ...forCursor5 });
     else if (state === "higher") out.notes.push(`${name} in ${root2} is newer than this plugin - update alfred-tools`);
     else if (state === "edited") out.notes.push(`${name} in ${root2} changed since alfred-tools wrote it - left; /alfred-tools:fix (helper-stale) rewrites it`);
   };
@@ -9454,10 +9475,13 @@ function pickOffers(out, ids) {
   const more = named.map((pickedId) => known.find((offer) => offer.id === pickedId)).filter((offer) => offer !== void 0 && !everything.includes(offer));
   return { picked: [...everything, ...more], kept };
 }
-function restartApps(applied, offers, rewrote) {
-  const cursorOnly = new Set(offers.flatMap((offer) => (offer.kind === "cursor-pin" || offer.kind === "cursor-sync") && !(offer.server.clients || []).includes("claude") ? [offer.id] : []));
-  const apps = applied.map((id) => cursorOnly.has(id) ? CURSOR_APP.written : "claude");
-  return [.../* @__PURE__ */ new Set([...apps, ...rewrote ? ["claude"] : []])];
+function appsOfOffer(offer) {
+  if (offer?.kind === "cursor-pin" || offer?.kind === "cursor-sync") return (offer.server.clients || []).includes("claude") ? ["claude"] : [CURSOR_APP.written];
+  return offer && "apps" in offer && offer.apps || ["claude"];
+}
+function restartApps(applied, offers, rewrote, rewroteCursor = false) {
+  const apps = applied.flatMap((id) => appsOfOffer(offers.find((offer) => offer.id === id)));
+  return [.../* @__PURE__ */ new Set([...apps, ...rewrote ? ["claude"] : [], ...rewroteCursor ? [CURSOR_APP.written] : []])];
 }
 var keptLine = (offer) => `${offer.name} kept - alfred-code installs it; fix lists it`;
 var removalWords = (choice) => typeof choice !== "string" && choice.kind === "upgrade" && choice.fix ? REMOVAL_WORDS[choice.fix] : void 0;
@@ -10521,9 +10545,13 @@ function updateUpgrade(context, offer, dir, log) {
   const fixContext = makeCtx({ inventory: projectInventory, catalog: upgradeCatalog(context.catalog), env: context.env, machine: context.machine, data: context.data });
   const result = applyFixes(fixContext, [offer.fix], { only: offer.name, name: offer.name, scope: offer.scope || void 0, tmp: dir, log, runCli: context.runCli, fetchFile: false, quietRecheck: true, restart: false });
   if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
-  for (const finding2 of result.applied.filter((candidate) => candidate.kind === "registration" && !writesNameLineOnly(candidate))) {
-    context.restart = true;
-    context.touched.add(`${finding2.name}~${finding2.scope}`);
+  const isCursorOnly2 = onCursorOnlyServer(projectInventory);
+  for (const finding2 of result.applied.filter((candidate) => !writesNameLineOnly(candidate))) {
+    if (isCursorOnly2(finding2)) context.restartCursor = true;
+    else if (finding2.kind === "registration") {
+      context.restart = true;
+      context.touched.add(`${finding2.name}~${finding2.scope}`);
+    }
   }
   if (result.applied.some((finding2) => finding2.id === "retired-plugin")) context.restart = true;
   const ok = !result.failed && !result.remaining.length && (result.applied.length > 0 || result.gone);
@@ -10605,7 +10633,7 @@ function applyUpdates(context, ids, out, { tmp, log: rawLog = console.log, input
   const chosen = ordered(picked, context.catalog);
   const dir = tmp || makeTempDir();
   result.dir = dir;
-  const applying = { ...context, fetches: [], restart: false, touched: /* @__PURE__ */ new Set(), reapprove: [] };
+  const applying = { ...context, fetches: [], restart: false, restartCursor: false, touched: /* @__PURE__ */ new Set(), reapprove: [] };
   for (const choice of chosen) {
     if (typeof choice === "string") {
       result.unknown.push(choice);
@@ -10633,7 +10661,7 @@ function applyUpdates(context, ids, out, { tmp, log: rawLog = console.log, input
     last.set(`${jobStep.name}~${jobStep.scope}`, jobStep);
   }
   const restarting = result.applied.filter((id) => !id.startsWith("helper:") && !id.startsWith("upgrade:") && input[id] !== "declined");
-  const apps = restartApps(restarting, out.offers, applying.restart);
+  const apps = restartApps(restarting, out.offers, applying.restart, applying.restartCursor);
   const job = fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob2) => fetchJob2.check))], apps);
   if (job.fetch.length) {
     result.fetchFile = writeJob(path42.join(dir, "fetch.json"), job);
