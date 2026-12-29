@@ -205,6 +205,9 @@ test('github from Local to Global while leaving Claude Code', inWorld((w) =>
     assert.strictEqual(present(lists[1]).file, listOf(w, 'project'));
     assert.deepStrictEqual(present(lists[1]).drops, [{ key: 'mcp:github~local', after: 'mcp:github~local' }]);
     assert.deepStrictEqual(present(lists[0]).drops, []);
+    const note = planned.notes.find((line) => line.includes('from Local to Global scope'));
+    assert.match(present(note, 'the scope move is said'), /github: .*Cursor has no private per-project file, so every project gets it/);
+    assert.doesNotMatch(present(note), /Claude Code/);
 }));
 
 // ---- joining Claude Code ----------------------------------------------------------------------------------------------

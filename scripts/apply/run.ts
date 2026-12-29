@@ -21,6 +21,7 @@ import path from 'node:path';
 import * as cli from '../core/claude-cli.ts';
 import { FETCH_FILE, GITIGNORE_FILE } from '../core/constants.ts';
 import { errorMessage } from '../core/guards.ts';
+import { deepEqual } from '../core/json-file.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
 import * as inventory from '../inventory/inventory.ts';
 import { fetchJob, serverStatus, writeJob, nextLines } from './fetch.ts';
@@ -36,8 +37,16 @@ import { emptyBaseModes, setProjectFolder } from './serena-config.ts';
 import { inTreeLines, serenaFolderMove } from './serena-folder-move.ts';
 import { retireHelper } from './retire-helper.ts';
 import { GITIGNORE_ALL, ROLLBACK_FILE } from './constants.ts';
-import type { Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
+import type { CursorHolds, Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
 import type { ApplyCtx, ApplyOptions, ApplyPlan, ApplyReport, Call, StepResult, Status } from './types.ts';
+
+// Why Cursor's file does not take over from Claude Code's copy, or null: this run wrote it, and it holds the entry.
+function cursorLacks({ file, name, entry }: CursorHolds, context: ApplyCtx): string | null
+{
+    if (!context.report?.cursorFiles.has(file)) return `${file} was not written by this run`;
+    const read = cursorMcp.readCursor(file);
+    return read.state === 'ok' && deepEqual(read.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
+}
 
 // One operation, `call` the run's CLI runner.
 function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
@@ -72,7 +81,11 @@ function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
         case 'order-mcp-json': return mcpOrder.orderFile(step.file, context.catalog, new Set(step.own || []));
         case 'record-root': return recordRoot(step, context.data);
         case 'mcp-add': return addAndVerify(call, context, step.name, step.scope, step.entry, rowOf(context, step));
-        case 'mcp-remove': return removeAndVerify(call, context, step.name, step.scope);
+        case 'mcp-remove': {
+            const lacks = step.cursorHolds ? cursorLacks(step.cursorHolds, context) : null;
+            if (lacks) return { ok: false, detail: `${lacks} - Claude Code's '${step.name}' at ${step.scope} scope was kept; plan again` };
+            return removeAndVerify(call, context, step.name, step.scope);
+        }
         case 'mcp-replace': {
             const file = path.join(context.tmp, ROLLBACK_FILE);
             fs.mkdirSync(context.tmp, { recursive: true });

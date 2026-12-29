@@ -42,6 +42,12 @@ export interface McpMoveStep extends Omit<McpAddStep, 'op' | 'name' | 'scope'>
     to: Endpoint; // stored - do not rename
     old: ServerEntry; // stored - do not rename
 }
+export interface CursorHolds
+{
+    file: string; // stored - do not rename
+    name: string; // stored - do not rename
+    entry: ServerEntry; // stored - do not rename
+}
 export interface McpRemoveStep
 {
     op: 'mcp-remove'; // stored - do not rename
@@ -49,6 +55,8 @@ export interface McpRemoveStep
     scope: string; // stored - do not rename
     old: ServerEntry; // stored - do not rename
     row: string | null; // stored - do not rename
+    // what Cursor's file must hold before the remove, for a server that ends Cursor only
+    cursorHolds?: CursorHolds; // stored - do not rename
     why: string; // stored - do not rename
 }
 export type RegistrationStep = McpAddStep | McpReplaceStep | McpMoveStep | McpRemoveStep;

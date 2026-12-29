@@ -106,11 +106,18 @@ export function mergeList(list: Omit<McpsList, 'version'> | null | undefined, { 
     return doc;
 }
 
+// A list that is never written over - a newer version's, or one that cannot be read: why, and what the user does.
+export function unwritable(read: ListRead | null | undefined): { why: string; remedy: string } | null
+{
+    if (!read || (read.state !== 'newer' && read.state !== 'unreadable')) return null;
+    return { why: read.note.replace(/ - read as empty$/, ''), remedy: `${read.state === 'newer' ? 'update alfred-tools' : 'check its permissions'}, then run the command again` };
+}
+
 // Writes `doc` over `file`, `read` being readList(file) as the plan or apply found it.
 export function writeList(file: string, doc: { version?: number | undefined; servers?: ListServer[] | undefined; own?: OwnEntry[] | undefined; cursorOffer?: string | undefined }, read: ListRead | null | undefined): Outcome
 {
-    if (read && (read.state === 'newer' || read.state === 'unreadable'))
-        return { ok: true, detail: `${read.note.replace(/ - read as empty$/, '')} - left as it is; ${read.state === 'newer' ? 'update alfred-tools' : 'check its permissions'}, then run the command again` };
+    const blocked = unwritable(read);
+    if (blocked) return { ok: true, detail: `${blocked.why} - left as it is; ${blocked.remedy}` };
     const servers = doc.servers || [];
     const own = doc.own || [];
     if (!servers.length && !own.length)

@@ -38,17 +38,20 @@ export function familyOrder(context: Pick<ListCtx, 'cursorOnlyChanges' | 'replac
     return gaining ? [gaining, ...roots.FAMILIES.filter((family) => family !== gaining)] : [...roots.FAMILIES];
 }
 
+// The list file a plan writes a family to: the one of its root, else the one the inventory read.
+export function listFileFor(family: Family, inventory: Inventory, context: Pick<ListCtx, 'platform' | 'roots'>): string | null
+{
+    const root = context.roots?.[family];
+    const list = inventory.lists?.[family];
+    return root ? pathFor(context.platform).join(root, roots.FILES.list) : list && !list.note ? list.file : null;
+}
+
 const forCursor = (server: ListServer | null | undefined): ListServer | null => (server && (server.clients ?? []).includes('cursor') ? server : null);
 
 export function cursorOnlyLists(changes: CursorOnlyChange[], inventory: Inventory, context: ListCtx, catalog: Catalog): FamilyListPlan[]
 {
-    const pathApi = pathFor(context.platform);
     const listOf = (family: Family) => { const list = inventory.lists?.[family]; return list && !list.note ? list : null; };
-    const fileOf = (family: Family): string | null =>
-    {
-        const root = context.roots?.[family];
-        return root ? pathApi.join(root, roots.FILES.list) : listOf(family)?.file ?? null;
-    };
+    const fileOf = (family: Family): string | null => listFileFor(family, inventory, context);
     const plans = new Map<string, FamilyListPlan>();
     const closingPlans = new Map<string, FamilyListPlan>();
     const at = (into: Map<string, FamilyListPlan>, file: string, family: Family): FamilyListPlan =>
@@ -104,7 +107,8 @@ export function cursorOnlyLists(changes: CursorOnlyChange[], inventory: Inventor
         const row = registration.rowId ? catalog.byId.get(registration.rowId) : undefined;
         const keyFiles = keys.stdioChain({ scope: gone.scope, projectRoot: context.roots?.project, globalRoot: context.roots?.global, platform: context.platform });
         const claude = lists.fromRegistration(registration, row, ['claude', 'cursor'], keyFiles, prior?.key ?? null);
-        removals.push({ op: 'mcp-remove', name: gone.name, scope: gone.scope, old: change.leavesClaude, row: registration.rowId, why: `remove Claude Code's '${gone.name}' at ${gone.scope} scope, now that Cursor has ${to.name}` });
+        const cursorHolds = { file: cursorMcp.fileFor(family, context), name: to.name, entry: cursorMcp.forCursor(server.cursorEntry ?? planned.entry) };
+        removals.push({ op: 'mcp-remove', name: gone.name, scope: gone.scope, old: change.leavesClaude, row: registration.rowId, cursorHolds, why: `remove Claude Code's '${gone.name}' at ${gone.scope} scope, now that Cursor has ${to.name}` });
         if (change.from === change.key)
         {
             at(plans, file, family).upserts.push({ server: { ...claude, cursorEntry: server.cursorEntry ?? planned.entry }, after: null, cursorFile: null, was: forCursor(listed) });

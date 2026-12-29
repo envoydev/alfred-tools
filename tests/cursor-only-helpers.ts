@@ -4,13 +4,15 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { plan } from '../scripts/plan/plan.ts';
+import { apply } from '../scripts/apply/run.ts';
+import { buildInventory } from '../scripts/inventory/inventory.ts';
 import { forCursor } from '../scripts/cursor/cursor-mcp.ts';
 import { inventoryFor, planOptions, registrationOf, usedRoots } from './plan-helpers.ts';
 import { present, world, writeJson } from './helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { Family } from '../scripts/roots/types.ts';
-import type { Answers, ListDrop, ListUpsert, ListWriteStep, PickAnswer, Plan } from '../scripts/plan/types.ts';
+import type { Answers, ListDrop, ListUpsert, ListWriteStep, PickAnswer, Plan, PlanStep } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
 export const rootsOf = (w: World): Record<Family, string> => ({ project: path.join(w.project, '.alfred-tools'), global: path.join(w.home, '.alfred-tools') });
@@ -80,3 +82,18 @@ export function setUp(w: World, held: (Held | ListServer)[]): Inventory
     return inventoryFor(baseOf(w), { pluginServers: [], lists, registrations, roots: usedRoots(rootsOf(w).project, rootsOf(w).global) });
 }
 export const change = (name: string, scope: string, answers: PickAnswer): Answers => ({ change: { [`mcp:${name}~${scope}`]: answers } });
+
+// The plan of the world's own files, and its apply with the fake claude.
+// `errors`: the case expects the plan to hold errors.
+export const planReal = (w: World, answers: Answers, { errors = false } = {}): Plan =>
+{
+    const planned = plan(buildInventory({ project: w.project, env: w.env }), answers, { home: w.home, env: w.env, machine: { docker: true } });
+    if (!errors) assert.deepStrictEqual(planned.errors, []);
+    return planned;
+};
+export const applyIn = (w: World, planned: Plan, steps: PlanStep[] = planned.steps) =>
+{
+    const lines: string[] = [];
+    const report = apply({ ...planned, steps }, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: (...parts) => lines.push(parts.join(' ')), fetchFile: false });
+    return { report, text: lines.join('\n') };
+};

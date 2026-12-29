@@ -19,6 +19,7 @@ import * as roots from '../roots/roots.ts';
 import * as existing from '../inventory/existing.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
 import { cursorSteps } from './cursor-steps.ts';
+import { cursorOnlyCheck } from './cursor-only-check.ts';
 import { changedOutside } from './repair-tail.ts';
 import { denyReadSteps, startTimeoutSteps } from './effects.ts';
 import { makeCtx } from './context.ts';
@@ -115,6 +116,14 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
     out.steps = [...ignores, ...moves, ...files.before.filter((step) => step.op !== 'root-ignore'), ...out.steps, ...retire, ...files.after];
     // Cursor's files from the lists, after the list-write steps they read (spec D2)
     const cursor = cursorSteps(listInv, { ...context, catalog }, out, answers);
+    // Claude Code's copy goes only for a server one of these writes puts into Cursor's file
+    const uncovered = out.errors.length ? [] : cursorOnlyCheck(listInv, context, out.steps, cursor);
+    if (uncovered.length)
+    {
+        out.errors.push(...uncovered);
+        out.steps = [];
+        return out;
+    }
     // the settings guards, last before the list-write steps: the start limit's settings-env (MCP_TIMEOUT), then the read guard's
     // deny-read (ruling 13) - one step each, both in Claude Code's settings file
     const closing = context.closing || [];

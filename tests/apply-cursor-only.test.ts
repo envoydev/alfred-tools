@@ -4,31 +4,16 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { plan } from '../scripts/plan/plan.ts';
-import { apply } from '../scripts/apply/run.ts';
-import { buildInventory } from '../scripts/inventory/inventory.ts';
 import { readRegistration } from '../scripts/core/account.ts';
 import { readList } from '../scripts/mcps-list/mcps-list.ts';
 import { forCursor, readCursor } from '../scripts/cursor/cursor-mcp.ts';
-import { cursorFileOf, familyOfScope, inWorld, listOf, rootsOf } from './cursor-only-helpers.ts';
+import { cursorFileOf, applyIn, familyOfScope, inWorld, listOf, planReal, rootsOf } from './cursor-only-helpers.ts';
 import { present, writeJson } from './helpers.ts';
-import type { Answers, PickAnswer, Plan, PlanStep } from '../scripts/plan/types.ts';
+import type { Answers, PickAnswer, Plan } from '../scripts/plan/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { World } from './types.ts';
 
 const FAMILIES = ['project', 'global'] as const;
-const planReal = (w: World, answers: Answers): Plan =>
-{
-    const planned = plan(buildInventory({ project: w.project, env: w.env }), answers, { home: w.home, env: w.env, machine: { docker: true } });
-    assert.deepStrictEqual(planned.errors, []);
-    return planned;
-};
-const applyIn = (w: World, planned: Plan, steps: PlanStep[] = planned.steps) =>
-{
-    const lines: string[] = [];
-    const report = apply({ ...planned, steps }, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: (...parts) => lines.push(parts.join(' ')), fetchFile: false });
-    return { report, text: lines.join('\n') };
-};
 const applyAll = (w: World, planned: Plan) =>
 {
     const { report, text } = applyIn(w, planned);

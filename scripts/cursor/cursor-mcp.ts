@@ -154,6 +154,9 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     const only = step.only;
     const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
     const skip = [...new Set([...(step.skip || []), ...theirs, ...others])];
+    // Claude Code's copy of each goes after this write, so one that would not be written stops it before anything is
+    const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name));
+    if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(', ')} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again` };
     const order = (context && context.catalog && context.catalog.order) || [];
     const doc = compose(read.doc, managed, { before, skip, order });
     const text = textOf(doc, read.lineEnd);

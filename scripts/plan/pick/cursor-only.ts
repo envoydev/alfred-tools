@@ -9,7 +9,7 @@ import { deepEqual } from '../../core/json-file.ts';
 import { familyOf } from '../../entries/locations.ts';
 import { keyOf } from '../../inventory/inventory.ts';
 import { heldCopies, takenNames } from '../cursor-steps.ts';
-import { keyParts } from '../cursor-only-lists.ts';
+import { keyParts, listFileFor } from '../cursor-only-lists.ts';
 import { isCursorOnly } from '../asks-keys.ts';
 import { SCOPE_FAMILY } from '../constants.ts';
 import { listedOf } from './target.ts';
@@ -102,6 +102,13 @@ export function cursorOnlyProblem(base: PickBase, entry: ServerEntry, inventory:
     }
     if (endsCursorOnly && !wasCursorOnly && had && current && familyOf(current.scope) !== familyOf(scope))
         return { error: `${row.id}: ${SCOPE_FAMILY}` };
+    if (endsCursorOnly)
+    {
+        // a list that is never written over takes no server, and Cursor's file is written from it
+        const file = listFileFor(familyOf(scope), inventory, context) ?? inventory.lists?.[familyOf(scope)]?.file;
+        const blocked = file ? lists.unwritable(lists.readList(file)) : null;
+        if (blocked) return { error: `${name}: ${blocked.why} - ${blocked.remedy}` };
+    }
     if (endsCursorOnly || wasCursorOnly)
     {
         const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
@@ -121,6 +128,15 @@ export function cursorOnlyProblem(base: PickBase, entry: ServerEntry, inventory:
             return { unchanged: `${row.id}: '${name}' is not set up for Cursor - Cursor's entry stays as it is` };
     }
     return null;
+}
+
+const SCOPE_LABELS: Record<string, string> = { local: 'Local', project: 'Project', user: 'Global' };
+
+// The note on a scope a pick that ends Cursor only takes without asking for it (spec D3).
+export function scopeMoveNote(name: string, from: string, to: string): string
+{
+    const why = from === 'local' ? 'Cursor has no private per-project file' : `Cursor takes it at ${SCOPE_LABELS[to]} only`;
+    return `${name}: moves from ${SCOPE_LABELS[from]} to ${SCOPE_LABELS[to]} scope because ${why}, so every project gets it`;
 }
 
 // The change a pick that ends Cursor only records: the server as the list takes it, masked, and what it replaces.

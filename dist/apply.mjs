@@ -1567,9 +1567,13 @@ function mergeList(list, { upserts = [], drops = [], own, cursorOffer } = {}) {
   if (offer === "declined") doc.cursorOffer = "declined";
   return doc;
 }
+function unwritable(read) {
+  if (!read || read.state !== "newer" && read.state !== "unreadable") return null;
+  return { why: read.note.replace(/ - read as empty$/, ""), remedy: `${read.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
+}
 function writeList(file, doc, read) {
-  if (read && (read.state === "newer" || read.state === "unreadable"))
-    return { ok: true, detail: `${read.note.replace(/ - read as empty$/, "")} - left as it is; ${read.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
+  const blocked = unwritable(read);
+  if (blocked) return { ok: true, detail: `${blocked.why} - left as it is; ${blocked.remedy}` };
   const servers = doc.servers || [];
   const own = doc.own || [];
   if (!servers.length && !own.length) {
@@ -1966,6 +1970,8 @@ function cursorWrite(step, context) {
   const only = step.only;
   const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
   const skip = [.../* @__PURE__ */ new Set([...step.skip || [], ...theirs, ...others])];
+  const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name));
+  if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(", ")} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again` };
   const order = context && context.catalog && context.catalog.order || [];
   const doc = compose(read.doc, managed, { before, skip, order });
   const text = textOf(doc, read.lineEnd);
@@ -3166,6 +3172,11 @@ function retireHelper(step, context, options = {}) {
 }
 
 // scripts/apply/run.ts
+function cursorLacks({ file, name, entry }, context) {
+  if (!context.report?.cursorFiles.has(file)) return `${file} was not written by this run`;
+  const read = readCursor(file);
+  return read.state === "ok" && deepEqual(read.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
+}
 function runStep(step, context, call) {
   switch (step.op) {
     case "ensure-dir": {
@@ -3221,8 +3232,11 @@ function runStep(step, context, call) {
       return recordRoot(step, context.data);
     case "mcp-add":
       return addAndVerify(call, context, step.name, step.scope, step.entry, rowOf(context, step));
-    case "mcp-remove":
+    case "mcp-remove": {
+      const lacks = step.cursorHolds ? cursorLacks(step.cursorHolds, context) : null;
+      if (lacks) return { ok: false, detail: `${lacks} - Claude Code's '${step.name}' at ${step.scope} scope was kept; plan again` };
       return removeAndVerify(call, context, step.name, step.scope);
+    }
     case "mcp-replace": {
       const file = path21.join(context.tmp, ROLLBACK_FILE);
       fs21.mkdirSync(context.tmp, { recursive: true });

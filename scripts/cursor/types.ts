@@ -45,6 +45,8 @@ export interface CursorWriteStep
     skip?: string[];
     replace?: string[];
     only?: string[];
+    // names this write fails without writing anything for, when it cannot write each of them
+    mustWrite?: string[]; // stored - do not rename
 }
 
 // What a Cursor write is given: the catalog, and where Claude Code's registration of a server is read from.

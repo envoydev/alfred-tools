@@ -2367,9 +2367,13 @@ function mergeList(list, { upserts = [], drops = [], own, cursorOffer } = {}) {
   if (offer === "declined") doc.cursorOffer = "declined";
   return doc;
 }
+function unwritable(read2) {
+  if (!read2 || read2.state !== "newer" && read2.state !== "unreadable") return null;
+  return { why: read2.note.replace(/ - read as empty$/, ""), remedy: `${read2.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
+}
 function writeList(file, doc, read2) {
-  if (read2 && (read2.state === "newer" || read2.state === "unreadable"))
-    return { ok: true, detail: `${read2.note.replace(/ - read as empty$/, "")} - left as it is; ${read2.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
+  const blocked = unwritable(read2);
+  if (blocked) return { ok: true, detail: `${blocked.why} - left as it is; ${blocked.remedy}` };
   const servers = doc.servers || [];
   const own = doc.own || [];
   if (!servers.length && !own.length) {
@@ -2922,6 +2926,8 @@ function cursorWrite(step, context) {
   const only = step.only;
   const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
   const skip = [.../* @__PURE__ */ new Set([...step.skip || [], ...theirs, ...others])];
+  const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name));
+  if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(", ")} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again` };
   const order = context && context.catalog && context.catalog.order || [];
   const doc = compose(read2.doc, managed, { before, skip, order });
   const text = textOf(doc, read2.lineEnd);
@@ -3447,17 +3453,18 @@ function familyOrder(context) {
   const [gaining] = gainingFamilies(context);
   return gaining ? [gaining, ...FAMILIES.filter((family) => family !== gaining)] : [...FAMILIES];
 }
+function listFileFor(family, inventory, context) {
+  const root2 = context.roots?.[family];
+  const list = inventory.lists?.[family];
+  return root2 ? pathFor(context.platform).join(root2, FILES.list) : list && !list.note ? list.file : null;
+}
 var forCursor2 = (server) => server && (server.clients ?? []).includes("cursor") ? server : null;
 function cursorOnlyLists(changes, inventory, context, catalog) {
-  const pathApi = pathFor(context.platform);
   const listOf2 = (family) => {
     const list = inventory.lists?.[family];
     return list && !list.note ? list : null;
   };
-  const fileOf2 = (family) => {
-    const root2 = context.roots?.[family];
-    return root2 ? pathApi.join(root2, FILES.list) : listOf2(family)?.file ?? null;
-  };
+  const fileOf2 = (family) => listFileFor(family, inventory, context);
   const plans = /* @__PURE__ */ new Map();
   const closingPlans = /* @__PURE__ */ new Map();
   const at2 = (into, file, family) => {
@@ -3501,7 +3508,8 @@ function cursorOnlyLists(changes, inventory, context, catalog) {
     const row = registration.rowId ? catalog.byId.get(registration.rowId) : void 0;
     const keyFiles = stdioChain({ scope: gone.scope, projectRoot: context.roots?.project, globalRoot: context.roots?.global, platform: context.platform });
     const claude = fromRegistration(registration, row, ["claude", "cursor"], keyFiles, prior?.key ?? null);
-    removals.push({ op: "mcp-remove", name: gone.name, scope: gone.scope, old: change.leavesClaude, row: registration.rowId, why: `remove Claude Code's '${gone.name}' at ${gone.scope} scope, now that Cursor has ${to.name}` });
+    const cursorHolds = { file: fileFor(family, context), name: to.name, entry: forCursor(server.cursorEntry ?? planned.entry) };
+    removals.push({ op: "mcp-remove", name: gone.name, scope: gone.scope, old: change.leavesClaude, row: registration.rowId, cursorHolds, why: `remove Claude Code's '${gone.name}' at ${gone.scope} scope, now that Cursor has ${to.name}` });
     if (change.from === change.key) {
       at2(plans, file, family).upserts.push({ server: { ...claude, cursorEntry: server.cursorEntry ?? planned.entry }, after: null, cursorFile: null, was: forCursor2(listed) });
       at2(closingPlans, file, family).upserts.push({ server, after: goneKey, cursorFile: null });
@@ -5563,6 +5571,11 @@ function retireHelper(step, context, options = {}) {
 }
 
 // scripts/apply/run.ts
+function cursorLacks({ file, name, entry }, context) {
+  if (!context.report?.cursorFiles.has(file)) return `${file} was not written by this run`;
+  const read2 = readCursor(file);
+  return read2.state === "ok" && deepEqual(read2.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
+}
 function runStep(step, context, call) {
   switch (step.op) {
     case "ensure-dir": {
@@ -5618,8 +5631,11 @@ function runStep(step, context, call) {
       return recordRoot(step, context.data);
     case "mcp-add":
       return addAndVerify(call, context, step.name, step.scope, step.entry, rowOf(context, step));
-    case "mcp-remove":
+    case "mcp-remove": {
+      const lacks = step.cursorHolds ? cursorLacks(step.cursorHolds, context) : null;
+      if (lacks) return { ok: false, detail: `${lacks} - Claude Code's '${step.name}' at ${step.scope} scope was kept; plan again` };
       return removeAndVerify(call, context, step.name, step.scope);
+    }
     case "mcp-replace": {
       const file = path27.join(context.tmp, ROLLBACK_FILE);
       fs24.mkdirSync(context.tmp, { recursive: true });
@@ -7409,8 +7425,8 @@ function cursorOnlyFindings(context) {
     const extra = { route: server.route, roots: resolved, chain, listOnly: true, list: list.file, family: familyOf(server.scope), keyName: name };
     const blocked = (found, text) => [finding(FIX_ID.keyToLauncher, target, found, { ...extra, blocked: text })];
     const cursor = cursorReadOf(context);
-    const unwritable = cursorUnwritable(cursor, server.name);
-    if (unwritable !== null) return blocked("Cursor's file cannot be written", `${server.name}: ${unwritable} - then run fix again`);
+    const unwritable2 = cursorUnwritable(cursor, server.name);
+    if (unwritable2 !== null) return blocked("Cursor's file cannot be written", `${server.name}: ${unwritable2} - then run fix again`);
     if (!hit) {
       const held = heldInCursor(cursor, server.name, route);
       const where2 = `put it in ${chain[0] ?? FILES.secrets} as ${name}, then run fix again`;
@@ -7444,8 +7460,8 @@ function keyToLauncherCursorSteps(finding2, context, _input = {}, notes = []) {
   if (!launched) throw new Error(`${finding2.name}: no key in its entry to move - nothing written`);
   const editedIn = editedBridgeRoot(context, resolved, server.scope);
   if (editedIn !== null) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${editedBridgeText(editedIn)}`);
-  const unwritable = cursorUnwritable(cursorReadOf(context), finding2.name);
-  if (unwritable !== null) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${unwritable} - then run fix again`);
+  const unwritable2 = cursorUnwritable(cursorReadOf(context), finding2.name);
+  if (unwritable2 !== null) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${unwritable2} - then run fix again`);
   const fileContext = { platform: context.platform, project: context.inventory.project, home: context.home, roots: resolved, uses: [] };
   useRoots(fileContext, server.scope, { helper: true, bridge: true, keyFile: null, keyName: null, data: null });
   const files = fileSteps(context.inventory, fileContext, { notes });
@@ -9227,6 +9243,35 @@ function applySteps(out, ids, catalog, input = {}) {
 }
 var capitalized2 = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
+// scripts/plan/cursor-only-check.ts
+function sharedFamilies(changes, inventory, context, steps) {
+  const file = listFileFor("project", inventory, context);
+  if (!file || file !== listFileFor("global", inventory, context)) return [];
+  const writes = [...steps, ...context.closing ?? []].filter((step) => step.op === "list-write");
+  const keys = writes.flatMap((write) => [...write.upserts.map((upsert) => serverKey(upsert.server)), ...write.drops.map((drop) => drop.key)]);
+  const familyOfKey = (key) => familyOf(keyParts(key).scope);
+  const both = changes.some((change) => keys.some((key) => key !== change.key && key !== change.from && familyOfKey(key) !== familyOfKey(change.key)));
+  return both ? [`Project and Global share ${file} in this folder, and one plan cannot write both - change one server at a time`] : [];
+}
+function cursorOnlyCheck(inventory, context, steps, writes) {
+  const changes = (context.cursorOnlyChanges ?? []).filter((change) => change.server);
+  if (!changes.length) return [];
+  const shared = sharedFamilies(changes, inventory, context, steps);
+  if (shared.length) return shared;
+  const errors = [];
+  for (const change of changes) {
+    const { name, scope } = keyParts(change.key);
+    const family = familyOf(scope);
+    const file = fileFor(family, context);
+    const listFile = listFileFor(family, inventory, context);
+    const write = writes.find((step) => step.file === file && (step.lists ?? []).some((source) => source.file === listFile && source.scopes.includes(scope)));
+    if (!write) errors.push(`${name}: no step of this plan writes it to ${file}, so it would be in no app - nothing is planned`);
+    else if (write.skip?.includes(name)) errors.push(`${name}: Cursor's copy of '${name}' in ${file} is missing or was edited by hand, so it would not be written - run /alfred-tools:fix here and answer Restore for it, then run this again`);
+    else write.mustWrite = [...write.mustWrite ?? [], name];
+  }
+  return errors;
+}
+
 // scripts/plan/context.ts
 var andList = (items) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 function makeCtx3(inventory, options = {}) {
@@ -9701,6 +9746,11 @@ function cursorOnlyProblem(base, entry, inventory, context, catalog) {
   }
   if (endsCursorOnly && !wasCursorOnly && had && current && familyOf(current.scope) !== familyOf(scope))
     return { error: `${row.id}: ${SCOPE_FAMILY}` };
+  if (endsCursorOnly) {
+    const file = listFileFor(familyOf(scope), inventory, context) ?? inventory.lists?.[familyOf(scope)]?.file;
+    const blocked = file ? unwritable(readList(file)) : null;
+    if (blocked) return { error: `${name}: ${blocked.why} - ${blocked.remedy}` };
+  }
   if (endsCursorOnly || wasCursorOnly) {
     const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
     const cursorForm = entry.headersHelper ? bridgeFormOf(entry, catalog, prior) : null;
@@ -9718,6 +9768,11 @@ function cursorOnlyProblem(base, entry, inventory, context, catalog) {
       return { unchanged: `${row.id}: '${name}' is not set up for Cursor - Cursor's entry stays as it is` };
   }
   return null;
+}
+var SCOPE_LABELS = { local: "Local", project: "Project", user: "Global" };
+function scopeMoveNote(name, from, to) {
+  const why = from === "local" ? "Cursor has no private per-project file" : `Cursor takes it at ${SCOPE_LABELS[to]} only`;
+  return `${name}: moves from ${SCOPE_LABELS[from]} to ${SCOPE_LABELS[to]} scope because ${why}, so every project gets it`;
 }
 function cursorOnlyChange(base, entry, cursor, context) {
   const { row, target, current, routeId, scope, name } = base;
@@ -9825,6 +9880,7 @@ function planMcp(row, pick, inventory, context, catalog, out) {
   const entry = pick.settings && !built.hostedSettings ? mergeSettings(cursor.entry, route, pick.settings) : cursor.entry;
   const problem = cursorOnlyProblem({ ...base, clients: cursor.clients }, entry, inventory, context, catalog);
   if (problem) return "error" in problem ? refuse(out, problem.error) : leaveUnchanged(out, problem.unchanged);
+  if (isCursorOnly(cursor.clients) && !pick.scope && current && current.scope !== scope) out.notes.push(scopeMoveNote(name, current.scope, scope));
   if (scope === "project" && current && current.scope !== "project" && cursor.clients.includes("claude")) {
     const own = new Set(tokenFields(entry, route).map((field) => field.at.join(".")));
     const held = credentialPaths(entry, row).filter((credentialPath) => !own.has(credentialPath));
@@ -10030,6 +10086,12 @@ function plan(inventory, answers, options = {}) {
   const retire = retireContextSteps({ inventory, platform: context.platform, home: context.home, catalog }, rewritesOf(out.steps));
   out.steps = [...ignores, ...moves, ...files.before.filter((step) => step.op !== "root-ignore"), ...out.steps, ...retire, ...files.after];
   const cursor = cursorSteps(listInv, { ...context, catalog }, out, answers);
+  const uncovered = out.errors.length ? [] : cursorOnlyCheck(listInv, context, out.steps, cursor);
+  if (uncovered.length) {
+    out.errors.push(...uncovered);
+    out.steps = [];
+    return out;
+  }
   const closing = context.closing || [];
   const guards = [...startTimeoutSteps(out.steps, context, out), ...denyReadSteps([...out.steps, ...closing], context, out)];
   if (guards.length) {
