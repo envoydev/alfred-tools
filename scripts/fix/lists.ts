@@ -23,6 +23,7 @@ import { deepEqual } from '../core/json-file.ts';
 import * as serenaConfig from '../apply/serena-config.ts';
 import { inTreeFolders } from '../apply/serena-folder-move.ts';
 import { fieldOf, isManaged, rootsOf } from './common.ts';
+import { keepWouldCopy } from './keep-guard.ts';
 import { restoredLauncher, restoreLauncherSteps } from './key-to-launcher.ts';
 import { FIX_ID, READ_GUARD_RESIDUAL } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
@@ -265,7 +266,9 @@ export function clientDriftDetect(context: FixCtx): Finding[]
         const row = server.row ? catalog.byId.get(server.row) : undefined;
         if (copy === undefined) return out.push(driftOf(server, app, 'missing', where));
         if (same(kept.maskCredentials(copy, row), kept.maskCredentials(want, row))) return undefined;
-        return out.push(driftOf(server, app, 'differs', { ...where, keyGuard: keyGuardOf(copy, row, server.route), keyEmpty: keyEmptyOf(copy, want, row, server.route), rowGone: !cursorMcp.matchesRow(copy, row) }));
+        const rowGone = !cursorMcp.matchesRow(copy, row);
+        const keyGuard = keyGuardOf(copy, row, server.route) || keepWouldCopy({ server, app, copy, row, rowGone, inherited: where.inherited, registrations: regs, place: cctx });
+        return out.push(driftOf(server, app, 'differs', { ...where, keyGuard, keyEmpty: keyEmptyOf(copy, want, row, server.route), rowGone }));
     };
     for (const family of roots.FAMILIES)
     {

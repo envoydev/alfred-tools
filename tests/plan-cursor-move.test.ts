@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { applyIn, cursorFileOf, familyOfScope, inCursor, inWorld, listOf, planReal } from './cursor-only-helpers.ts';
+import { applyIn, cursorFileOf, familyOfScope, inCursor, inWorld, listOf, planReal, seedKept } from './cursor-only-helpers.ts';
 import { noMachine } from './fix-helpers.ts';
 import { present, writeJson } from './helpers.ts';
 import { runFixCommand } from '../scripts/fix/command.ts';
@@ -24,9 +24,11 @@ const applied = (w: World, planned: Plan) =>
 const install = (w: World, row: string, pick: PickAnswer) => applied(w, planReal(w, { picks: { [row]: pick }, clients: BOTH }));
 const move = (w: World, name: string, from: string, to: string, errors = false) => planReal(w, { change: { [`mcp:${name}~${from}`]: { scope: to } } }, { errors });
 const valueOf = (w: World, name: string, scope: string) => inCursor(w, familyOfScope(scope))[name]?.env?.[FIELD];
-// a secret added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'
+// a secret added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'; in both apps at Project
+// scope that state is seeded instead (seedKept says why)
 function keptInCursor(w: World, name: string, scope: string, value: string): void
 {
+    if (scope === 'project' && seedKept(w, name, FIELD, value)) return;
     const family = familyOfScope(scope);
     const copy = present(inCursor(w, family)[name], 'the copy');
     writeJson(cursorFileOf(w, family), { mcpServers: { ...inCursor(w, family), [name]: { ...copy, env: { ...copy.env, [FIELD]: value } } } });

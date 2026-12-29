@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { applyIn, cursorFileOf, familyOfScope, inCursor, inWorld, listOf, planReal } from './cursor-only-helpers.ts';
+import { applyIn, cursorFileOf, familyOfScope, inCursor, inWorld, listOf, planReal, seedKept } from './cursor-only-helpers.ts';
 import { noMachine } from './fix-helpers.ts';
 import { present, writeJson } from './helpers.ts';
 import { runFixCommand } from '../scripts/fix/command.ts';
@@ -36,15 +36,19 @@ const editCopy = (w: World, scope: string, name: string, value: string) =>
     const copy = present(inCursor(w, family)[name], 'the copy');
     writeJson(cursorFileOf(w, family), { mcpServers: { ...inCursor(w, family), [name]: { ...copy, env: { ...copy.env, [FIELD]: value } } } });
 };
-// the server installed, a secret added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'
+// the server installed, a secret added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'; in
+// both apps at Project scope that state is seeded instead (seedKept says why)
 function kepted(w: World, scope: string, clients: string[]): string
 {
     const value = made();
     install(w, 'memory', { name: 'mem', scope }, clients);
-    editCopy(w, scope, 'mem', value);
-    const applied = fix(w, ['--apply', 'client-drift', '--input', `drift:cursor:mem~${scope}=keep`]);
-    assert.strictEqual(applied.code, 0, applied.text);
-    assert.ok(!applied.text.includes(value), 'fix prints no value');
+    if (!seedKept(w, 'mem', FIELD, value))
+    {
+        editCopy(w, scope, 'mem', value);
+        const applied = fix(w, ['--apply', 'client-drift', '--input', `drift:cursor:mem~${scope}=keep`]);
+        assert.strictEqual(applied.code, 0, applied.text);
+        assert.ok(!applied.text.includes(value), 'fix prints no value');
+    }
     assert.ok(!fs.readFileSync(listOf(w, familyOfScope(scope)), 'utf8').includes(value), 'the list holds no value');
     return value;
 }

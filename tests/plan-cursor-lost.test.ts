@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import * as cli from '../scripts/core/claude-cli.ts';
 import * as kept from '../scripts/core/kept.ts';
 import { readRegistration } from '../scripts/core/account.ts';
-import { applyIn, cursorFileOf, familyOfScope, inCursor, inWorld, listed, listOf, planReal, rootsOf } from './cursor-only-helpers.ts';
+import { applyIn, cursorFileOf, familyOfScope, inCursor, inWorld, listed, listOf, planReal, rootsOf, seedKept } from './cursor-only-helpers.ts';
 import { ctxOf, logged, noMachine } from './fix-helpers.ts';
 import { GITHUB_KEY, globalRoot, keyValue, plainGithub, secrets, tmpOf } from './launcher-helpers.ts';
 import { installPlain } from './update-helpers.ts';
@@ -63,9 +63,11 @@ test('a plain github with an empty key field and no key in the key files changes
 // ---- a value only Cursor's file holds (M1) -----------------------------------------------------------------------------
 
 const FIELD = 'MY_TOKEN';
-// a secret of the user's own added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'
+// a secret of the user's own added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'; in both
+// apps at Project scope that state is seeded instead (seedKept says why)
 function keptInCursor(w: World, value: string): void
 {
+    if (seedKept(w, 'mem', FIELD, value)) return;
     const copy = present(inCursor(w, 'project')['mem'], 'the copy');
     writeJson(cursorFileOf(w, 'project'), { mcpServers: { mem: { ...copy, env: { ...copy.env, [FIELD]: value } } } });
     const lines: string[] = [];

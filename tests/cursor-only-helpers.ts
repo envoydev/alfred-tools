@@ -9,10 +9,13 @@ import { buildInventory } from '../scripts/inventory/inventory.ts';
 import { forCursor, readCursor } from '../scripts/cursor/cursor-mcp.ts';
 import { readRegistration } from '../scripts/core/account.ts';
 import { readList } from '../scripts/mcps-list/mcps-list.ts';
+import { load } from '../scripts/catalog/catalog.ts';
+import * as kept from '../scripts/core/kept.ts';
 import { inventoryFor, planOptions, registrationOf, usedRoots } from './plan-helpers.ts';
 import { present, world, writeJson } from './helpers.ts';
 import type { Inventory, InvRegistration } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
+import type { ServerEntry } from '../scripts/core/types.ts';
 import type { Family } from '../scripts/roots/types.ts';
 import type { Answers, ListDrop, ListUpsert, ListWriteStep, PickAnswer, Plan, PlanStep } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
@@ -21,6 +24,35 @@ export const rootsOf = (w: World): Record<Family, string> => ({ project: path.jo
 export const listOf = (w: World, family: Family): string => path.join(rootsOf(w)[family], 'mcps.json');
 export const cursorFileOf = (w: World, family: Family): string => path.join(family === 'global' ? w.home : w.project, '.cursor', 'mcp.json');
 export const familyOfScope = (scope: string): Family => (scope === 'user' ? 'global' : 'project');
+
+// A server in both apps at Project scope that holds a value of the user's own, seeded as fix's Keep wrote it before
+// 8804466. Keep now refuses to copy a new secret into the committed .mcp.json there, and a machine that ran an earlier
+// version still holds this state: the value in Cursor's copy and, for a one-form server, in Claude Code's registration;
+// the marker in the list. False for any other server, where the test goes through fix's Keep.
+export function seedKept(w: World, name: string, field: string, value: string): boolean
+{
+    const file = listOf(w, 'project');
+    const list = fs.existsSync(file) ? readList(file) : null;
+    const server = list?.servers.find((candidate) => candidate.name === name && candidate.scope === 'project');
+    if (!list || !server || !server.clients.includes('claude') || !server.clients.includes('cursor')) return false;
+    const withValue = (entry: ServerEntry | undefined): ServerEntry => ({ ...entry, env: { ...entry?.env, [field]: value } });
+    const copies = readCursor(cursorFileOf(w, 'project'));
+    assert.ok(copies.state === 'ok', 'Cursor\'s file');
+    const copy = withValue(copies.servers[name]);
+    writeJson(cursorFileOf(w, 'project'), { mcpServers: { ...copies.doc.mcpServers, [name]: copy } });
+    const row = server.row ? load().byId.get(server.row) : undefined;
+    const two = server.cursorEntry !== undefined;
+    if (!two)
+    {
+        const mcpJson = path.join(w.project, '.mcp.json');
+        const doc = JSON.parse(fs.readFileSync(mcpJson, 'utf8')) as { mcpServers: Record<string, ServerEntry> };
+        writeJson(mcpJson, { ...doc, mcpServers: { ...doc.mcpServers, [name]: withValue(doc.mcpServers[name]) } });
+    }
+    const marked = kept.maskCredentials(withValue(two ? server.cursorEntry : server.entry), row);
+    const servers = list.servers.map((candidate) => (candidate === server ? { ...server, ...(two ? { cursorEntry: marked } : { entry: marked }) } : candidate));
+    writeJson(file, { ...list, servers });
+    return true;
+}
 
 // A world removed after the body.
 export const inWorld = (run: (w: World) => void | Promise<void>) => async (): Promise<void> =>

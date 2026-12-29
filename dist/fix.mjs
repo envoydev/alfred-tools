@@ -168,7 +168,7 @@ var require_mcp_bridge = __commonJS({
     var PACKAGE_RULE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@[0-9A-Za-z][0-9A-Za-z.+-]*$/;
     var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
     var FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
-    var ENV_PREFIX = "PT_BRIDGE_H";
+    var ENV_PREFIX2 = "PT_BRIDGE_H";
     var SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
     var ARG_RULE = /^[A-Za-z0-9_./:@+,=${}-]+$/;
     var CLIENT_FLAG = "--static-oauth-client-metadata";
@@ -314,7 +314,7 @@ var require_mcp_bridge = __commonJS({
         const v = h.valueIn(pair.var, files);
         if (!v) continue;
         if (v.value === key.value) return { error: `${pair.var} in ${v.file} holds the key's value - a key never goes in another header` };
-        const envName = `${ENV_PREFIX}${Object.keys(pairEnv).length + 1}`;
+        const envName = `${ENV_PREFIX2}${Object.keys(pairEnv).length + 1}`;
         pairEnv[envName] = v.value;
         pairArgs.push("--header", `${pair.header}:\${${envName}}`);
       }
@@ -852,6 +852,19 @@ var holdsKept = (node) => JSON.stringify(node === void 0 ? null : node).includes
 function markerPaths(node, path38 = []) {
   if (typeof node === "string") return node.includes(MARKER) ? [path38.join(".")] : [];
   return node && typeof node === "object" ? Object.keys(node).flatMap((key) => markerPaths(childAt(node, key), [...path38, key])) : [];
+}
+function credentialPaths(entry, row) {
+  const masked2 = maskCredentials(entry, row);
+  const out = [];
+  const walk = (node, kept, path38) => {
+    if (typeof node === "string") {
+      if (node !== kept || node.includes(MARKER)) out.push(path38.join("."));
+      return;
+    }
+    if (node && typeof node === "object") for (const key of Object.keys(node)) walk(childAt(node, key), childAt(kept, key), [...path38, key]);
+  };
+  walk(entry, masked2, []);
+  return out;
 }
 var looksLikeKey = (value) => new RegExp(SHAPE.source).test(String(value)) || new RegExp(PRIVATE_KEY_BLOCK.source).test(String(value));
 
@@ -4297,6 +4310,15 @@ var ATLASSIAN_V1 = { row: "atlassian", host: "mcp.atlassian.com", pathPrefix: "/
 var SERENA_PROJECT_FILES = ["project.local.yml", "project.yml"];
 var LANGUAGE_BY_EXTENSION = /* @__PURE__ */ new Map([[".cs", "csharp"], [".ts", "typescript"], [".tsx", "typescript"], [".js", "typescript"], [".py", "python"], [".go", "go"], [".rs", "rust"], [".java", "java"]]);
 var LANGUAGE_MIN_FILES = 5;
+var ARGS_PREFIX = "args.";
+var HEADERS_PREFIX = "headers.";
+var ENV_PREFIX = "env.";
+var FLAG = /^--?[A-Za-z]/;
+var JOINED_FLAG = /^(--?[A-Za-z][^=]*)=([\s\S]*)$/;
+var CREDENTIAL_HEADER = /authorization|cookie|session|signature/i;
+var PAT_NAME = /(?:^|[-_.])pat$/i;
+var HEADER_ARG_FLAGS = /* @__PURE__ */ new Set(["--header", "-H"]);
+var HEADER_ARG = /^([^:=]+)[:=]([\s\S]*)$/;
 
 // scripts/fix/common.ts
 var fixOf = (context, id) => context.catalog.fixes.find((fixRow) => fixRow.id === id);
@@ -6471,6 +6493,80 @@ var configDirsWithPlugin = (home, current, platform = process.platform) => plugi
 var configDirsUnderHome = (home, current, platform = process.platform) => usedConfigDirs(dirProbe, home, current, platform);
 var repairTail = (inventory, context, regSteps, options) => repairTailWith(repairReads, inventory, context, regSteps, options);
 
+// scripts/fix/keep-guard.ts
+function isCredential(path38, copy) {
+  if (!path38.startsWith(HEADERS_PREFIX)) return true;
+  const name = path38.slice(HEADERS_PREFIX.length);
+  return credKey(name) || CREDENTIAL_HEADER.test(name) || looksLikeKey(copy.headers?.[name]);
+}
+function argFields(entry, row) {
+  const args = entry?.args ?? [];
+  const masked2 = maskCredentials(entry ?? {}, row).args ?? [];
+  return args.map((argument, i) => {
+    const text = String(argument);
+    const joined = JOINED_FLAG.exec(text);
+    if (joined) return { name: joined[1] ?? "", value: joined[2] };
+    const before = String(args[i - 1] ?? "");
+    return FLAG.test(before) && !before.includes("=") ? { name: before, value: argument } : { name: String(masked2[i]), value: argument };
+  });
+}
+var holds = (other, value) => other === value || typeof other === "string" && other.includes(MARKER);
+function valueByName(other, path38) {
+  if (path38.startsWith(HEADERS_PREFIX)) return other?.headers?.[path38.slice(HEADERS_PREFIX.length)];
+  if (path38.startsWith(ENV_PREFIX)) return other?.env?.[path38.slice(ENV_PREFIX.length)];
+  return valueAt(other, path38.split("."));
+}
+function headerSecret(argument) {
+  const [, name, value] = HEADER_ARG.exec(argument) ?? [];
+  return name !== void 0 && (credKey(name.trim()) || CREDENTIAL_HEADER.test(name)) ? value : void 0;
+}
+function unknownFields(entry, row) {
+  const env = Object.entries(entry?.env ?? {}).filter(([name]) => PAT_NAME.test(name)).map(([name, value]) => ({ path: `${ENV_PREFIX}${name}`, id: `${ENV_PREFIX}${name}`, value, secret: value }));
+  const args = argFields(entry, row).flatMap(({ name, value }, i) => {
+    const path38 = `${ARGS_PREFIX}${i}`;
+    if (HEADER_ARG_FLAGS.has(name)) return [{ path: path38, id: "header", value, secret: headerSecret(String(value)) }];
+    return FLAG.test(name) && PAT_NAME.test(name) ? [{ path: path38, id: name, value, secret: value }] : [];
+  });
+  return [...env, ...args];
+}
+var isSecret = (value) => typeof value === "string" && value.trim() !== "" && !PLACEHOLDER.test(value.replaceAll("${env:", "${"));
+function newUnknownIn(copy, other, row, skipped) {
+  const masked2 = new Set(credentialPaths(copy, row));
+  const held = unknownFields(other, row);
+  return unknownFields(copy, row).filter((field) => isSecret(field.secret) && !skipped.has(field.path) && !masked2.has(field.path)).some((field) => !held.some((candidate) => candidate.id === field.id && holds(candidate.value, field.value)));
+}
+function newCredentialIn(copy, other, row, routeId) {
+  const route = row && row.routes && routeId ? row.routes[routeId] : null;
+  const keyFields = new Set(tokenFields(copy, route).map((field) => field.at.join(".")));
+  const writtenRaw = restore(maskCredentials(copy, row), other, row).error !== void 0;
+  const paths = credentialPaths(copy, row).filter((path38) => !keyFields.has(path38) && isCredential(path38, copy));
+  const copyArgs = argFields(copy, row);
+  const spare = argFields(other, row);
+  const args = paths.filter((path38) => path38.startsWith(ARGS_PREFIX)).map((path38) => copyArgs[Number(path38.slice(ARGS_PREFIX.length))]);
+  const unmatched = args.filter((arg) => {
+    const at2 = spare.findIndex((candidate) => candidate.name === arg?.name && holds(candidate.value, arg?.value));
+    if (at2 >= 0) spare.splice(at2, 1);
+    return at2 < 0;
+  });
+  const newArg = unmatched.some((arg) => {
+    const at2 = spare.findIndex((candidate) => candidate.name === arg?.name);
+    if (at2 < 0) return true;
+    spare.splice(at2, 1);
+    return writtenRaw;
+  });
+  return newArg || newUnknownIn(copy, other, row, keyFields) || paths.filter((path38) => !path38.startsWith(ARGS_PREFIX)).some((path38) => {
+    const held = valueByName(other, path38);
+    return held === void 0 || writtenRaw && !holds(held, valueByName(copy, path38));
+  });
+}
+function keepWouldCopy({ server, app, copy, row, rowGone, inherited, registrations, place }) {
+  const clients = server.clients || ["claude"];
+  if (server.scope !== "project" || !clients.includes("claude") || !clients.includes("cursor") || inherited || rowGone) return false;
+  const otherApp = () => app === "claude" ? cursorEntryOf(server.name, server.scope, place) : registrations.find((candidate) => candidate.name === server.name && candidate.scope === server.scope)?.entry;
+  const other = !server.cursorEntry ? otherApp() : app === "claude" ? server.entry : server.cursorEntry;
+  return newCredentialIn(copy, other, row, server.route);
+}
+
 // scripts/entries/launcher-form.ts
 var launcherRoute = (route, routeId, scope) => routeId !== "remote" && route.runtime !== "bridge" && !route.helper && Boolean(route.tokenVar) && scope !== "project";
 function launcherForm(route, keyName, place, inner) {
@@ -6941,7 +7037,9 @@ function clientDriftDetect(context) {
     const row = server.row ? catalog.byId.get(server.row) : void 0;
     if (copy === void 0) return out.push(driftOf(server, app, "missing", where2));
     if (same2(maskCredentials(copy, row), maskCredentials(want, row))) return void 0;
-    return out.push(driftOf(server, app, "differs", { ...where2, keyGuard: keyGuardOf(copy, row, server.route), keyEmpty: keyEmptyOf(copy, want, row, server.route), rowGone: !matchesRow(copy, row) }));
+    const rowGone = !matchesRow(copy, row);
+    const keyGuard = keyGuardOf(copy, row, server.route) || keepWouldCopy({ server, app, copy, row, rowGone, inherited: where2.inherited, registrations: regs, place: cctx });
+    return out.push(driftOf(server, app, "differs", { ...where2, keyGuard, keyEmpty: keyEmptyOf(copy, want, row, server.route), rowGone }));
   };
   for (const family of FAMILIES) {
     const list = usableList(context, family);

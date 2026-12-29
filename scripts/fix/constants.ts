@@ -76,3 +76,18 @@ export const ATLASSIAN_V1 = { row: 'atlassian', host: 'mcp.atlassian.com', pathP
 export const SERENA_PROJECT_FILES = ['project.local.yml', 'project.yml'] as const;
 export const LANGUAGE_BY_EXTENSION: ReadonlyMap<string, string> = new Map<string, string>([['.cs', 'csharp'], ['.ts', 'typescript'], ['.tsx', 'typescript'], ['.js', 'typescript'], ['.py', 'python'], ['.go', 'go'], ['.rs', 'rust'], ['.java', 'java']]);
 export const LANGUAGE_MIN_FILES = 5;
+
+// client-drift's Keep guard (keep-guard.ts): the dotted-path prefixes it reads, and the header names that say a
+// credential where kept.ts's key test does not.
+export const ARGS_PREFIX = 'args.';
+export const HEADERS_PREFIX = 'headers.';
+export const ENV_PREFIX = 'env.';
+// an arg that is a flag, and one that carries its value after '='
+export const FLAG = /^--?[A-Za-z]/;
+export const JOINED_FLAG = /^(--?[A-Za-z][^=]*)=([\s\S]*)$/;
+export const CREDENTIAL_HEADER = /authorization|cookie|session|signature/i;
+// What the guard counts beyond the mask's names: an env name or a flag whose last word is PAT (never PATH or COMPAT),
+// the flags that give a request header, and a header argument's name and value.
+export const PAT_NAME = /(?:^|[-_.])pat$/i;
+export const HEADER_ARG_FLAGS: ReadonlySet<string> = new Set(['--header', '-H']);
+export const HEADER_ARG = /^([^:=]+)[:=]([\s\S]*)$/;

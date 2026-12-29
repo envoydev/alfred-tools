@@ -1,13 +1,14 @@
 // The shapes of the fix engine: the context a detector reads, the machine it looks through, a finding and what each kind
 // of fix returns. A finding crosses the --json and --questions boundary (stored - do not rename).
 import type { Env, MachineProbe, ServerEntry } from '../core/types.ts';
-import type { Catalog, CatalogRules } from '../catalog/types.ts';
+import type { Catalog, CatalogRow, CatalogRules } from '../catalog/types.ts';
 import type { Roots } from '../entries/types.ts';
 import type { Inventory, InvRegistration } from '../inventory/types.ts';
 import type { Family, ShippedKind } from '../roots/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { FetchJob, JobStep } from '../apply/types.ts';
 import type { PlanStep, Question } from '../plan/types.ts';
+import type { CursorPlace } from '../cursor/types.ts';
 import type { Log, RunCli } from '../apply/types.ts';
 
 // The machine probe lives in core/types.ts, beside the other shapes every command reads.
@@ -130,6 +131,33 @@ export interface DriftWhere
     keyGuard?: boolean;
     keyEmpty?: boolean;
     rowGone?: boolean;
+}
+// One arg as keep-guard.ts compares it: the name it goes by, and its value.
+export interface ArgField
+{
+    name: string;
+    value: unknown;
+}
+// A field the mask does not know (keep-guard.ts): `path` where it sits, `id` what both copies call it, `value` as it is
+// written and `secret` the part of it that would be the credential.
+export interface UnknownField
+{
+    path: string;
+    id: string;
+    value: unknown;
+    secret: unknown;
+}
+// What Keep of one drifted copy is judged on (keep-guard.ts): the list's server, the changed app and its copy.
+export interface KeepQuestion
+{
+    server: ListServer;
+    app: string;
+    copy: ServerEntry;
+    row: CatalogRow | null | undefined;
+    rowGone: boolean;
+    inherited: string | null | undefined;
+    registrations: InvRegistration[];
+    place: CursorPlace;
 }
 // A file this plugin copied that a managed registration names: the file, its root, which file it is, and the registration.
 export interface ShippedFile
