@@ -109,3 +109,44 @@ test('a pin move after key-to-launcher in the same run keeps the launcher', inWo
     }
     assert.ok(!applied.text.includes(secret) && !textOfGlobal(w).includes(secret));
 }));
+
+// Cursor's file as the user left it after the check: the pin move writes nothing over it
+const changedCopy: [string, (servers: Record<string, ServerEntry>) => Record<string, ServerEntry>, RegExp][] = [
+    ['edited', (servers) => ({ ...servers, atlassian: { ...present(servers['atlassian'], 'the copy'), env: { ...servers['atlassian']?.env, MINE: '1' } } }), /was changed by hand/],
+    ['removed', () => ({}), /is gone from/],
+];
+for (const [how, change, reason] of changedCopy)
+    test(`a copy ${how} in Cursor's file after the check is left: nothing is written and the offer is not done`, inWorld(async (w) =>
+    {
+        installOld(w);
+        let after = '';
+        const meanwhile = () =>
+        {
+            writeJson(cursorFileOf(w, 'project'), { mcpServers: change(inCursor(w, 'project')) });
+            after = textOfFiles(w);
+        };
+        const applied = await run(w, ['--apply', 'cursor-pin:atlassian~project'], { registry: changedMeanwhile(meanwhile) });
+        assert.strictEqual(applied.code, 1, applied.text);
+        const line = present(applied.text.split('\n').find((candidate) => candidate.startsWith('CHECK  atlassian (project, Cursor)')), applied.text);
+        assert.match(line, reason);
+        assert.match(line, /\/alfred-tools:fix/);
+        assert.strictEqual(textOfFiles(w), after);
+    }));
+
+test('a pin move leaves another server\'s copy changed by hand as it is', inWorld(async (w) =>
+{
+    installOld(w);
+    const { report, text } = applyIn(w, planReal(w, { picks: { memory: { scope: 'project' } }, clients: ['cursor'] }));
+    assert.strictEqual(report.failed, null, text);
+    const servers = inCursor(w, 'project');
+    const edited = { ...present(servers['atlassian'], 'the copy'), env: { ...servers['atlassian']?.env, MINE: '1' } };
+    writeJson(cursorFileOf(w, 'project'), { mcpServers: { ...servers, atlassian: edited } });
+    const listedMemory = present(listed(w).find((server) => server.name === 'memory'), 'memory on the list').entry;
+    const memoryPackage = present(load().byId.get('memory')?.routes[present(listed(w).find((server) => server.name === 'memory')?.route, 'its route')]?.package, 'memory\'s package');
+    const installed = present(pinnedVersion(listedMemory, memoryPackage.name), 'memory is pinned');
+    const releases = fakeRegistry({ ...versions, [`${memoryPackage.registry}:${memoryPackage.name}`]: [{ version: installed, time: ago(60) }, { version: NEWER, time: ago(8) }] });
+    const applied = await run(w, ['--apply', 'all'], { registry: releases });
+    assert.strictEqual(applied.code, 0, applied.text);
+    assert.strictEqual(pinnedVersion(present(inCursor(w, 'project')['memory'], 'memory\'s copy'), memoryPackage.name), NEWER, applied.text);
+    assert.deepStrictEqual(inCursor(w, 'project')['atlassian'], edited);
+}));

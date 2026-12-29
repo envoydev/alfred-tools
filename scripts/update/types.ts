@@ -50,6 +50,13 @@ export interface ApplyCtx extends UpdateCtx
     reapprove: string[];
 }
 
+// Cursor's copy of a listed server as it stands: the list's (`same`), not in the file, or another.
+export interface CursorCopy
+{
+    file: string;
+    state: 'same' | 'gone' | 'differs';
+}
+
 // What every offer carries, and the fields the check, the asks and the order read on any offer.
 interface OfferBase
 {
@@ -142,7 +149,7 @@ export interface FileOffer extends OfferBase
 {
     kind: 'helper' | 'bridge' | 'context'; // stored - do not rename
     file: string; // stored - do not rename
-    apps?: string[]; // stored - do not rename; who uses the file, where a Cursor-only server does
+    apps?: string[]; // stored - do not rename; whose servers start with the file, where a Cursor-only server uses it
     root: string; // stored - do not rename
     from: string; // stored - do not rename
     to: string; // stored - do not rename

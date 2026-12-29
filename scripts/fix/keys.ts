@@ -91,11 +91,11 @@ function shippedFiles(context: FixCtx, fixId: string): ShippedFile[]
 {
     const pathApi = pathFor(context.platform);
     const seen = new Map<string, ShippedFile>();
-    // the apps of all a file's users, not only of the registration that names it first
+    // the apps every user of a file needs restarted, not only those of the registration that names it first
     const users = appsOfCursorFiles(context.inventory, rootCtx(context));
     const add = (file: string, kind: ShippedKind, registration: InvRegistration) =>
     {
-        const apps = users.get(pathApi.join(pathApi.dirname(file), roots.FILES[kind]));
+        const apps = users.get(pathApi.join(pathApi.dirname(file), roots.FILES[kind]))?.restart;
         if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration: registration, ...(apps ? { apps } : {}) });
     };
     let familyRoots: Roots | null = null;
@@ -121,9 +121,10 @@ function shippedFiles(context: FixCtx, fixId: string): ShippedFile[]
     return [...seen.values()];
 }
 
-// `bridged`: found through a bridge registration, which did not start without the file - so its fix needs a new start,
-// where a hosted server's helper runs at each connect (review)
-const helperFinding = (fixId: string, shippedFile: ShippedFile, what: string, extra: Partial<Finding> = {}): Finding => ({ ...common.finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...(shippedFile.apps ? { apps: shippedFile.apps } : {}), bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === 'serenaContext' });
+// `bridged`: some server did not start without the file - a bridge registration, serena's context, or any file a
+// Cursor-only server runs (`apps` then says whose start) - so its fix needs a new start, where a hosted server's helper
+// runs at each connect (review)
+const helperFinding = (fixId: string, shippedFile: ShippedFile, what: string, extra: Partial<Finding> = {}): Finding => ({ ...common.finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...(shippedFile.apps ? { apps: shippedFile.apps } : {}), bridged: Boolean(shippedFile.apps) || bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === 'serenaContext' });
 const nameOf = (shippedFile: ShippedFile) => roots.FILES[shippedFile.kind];
 // the file this finding writes: 'helper', 'bridge' or 'serenaContext' (a finding from before 0.4.0 carries none: a helper)
 const kindOf = (finding: Finding): ShippedKind => (finding.shipped === 'bridge' || finding.shipped === 'serenaContext' ? finding.shipped : 'helper');

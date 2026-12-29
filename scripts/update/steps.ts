@@ -22,8 +22,8 @@ export function pickOffers(out: UpdateCheck, ids: string[]): { picked: (Offer | 
     return { picked: [...everything, ...more], kept };
 }
 
-// The apps one applied offer changed: Cursor for the pin of a server set up for Cursor only, the users of a copied file
-// where such a server is one of them, else Claude Code.
+// The apps one applied offer restarts: Cursor for the pin of a server set up for Cursor only, those whose servers start
+// with a copied file where such a server uses it, else Claude Code.
 function appsOfOffer(offer: Offer | undefined): string[]
 {
     if (offer?.kind === 'cursor-pin' || offer?.kind === 'cursor-sync') return (offer.server.clients || []).includes('claude') ? ['claude'] : [CURSOR_APP.written];

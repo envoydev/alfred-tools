@@ -50,8 +50,9 @@ export function helperOffers(context: UpdateCtx, out: UpdateCheck): void
         const file = pathApi.join(root, name);
         const { state, number } = roots.shippedState(kind, file);
         const idKind = kind === 'serenaContext' ? 'context' : kind;
-        const apps = users.get(file);
-        const onlyCursor = apps?.length === 1 ? ' (Cursor)' : '';
+        const used = users.get(file);
+        const onlyCursor = used?.users.length === 1 ? ' (Cursor)' : '';
+        const apps = used?.restart;
         if (state === 'lower') out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root, from: String(number), to: String(version), group: 'helper', label: `${name} in ${root}${onlyCursor}`, ...(apps ? { apps } : {}) });
         else if (state === 'higher') out.notes.push(`${name} in ${root} is newer than this plugin - update alfred-tools`);
         else if (state === 'edited') out.notes.push(`${name} in ${root} changed since alfred-tools wrote it - left; /alfred-tools:fix (helper-stale) rewrites it`);

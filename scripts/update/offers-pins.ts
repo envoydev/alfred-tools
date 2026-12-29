@@ -17,7 +17,7 @@ import type { CatalogPackage, CatalogRoute, Release } from '../catalog/types.ts'
 import type { ServerEntry } from '../core/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { Family } from '../roots/types.ts';
-import type { UpdateCheck, UpdateCtx } from './types.ts';
+import type { CursorCopy, UpdateCheck, UpdateCtx } from './types.ts';
 
 // ---- MCP pins --------------------------------------------------------------------------------------------------------
 
@@ -83,15 +83,24 @@ export async function cursorPinOffers(context: UpdateCtx, out: UpdateCheck): Pro
     await oneFormPinOffers(context, out);
 }
 
-// Cursor's copy of a listed server as the check reads it, when it is the list's; else why it is not checked.
-function copyOf(context: UpdateCtx, family: Family, server: ListServer, listed: ServerEntry): { file: string } | { skipped: string }
+// Cursor's copy of a listed server as it stands: the list's, not there, or another. One rule for the check and for the
+// apply, which writes over no other.
+export function copyState(context: UpdateCtx, family: Family, server: ListServer, listed: ServerEntry): CursorCopy
 {
     const seen = context.inventory.cursor ? context.inventory.cursor[family] : undefined;
     const copy = seen ? seen.entries[server.name] : undefined;
-    if (!seen || !copy) return { skipped: `Cursor's copy is not in ${seen ? seen.file : `Cursor's ${family} file`} - not checked; /alfred-tools:fix settles it` };
+    if (!seen || !copy) return { file: seen ? seen.file : `Cursor's ${family} file`, state: 'gone' };
     const row = server.row ? context.catalog.byId.get(server.row) : undefined;
-    if (JSON.stringify(copy) !== JSON.stringify(kept.maskCredentials(listed, row))) return { skipped: `Cursor's copy in ${seen.file} differs from the list - not checked; /alfred-tools:fix settles it` };
-    return { file: seen.file };
+    return { file: seen.file, state: JSON.stringify(copy) === JSON.stringify(kept.maskCredentials(listed, row)) ? 'same' : 'differs' };
+}
+
+// The check's answer for it: the file when the copy is the list's, else why the server is not checked.
+function copyOf(context: UpdateCtx, family: Family, server: ListServer, listed: ServerEntry): { file: string } | { skipped: string }
+{
+    const { file, state } = copyState(context, family, server, listed);
+    if (state === 'gone') return { skipped: `Cursor's copy is not in ${file} - not checked; /alfred-tools:fix settles it` };
+    if (state === 'differs') return { skipped: `Cursor's copy in ${file} differs from the list - not checked; /alfred-tools:fix settles it` };
+    return { file };
 }
 
 // A server set up for Cursor only whose one entry is the list's `entry`: the pin mcpOffers would offer for its row and

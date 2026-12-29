@@ -5283,17 +5283,21 @@ function filesRunBy(entry, machine) {
   const beside = (written, kind) => pathApi.join(pathApi.dirname(absOf(written, machine)), FILES[kind]);
   const out = [];
   const contextArg = (entry.args || [])[contextArgAt(entry)];
-  if (contextArg !== void 0) out.push(beside(contextArg, "serenaContext"));
+  if (contextArg !== void 0) out.push({ file: beside(contextArg, "serenaContext"), atStart: true });
   const helper2 = helperPathOf(entry.headersHelper);
-  if (helper2) out.push(beside(helper2, "helper"));
+  if (helper2) out.push({ file: beside(helper2, "helper"), atStart: false });
   const bridge = bridgeFileOf(entry);
-  if (bridge) out.push(beside(bridge, "bridge"), beside(bridge, "helper"));
+  if (bridge) out.push({ file: beside(bridge, "bridge"), atStart: true }, { file: beside(bridge, "helper"), atStart: true });
   return out;
 }
 function appsOfCursorFiles(inventory, machine) {
-  const cursorFiles2 = new Set(cursorOnlyRuns(inventory).flatMap((server) => filesRunBy(server.entry, machine)));
-  const claudeFiles = new Set((inventory.registrations || []).flatMap((registration) => filesRunBy(registration.entry, machine)));
-  return new Map([...cursorFiles2].map((file) => [file, [...claudeFiles.has(file) ? ["claude"] : [], CURSOR_APP.written]]));
+  const cursorFiles2 = new Set(cursorOnlyRuns(inventory).flatMap((server) => filesRunBy(server.entry, machine)).map(({ file }) => file));
+  const claudeRuns = (inventory.registrations || []).flatMap((registration) => filesRunBy(registration.entry, machine));
+  return new Map([...cursorFiles2].map((file) => {
+    const uses = claudeRuns.filter((run) => run.file === file);
+    const appsWhere = (claude) => [...claude ? ["claude"] : [], CURSOR_APP.written];
+    return [file, { users: appsWhere(uses.length > 0), restart: appsWhere(uses.some((run) => run.atStart)) }];
+  }));
 }
 
 // scripts/fix/keys.ts
@@ -5349,7 +5353,7 @@ function shippedFiles(context, fixId) {
   const seen = /* @__PURE__ */ new Map();
   const users = appsOfCursorFiles(context.inventory, rootCtx(context));
   const add2 = (file, kind, registration) => {
-    const apps = users.get(pathApi.join(pathApi.dirname(file), FILES[kind]));
+    const apps = users.get(pathApi.join(pathApi.dirname(file), FILES[kind]))?.restart;
     if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration, ...apps ? { apps } : {} });
   };
   let familyRoots = null;
@@ -5370,7 +5374,7 @@ function shippedFiles(context, fixId) {
   }
   return [...seen.values()];
 }
-var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.apps ? { apps: shippedFile.apps } : {}, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
+var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.apps ? { apps: shippedFile.apps } : {}, bridged: Boolean(shippedFile.apps) || bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
 var nameOf = (shippedFile) => FILES[shippedFile.kind];
 var kindOf = (finding2) => finding2.shipped === "bridge" || finding2.shipped === "serenaContext" ? finding2.shipped : "helper";
 var withCommonjs = (root2, result, kind) => {

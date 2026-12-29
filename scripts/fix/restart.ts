@@ -14,7 +14,7 @@ export function restartAfter(inventory: Inventory, counted: Finding[], fetchFile
 {
     if (!counted.length) return;
     const isCursorOnly = onCursorOnlyServer(inventory);
-    // a copied file counts for the apps of all its users, any other repair for its server's
+    // a copied file counts for the apps whose servers start with it, any other repair for its server's
     const appsOfFinding = (finding: Finding): string[] => finding.apps ?? [isCursorOnly(finding) ? CURSOR_APP.written : 'claude'];
     const apps = ['claude', CURSOR_APP.written].filter((app) => counted.some((finding) => appsOfFinding(finding).includes(app)));
     if (fetchFile) setJobApps(fetchFile, apps);

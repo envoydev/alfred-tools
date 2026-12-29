@@ -99,6 +99,26 @@ test('update leaves a workspace member\'s copy changed by hand as it is, names i
     finally { w.clean(); }
 });
 
+test('update\'s pin move leaves another server\'s copy changed by hand in a member\'s file', async () =>
+{
+    const w = world();
+    try
+    {
+        const { members } = workspaceWithContext7(w);
+        const [memberA] = members;
+        assert.ok(memberA);
+        install(w, { clients: ['claude', 'cursor'], picks: { memory: { scope: 'project' } } });
+        const doc = readCursor(memberA.file);
+        envOf(serverOf(doc.mcpServers, 'memory'))['MINE'] = '1';
+        writeJson(memberA.file, doc);
+        const applied = await run(w, ['--apply', 'cursor-pin:context7~project', '--no-refresh'], { registry: registryWith(['0.16.0', 90], ['0.18.0', 8]) });
+        assert.strictEqual(applied.code, 0, applied.text);
+        assert.strictEqual(pinOf(memberA.file), '0.18.0');
+        assert.strictEqual(envOf(serverOf(readCursor(memberA.file).mcpServers, 'memory'))['MINE'], '1');
+    }
+    finally { w.clean(); }
+});
+
 test('a note line is printed once in an update run, however many steps raise it', async () =>
 {
     const w = world();

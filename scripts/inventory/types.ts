@@ -262,3 +262,11 @@ export interface BuildOptions
     run?: (args: string[], options?: CliOptions) => CliResult;
     data?: string | null;
 }
+
+// The apps of a copied file a Cursor-only server runs: every one that uses it, and those that need a restart after it is
+// rewritten.
+export interface FileUsers
+{
+    users: string[];
+    restart: string[];
+}

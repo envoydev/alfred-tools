@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyIn, inWorld, planReal, rootsOf } from './cursor-only-helpers.ts';
+import { fakeRegistry, run } from './update-helpers.ts';
 import { noMachine, seed } from './fix-helpers.ts';
 import { runFixCommand } from '../scripts/fix/command.ts';
 import * as roots from '../scripts/roots/roots.ts';
@@ -53,3 +54,43 @@ test('a bridge only Claude Code servers use: Claude Code alone', inWorld((w) =>
     seed(w, 'sentry', 'local', sentry(w));
     assert.deepStrictEqual(restartLines(fixStaleBridge(w)), [CLAUDE_TEXT]);
 }));
+
+// a helper Claude Code only connects through (headersHelper) is run at each connect; Cursor's bridge requires it at its start
+const helperOf = (w: World): string => path.join(rootsOf(w).project, roots.FILES.helper);
+const UPDATE_TEXT = 'Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load.';
+function claudeSentry(w: World): void
+{
+    const { report, text } = applyIn(w, planReal(w, { picks: { sentry: { route: 'remote', scope: 'project', token: true } }, clients: ['claude'] }));
+    assert.strictEqual(report.failed, null, text);
+}
+const staleHelper = (w: World): void => fs.writeFileSync(helperOf(w), roots.helperSource().replace(/^(.*?)\d+/, '$10'));
+function fixLines(w: World, id: 'helper-missing' | 'helper-stale'): string[]
+{
+    if (id === 'helper-missing') fs.rmSync(helperOf(w));
+    else staleHelper(w);
+    const lines: string[] = [];
+    const code = runFixCommand(['--apply', id, '--project', w.project], { env: w.env, out: (line) => lines.push(line), machine: noMachine() });
+    assert.strictEqual(code, 0, lines.join('\n'));
+    assert.strictEqual(fs.readFileSync(helperOf(w), 'utf8'), roots.helperSource());
+    return restartLines(lines.join('\n'));
+}
+async function updateLines(w: World): Promise<string[]>
+{
+    staleHelper(w);
+    const applied = await run(w, ['--apply', `helper:${helperOf(w)}`], { registry: fakeRegistry({}) });
+    assert.strictEqual(applied.code, 0, applied.text);
+    assert.strictEqual(fs.readFileSync(helperOf(w), 'utf8'), roots.helperSource());
+    return restartLines(applied.text);
+}
+
+const worlds: [string, (w: World) => void, string[], string[]][] = [
+    ['Claude Code connects through the helper, a Cursor-only server starts with it', (w) => { claudeSentry(w); cursorOnlyContext7(w); }, [CURSOR_RESTART], [CURSOR_RESTART]],
+    ['a Claude Code server runs the bridge itself beside them', (w) => { claudeSentry(w); cursorOnlyContext7(w); seed(w, 'mine', 'local', ownServer(w)); }, [`${CLAUDE_TEXT} ${CURSOR_RESTART}`], [`${UPDATE_TEXT} ${CURSOR_RESTART}`]],
+    ['Claude Code alone connects through the helper', claudeSentry, [], []],
+];
+for (const [world, setUp, fixed, updated] of worlds)
+{
+    for (const id of ['helper-missing', 'helper-stale'] as const)
+        test(`${id}, ${world}`, inWorld((w) => { setUp(w); assert.deepStrictEqual(fixLines(w, id), fixed); }));
+    test(`update's stale helper, ${world}`, inWorld(async (w) => { setUp(w); assert.deepStrictEqual(await updateLines(w), updated); }));
+}
