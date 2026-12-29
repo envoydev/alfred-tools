@@ -77,6 +77,7 @@ export interface RemoveAnswer
     name?: string; // stored - do not rename
     scope: string; // stored - do not rename
     id?: string; // stored - do not rename
+    clients?: string[]; // the apps to remove from; none: every app (stored - do not rename)
 }
 export interface Answers
 {

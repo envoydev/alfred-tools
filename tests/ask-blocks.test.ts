@@ -105,6 +105,13 @@ test('staticAsk fills a STATIC function\'s own placeholders', () => {
     }
 });
 
+test('configure carries the apps question of a removal', () => {
+    const blocks = parseAskBlocks(fs.readFileSync(path.join(import.meta.dirname, '..', 'commands', 'configure.md'), 'utf8')).filter((b) => b.id === 'removeApps');
+    assert.strictEqual(blocks.length, 1);
+    assert.deepStrictEqual(problemsOf(present(blocks[0], 'the block')), []);
+    assert.deepStrictEqual(present(blocks[0], 'the block').options.map((o) => o.label), STATIC.removeApps.options.map((o) => o.label));
+});
+
 test('STATIC.prereqInstalled asks whether a prerequisite installed by hand is there now', () => {
     assert.deepStrictEqual(STATIC.prereqInstalled('playwright-chrome', 'Google Chrome'), {
         id: 'prereq-installed-playwright-chrome', header: 'Installed?', multiSelect: false, question: 'Is Google Chrome installed for playwright-chrome now?',

@@ -10,16 +10,20 @@ import { heldKey } from './asks-keys.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
 import * as existing from '../inventory/existing.ts';
-import { managedServers } from '../inventory/cursor-only.ts';
+import { appsOf, managedServers } from '../inventory/cursor-only.ts';
+import * as lists from '../mcps-list/mcps-list.ts';
+import { APP_NAMES } from './constants.ts';
+import { BOTH_APPS } from './asks-other-constants.ts';
+import { refusedCursorFile } from './pick/cursor-only.ts';
 import { keyOf, targetOf } from '../inventory/inventory.ts';
 import { isManaged } from '../inventory/fingerprint.ts';
 import { planMcp } from './pick.ts';
 import { SCOPES } from './cursor-steps.ts';
 import { isRegistration } from './files/shapes.ts';
 import { required } from './required.ts';
-import { refuse } from './pick/stop.ts';
+import { leaveUnchanged, refuse } from './pick/stop.ts';
 import type { Catalog } from '../catalog/types.ts';
-import type { Inventory } from '../inventory/types.ts';
+import type { Inventory, InvRegistration } from '../inventory/types.ts';
 import type { OwnEntry } from '../mcps-list/types.ts';
 import type { Answers, PickAnswer, Plan, PlanCtx, RemoveAnswer, RootMove, Stop } from './types.ts';
 
@@ -164,14 +168,53 @@ export function planExisting(answers: Answers, inventory: Inventory, context: Pl
     context.recordLive = existing.liveOf(inventory, catalog, connectors);
 }
 
-export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, out: Plan): Stop | undefined
+// A list that cannot be read says nothing about Cursor, so a removal leaves Cursor's file alone and says it.
+function noteUnreadList(target: InvRegistration, inventory: Inventory, out: Plan): void
 {
-    if (removeAnswer.kind === 'plugin') return refuse(out, `remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
-    const registration = inventory.registrations.find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
-    if (!registration) return refuse(out, `remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
-    if (registration.own) return refuse(out, `remove: '${removeAnswer.name}' is your own server (it matches no catalog row) - left alone`);
-    if (registration.alfredRetired) return refuse(out, `remove: '${removeAnswer.name}' is alfred-code's (retired) - left alone`);
-    out.steps.push({ op: 'mcp-remove', name: registration.name, scope: removeAnswer.scope, old: registration.entry, row: registration.rowId, why: `remove '${removeAnswer.name}' (${registration.rowId ?? registration.retiredRow}) at ${removeAnswer.scope} scope` });
-    return undefined;
+    const file = target.scope === 'inherited' ? undefined : inventory.lists?.[roots.familyOf(target.scope)]?.file;
+    const blocked = file ? lists.unwritable(lists.readList(file)) : null;
+    if (blocked) out.notes.push(`remove: '${target.name}' - ${blocked.why}, so Cursor's file is left as it is; ${blocked.remedy}`);
 }
 
+// One configure removal, from the apps answered (spec D6): every app it is in, or one of the two. Claude Code's copy alone
+// goes as a change to Cursor only; Cursor's copy alone goes as a change of the apps, with no claude call.
+export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): Stop | undefined
+{
+    if (removeAnswer.kind === 'plugin') return refuse(out, `remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
+    const registration = managedServers(inventory).find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
+    if (!registration) return refuse(out, `remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
+    const { name, scope } = registration;
+    if (registration.own) return refuse(out, `remove: '${name}' is your own server (it matches no catalog row) - left alone`);
+    if (registration.alfredRetired) return refuse(out, `remove: '${name}' is alfred-code's (retired) - left alone`);
+    const row = registration.rowId ? catalog.byId.get(registration.rowId) : undefined;
+    if (registration.cursorOnly && !row) return refuse(out, `remove: '${name}' is in Cursor's list under a tool the catalog no longer has - left alone`);
+
+    const wanted: string[] = removeAnswer.clients ?? BOTH_APPS.value;
+    const [first] = wanted;
+    if (first === undefined || wanted.some((app) => !Object.hasOwn(APP_NAMES, app))) return refuse(out, `remove: '${name}' names apps to remove from other than 'claude' and 'cursor' - nothing is removed`);
+    noteUnreadList(registration, inventory, out);
+    const apps = appsOf(inventory, registration);
+    const leaving = apps.filter((app) => wanted.includes(app));
+    const staying = apps.filter((app) => !wanted.includes(app));
+    if (!leaving.length) return leaveUnchanged(out, `remove: '${name}' at ${scope} scope is not in ${APP_NAMES[first]} - left as it is`);
+    const key = keyOf('mcp', name, scope);
+
+    if (staying.includes('cursor'))
+    {
+        if (!row) return refuse(out, `remove: '${name}' runs ${registration.retiredRow}, which the catalog retired - remove it from both apps`);
+        const stop = planMcp(row, { target: { name, scope }, clients: staying }, inventory, context, catalog, out);
+        // the checks are a change's own, so their line says which removal it stopped
+        const at = stop ? out.errors.lastIndexOf(stop.stop) : -1;
+        if (stop && at >= 0) out.errors[at] = `remove: '${name}' from Claude Code, kept in Cursor - ${stop.stop}`;
+        return stop;
+    }
+    if (leaving.includes('cursor'))
+    {
+        const refused = refusedCursorFile(name, scope, context);
+        if (refused) return refuse(out, refused);
+    }
+    if (staying.includes('claude')) context.clientsOnly?.push({ key, clients: staying, form: null });
+    else if (registration.cursorOnly) context.cursorOnlyChanges?.push({ key, from: key, server: null, leavesClaude: null });
+    else out.steps.push({ op: 'mcp-remove', name, scope, old: registration.entry, row: registration.rowId, why: `remove '${name}' (${registration.rowId ?? registration.retiredRow}) at ${scope} scope` });
+    return undefined;
+}

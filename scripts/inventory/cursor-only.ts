@@ -35,7 +35,7 @@ export function managedServers(inventory: Inventory): InvRegistration[]
 }
 
 // The apps a server is set up for now: Claude Code whenever a registration holds it, Cursor as its family's list says.
-export function appsOf(inventory: Inventory, target: InvRegistration): string[]
+export function appsOf(inventory: Inventory, target: Pick<InvRegistration, 'name' | 'scope' | 'cursorOnly'>): string[]
 {
     if (target.cursorOnly) return ['cursor'];
     const list = target.scope === 'inherited' ? null : inventory.lists?.[familyOf(target.scope)];

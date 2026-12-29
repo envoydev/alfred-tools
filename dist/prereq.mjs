@@ -857,7 +857,8 @@ function javaHome(context) {
 function isAnswersFile(value) {
   const isPick = (pick) => pick === null || isRecord(pick) && [pick["row"], pick["route"]].every((field) => field === void 0 || typeof field === "string");
   const isPickMap = (map) => map === void 0 || isRecord(map) && Object.values(map).every(isPick);
-  return isRecord(value) && isPickMap(value["picks"]) && isPickMap(value["change"]);
+  const isRemovals = (list) => list === void 0 || Array.isArray(list) && list.every((removal) => isRecord(removal) && (removal["clients"] === void 0 || isTextList(removal["clients"])));
+  return isRecord(value) && isPickMap(value["picks"]) && isPickMap(value["change"]) && isRemovals(value["remove"]);
 }
 
 // scripts/prereq/constants.ts

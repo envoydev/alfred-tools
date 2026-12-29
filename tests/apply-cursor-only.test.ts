@@ -4,13 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readRegistration } from '../scripts/core/account.ts';
-import { readList } from '../scripts/mcps-list/mcps-list.ts';
-import { forCursor, readCursor } from '../scripts/cursor/cursor-mcp.ts';
-import { cursorFileOf, applyIn, familyOfScope, inWorld, listOf, planReal, rootsOf } from './cursor-only-helpers.ts';
+import { assertTrue, cursorFileOf, applyIn, cursorHeld, familyOfScope, holds, inWorld, listed, listOf, planReal, registered, rootsOf, stopAtEveryStep, USER_ENTRY } from './cursor-only-helpers.ts';
 import { present, writeJson } from './helpers.ts';
 import type { Answers, PickAnswer, Plan } from '../scripts/plan/types.ts';
-import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { World } from './types.ts';
 
 const FAMILIES = ['project', 'global'] as const;
@@ -41,8 +37,6 @@ interface Case
     to: PickAnswer & { clients: string[] };
 }
 
-const USER_ENTRY = { command: 'mine' };
-
 // The world as it is before the change: the user's own server in each of the files, then the server installed.
 function setUp(w: World, { server, from, unlisted }: Case): void
 {
@@ -60,32 +54,6 @@ function setUp(w: World, { server, from, unlisted }: Case): void
 
 const changeFor = ({ server, from, to }: Case): Answers =>
     (from ? { change: { [`mcp:s1~${from.scope ?? server.scope}`]: to } } : { picks: { [server.row]: { ...server.pick, name: 's1', ...(to.scope ? { scope: to.scope } : {}) } }, clients: to.clients });
-
-const listed = (w: World): ListServer[] => FAMILIES.flatMap((family) => readList(listOf(w, family))?.servers ?? []);
-const inCursor = (w: World, family: 'project' | 'global') => { const read = readCursor(cursorFileOf(w, family)); return read.state === 'ok' ? read.servers : {}; };
-const NAMES = ['s1', 's2'];
-const SCOPES = ['local', 'project', 'user'];
-const registered = (w: World) => NAMES.flatMap((name) => SCOPES.flatMap((scope) => (readRegistration(name, scope, w.project, w.env) ? [`${name}~${scope}`] : [])));
-const cursorHeld = (w: World) => FAMILIES.flatMap((family) => NAMES.filter((name) => Object.hasOwn(inCursor(w, family), name)).map((name) => `${name}~${family}`));
-
-// The list says what the two apps' files hold.
-function assertTrue(w: World, label: string): void
-{
-    const servers = listed(w);
-    for (const server of servers)
-    {
-        const at = `${label}: ${server.name}~${server.scope} listed for ${server.clients.join('+')}`;
-        assert.strictEqual(Boolean(readRegistration(server.name, server.scope, w.project, w.env)), server.clients.includes('claude'), `${at}, Claude Code`);
-        if (!server.clients.includes('cursor')) continue;
-        assert.deepStrictEqual(inCursor(w, familyOfScope(server.scope))[server.name], forCursor(server.cursorEntry ?? server.entry), `${at}, Cursor's copy`);
-    }
-    for (const held of cursorHeld(w))
-    {
-        const [name, family] = held.split('~');
-        assert.ok(servers.some((server) => server.name === name && familyOfScope(server.scope) === family && server.clients.includes('cursor')), `${label}: Cursor holds ${held}, the list does not say so`);
-    }
-    assert.deepStrictEqual(inCursor(w, 'project')['mine'], USER_ENTRY, `${label}: the user's own entry`);
-}
 
 const account = (world: World): string => { try { return fs.readFileSync(path.join(world.account, '.claude.json'), 'utf8'); } catch { return ''; } };
 
@@ -153,46 +121,12 @@ for (const [kind, server] of Object.entries(SERVERS))
 
 // ---- AC3 --------------------------------------------------------------------------------------------------------------
 
-// The apps that hold the server under either name.
-const holds = (w: World): boolean => registered(w).length > 0 || cursorHeld(w).length > 0;
-
 // One world, set up and planned once: it is put back as it was before each apply.
 const stopEveryStep = (one: Case, label: string): Promise<void> => inWorld((w) =>
 {
     setUp(w, one);
     const before = holds(w);
-    const planned = planReal(w, changeFor(one));
-    assert.ok(planned.steps.length > 0, label);
-    const saved = `${w.dir}-saved`;
-    fs.cpSync(w.dir, saved, { recursive: true });
-    const restore = () =>
-    {
-        fs.rmSync(w.dir, { recursive: true, force: true });
-        fs.cpSync(saved, w.dir, { recursive: true });
-    };
-    const blocker = path.join(w.dir, 'blocker');
-    try
-    {
-        for (let at = 0; at <= planned.steps.length; at += 1)
-        {
-            restore();
-            fs.writeFileSync(blocker, '');
-            const steps = planned.steps.slice();
-            steps.splice(at, 0, { op: 'ensure-dir', path: path.join(blocker, 'below'), why: 'fails' });
-            const { report, text } = applyIn(w, planned, steps);
-            assert.ok(report.failed, text);
-            assertTrue(w, `${label}, stopped at step ${at + 1}`);
-            if (before) assert.ok(holds(w), `${label}, stopped at step ${at + 1}: the server is in no app`);
-        }
-        // and once with the CLI refusing to remove
-        if (!planned.steps.some((step) => step.op === 'mcp-remove' || step.op === 'mcp-move')) return;
-        restore();
-        const { report, text } = applyIn({ ...w, env: { ...w.env, FAKE_CLAUDE_FAIL: 'mcp remove' } }, planned);
-        assert.ok(report.failed, text);
-        assertTrue(w, `${label}, a failing remove`);
-        assert.ok(holds(w), `${label}: the server is in no app`);
-    }
-    finally { fs.rmSync(saved, { recursive: true, force: true }); }
+    stopAtEveryStep(w, planReal(w, changeFor(one)), label, before);
 })();
 
 const STOPPED: [string, Server, string[]][] = [

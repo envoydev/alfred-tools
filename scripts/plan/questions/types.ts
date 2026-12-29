@@ -4,7 +4,7 @@
 import type { Env } from '../../core/types.ts';
 import type { Catalog } from '../../catalog/types.ts';
 import type { MapRead } from '../../roots/types.ts';
-import type { Answers, LocationAnswer, Picks, StepFile } from '../files/types.ts';
+import type { Answers, LocationAnswer, Picks, RemoveAnswer, StepFile } from '../files/types.ts';
 
 // ---- the asks ---------------------------------------------------------------------------------------------------------
 
@@ -106,12 +106,19 @@ export interface WalkStep
     answers?: Record<string, unknown>; // stored - do not rename
     set?: { location: LocationAnswer }; // stored - do not rename
 }
+// What configure's removal asks: the pick calls, each label's target, and the labels set up for both apps.
+export interface RemoveAsks
+{
+    calls: Question[][]; // stored - do not rename
+    keys: Record<string, RemoveAnswer>; // stored - do not rename
+    both: string[]; // stored - do not rename
+}
 export interface Questions
 {
     static: Record<string, unknown>; // stored - do not rename
     pick: Question[][]; // stored - do not rename
     change: { calls: Question[][]; keys: Record<string, string> } | null; // stored - do not rename
-    remove: Question[][]; // stored - do not rename
+    remove: RemoveAsks; // stored - do not rename
     tools: Record<string, ToolBlock>; // stored - do not rename
     targets: Record<string, ToolBlock>; // stored - do not rename
     clients?: Asked<string[]> | null; // stored - do not rename

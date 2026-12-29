@@ -330,7 +330,15 @@ Remove what?
 - 'Cancel' - nothing is removed
 ```
 
-'Pick which': ask the `remove` calls from step 3's output as printed. Each option's description is the exact command,
-from which you read the target: `claude mcp remove <name> -s <scope>` is `{"kind": "mcp", "name": ..., "scope": ...}`.
-'None of these', or nothing picked: say so and stop. Put them in `answers.json` under `"remove"` and go to step 7. Data
-folders and key files stay; the plan names them.
+'Pick which': ask `remove.calls` from step 3; `remove.keys` gives each label's target. 'None of these' or nothing:
+say so and stop. For a pick in `remove.both`, ask once:
+
+```ask removeApps
+Remove from which apps?
+- 'Both apps (Recommended)' - each picked server is removed everywhere
+- 'From Claude Code' - the server stays in Cursor
+- 'From Cursor' - the server stays in Claude Code
+```
+
+Put them in `answers.json` `"remove"`, each with `"clients": ["claude"]` or `["cursor"]` for a 'From'
+answer; go to step 7. Data folders and key files stay.

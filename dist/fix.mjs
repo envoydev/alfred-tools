@@ -7653,6 +7653,11 @@ var STATIC = {
     { label: `Pick which${RECOMMENDED_SUFFIX}`, description: "choose the servers to remove" },
     { label: "Cancel", description: "nothing is removed" }
   ] },
+  removeApps: { id: "remove-apps", header: "Apps", multiSelect: false, question: "Remove from which apps?", options: [
+    { label: `Both apps${RECOMMENDED_SUFFIX}`, description: "each picked server is removed everywhere" },
+    { label: "From Claude Code", description: "the server stays in Cursor" },
+    { label: "From Cursor", description: "the server stays in Claude Code" }
+  ] },
   signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
     { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
     { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }

@@ -95,7 +95,7 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
         if (leftNow.has(key)) { out.unchanged.push(`${key}: left on its own`); continue; }
         planChange(key, { ...(pick || {}), keyName: keyNames[key], settings: settings[key], urlNames: urlNamesOf[key] || (pick || {}).urlNames }, inventory, context, catalog, out);
     }
-    for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, out);
+    for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, context, catalog, out);
     planExisting(answers, inventory, context, catalog, out, connectors);
     planRootChange(answers, inventory, context, catalog, out);
     // no order writes both gains before both drops, so nothing is planned

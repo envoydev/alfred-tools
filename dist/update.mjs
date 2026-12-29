@@ -3406,6 +3406,7 @@ var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`,
 var CUTOFF_ENV = "npm_config_before";
 var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
 var SCOPE_FAMILY = "in both apps now - moving it to Cursor only and to another scope are two changes: change the apps first, apply, then the scope or the route";
+var APP_NAMES = { claude: "Claude Code", cursor: "Cursor" };
 
 // scripts/plan/behind-copy.ts
 function pinOf(argument) {
@@ -4250,6 +4251,11 @@ var STATIC = {
   removeFirst: { id: "remove-first", header: "Remove", multiSelect: false, question: "Remove what?", options: [
     { label: `Pick which${RECOMMENDED_SUFFIX}`, description: "choose the servers to remove" },
     { label: "Cancel", description: "nothing is removed" }
+  ] },
+  removeApps: { id: "remove-apps", header: "Apps", multiSelect: false, question: "Remove from which apps?", options: [
+    { label: `Both apps${RECOMMENDED_SUFFIX}`, description: "each picked server is removed everywhere" },
+    { label: "From Claude Code", description: "the server stays in Cursor" },
+    { label: "From Cursor", description: "the server stays in Claude Code" }
   ] },
   signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
     { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
@@ -10016,13 +10022,43 @@ function planExisting(answers, inventory, context, catalog, out, connectors) {
   }
   context.recordLive = liveOf(inventory, catalog, connectors);
 }
-function planRemove(removeAnswer, inventory, out) {
+function noteUnreadList(target, inventory, out) {
+  const file = target.scope === "inherited" ? void 0 : inventory.lists?.[familyOf(target.scope)]?.file;
+  const blocked = file ? unwritable(readList(file)) : null;
+  if (blocked) out.notes.push(`remove: '${target.name}' - ${blocked.why}, so Cursor's file is left as it is; ${blocked.remedy}`);
+}
+function planRemove(removeAnswer, inventory, context, catalog, out) {
   if (removeAnswer.kind === "plugin") return refuse(out, `remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
-  const registration = inventory.registrations.find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
+  const registration = managedServers(inventory).find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
   if (!registration) return refuse(out, `remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
-  if (registration.own) return refuse(out, `remove: '${removeAnswer.name}' is your own server (it matches no catalog row) - left alone`);
-  if (registration.alfredRetired) return refuse(out, `remove: '${removeAnswer.name}' is alfred-code's (retired) - left alone`);
-  out.steps.push({ op: "mcp-remove", name: registration.name, scope: removeAnswer.scope, old: registration.entry, row: registration.rowId, why: `remove '${removeAnswer.name}' (${registration.rowId ?? registration.retiredRow}) at ${removeAnswer.scope} scope` });
+  const { name, scope } = registration;
+  if (registration.own) return refuse(out, `remove: '${name}' is your own server (it matches no catalog row) - left alone`);
+  if (registration.alfredRetired) return refuse(out, `remove: '${name}' is alfred-code's (retired) - left alone`);
+  const row = registration.rowId ? catalog.byId.get(registration.rowId) : void 0;
+  if (registration.cursorOnly && !row) return refuse(out, `remove: '${name}' is in Cursor's list under a tool the catalog no longer has - left alone`);
+  const wanted = removeAnswer.clients ?? BOTH_APPS.value;
+  const [first] = wanted;
+  if (first === void 0 || wanted.some((app) => !Object.hasOwn(APP_NAMES, app))) return refuse(out, `remove: '${name}' names apps to remove from other than 'claude' and 'cursor' - nothing is removed`);
+  noteUnreadList(registration, inventory, out);
+  const apps = appsOf(inventory, registration);
+  const leaving = apps.filter((app) => wanted.includes(app));
+  const staying = apps.filter((app) => !wanted.includes(app));
+  if (!leaving.length) return leaveUnchanged(out, `remove: '${name}' at ${scope} scope is not in ${APP_NAMES[first]} - left as it is`);
+  const key = keyOf("mcp", name, scope);
+  if (staying.includes("cursor")) {
+    if (!row) return refuse(out, `remove: '${name}' runs ${registration.retiredRow}, which the catalog retired - remove it from both apps`);
+    const stop = planMcp(row, { target: { name, scope }, clients: staying }, inventory, context, catalog, out);
+    const at2 = stop ? out.errors.lastIndexOf(stop.stop) : -1;
+    if (stop && at2 >= 0) out.errors[at2] = `remove: '${name}' from Claude Code, kept in Cursor - ${stop.stop}`;
+    return stop;
+  }
+  if (leaving.includes("cursor")) {
+    const refused = refusedCursorFile(name, scope, context);
+    if (refused) return refuse(out, refused);
+  }
+  if (staying.includes("claude")) context.clientsOnly?.push({ key, clients: staying, form: null });
+  else if (registration.cursorOnly) context.cursorOnlyChanges?.push({ key, from: key, server: null, leavesClaude: null });
+  else out.steps.push({ op: "mcp-remove", name, scope, old: registration.entry, row: registration.rowId, why: `remove '${name}' (${registration.rowId ?? registration.retiredRow}) at ${scope} scope` });
   return void 0;
 }
 
@@ -10077,7 +10113,7 @@ function plan(inventory, answers, options = {}) {
     }
     planChange(key, { ...pick || {}, keyName: keyNames[key], settings: settings[key], urlNames: urlNamesOf[key] || (pick || {}).urlNames }, inventory, context, catalog, out);
   }
-  for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, out);
+  for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, context, catalog, out);
   planExisting(answers, inventory, context, catalog, out, connectors);
   planRootChange(answers, inventory, context, catalog, out);
   if (gainingFamilies(context).length > 1) {

@@ -50,7 +50,7 @@ test('the table and the picks name the app', () =>
 {
     const inventory = inventoryWith(listOf(listed()));
     assert.ok(renderTable(inventory, catalog).includes('c7 [remote, Cursor only]'));
-    for (const calls of [changeQuestions(inventory, catalog).calls, removeQuestions(inventory, catalog)])
+    for (const calls of [changeQuestions(inventory, catalog).calls, removeQuestions(inventory, catalog).calls])
         assert.match(labelsOf(calls).find((label) => label.startsWith('c7 ')) ?? '', /- Cursor only$/);
     assert.ok(!labelsOf(pickQuestions(inventory, catalog)).some((label) => /context7/i.test(label)));
 });
@@ -59,7 +59,7 @@ test('a listed server whose catalog row is gone is offered nowhere', () =>
 {
     const inventory = inventoryWith(listOf(listed({ row: 'no-such-row' })));
     assert.ok(!/\bc7\b/.test(renderTable(inventory, catalog)));
-    for (const calls of [changeQuestions(inventory, catalog).calls, removeQuestions(inventory, catalog)])
+    for (const calls of [changeQuestions(inventory, catalog).calls, removeQuestions(inventory, catalog).calls])
         assert.ok(!labelsOf(calls).some((label) => /\bc7\b/.test(label)));
     const planned = plan(inventory, changeOf({ name: 'c7', scope: 'project' }, { scope: 'user' }), planOptions('/Users/me'));
     assert.deepStrictEqual(planned.errors, ["change: 'c7' is in Cursor's list under a tool the catalog no longer has - left alone"]);

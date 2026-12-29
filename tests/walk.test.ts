@@ -442,6 +442,11 @@ test('configure remove takes the entry out of both apps and the list', { skip: p
     assert.deepStrictEqual(p.steps.map((s) => s.op), ['mcp-remove', 'list-write', 'cursor-write']);
     assert.deepStrictEqual((p.steps[1] as ListWriteStep).drops.map((d) => d.key), ['mcp:c7~local']);
     assert.deepStrictEqual((p.steps[2] as CursorWritePlanStep).before, ['c7']);
+    // the command reads the target from remove.keys, and asks the apps for a pick in both
+    const { remove, static: fixed } = allQuestions(i, {}, catalog, OPTS(MAC));
+    const [label] = Object.keys(remove.keys);
+    assert.deepStrictEqual([Object.values(remove.keys), remove.both], [[{ kind: 'mcp', name: 'c7', scope: 'local' }], [label]]);
+    assert.deepStrictEqual(fixed['removeApps'], STATIC.removeApps);
 });
 
 test('recommended walk sends read-only; the set-up walk asks the tools question with the key name', () => {

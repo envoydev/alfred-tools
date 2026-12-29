@@ -2,6 +2,8 @@
 import { RECOMMENDED_SUFFIX, isCursorOnly, keyStateOf, markFirst, runsKeyless } from './asks-keys.ts';
 import { installedItems, packed } from './asks-picks.ts';
 import { scopeQuestion, nameQuestion, scopeOrder, nameFor } from './asks-tool.ts';
+import { appsOf } from '../inventory/cursor-only.ts';
+import { APP_NAMES } from './constants.ts';
 import { BOTH_APPS, CLAUDE_ONLY, CURSOR_ONLY, DEFAULT_HOST_DESCRIPTION, REWIND_ANOTHER, REWIND_MAX_OPTIONS } from './asks-other-constants.ts';
 import { LABEL, PREFIX, WALK_QUESTION } from './record-constants.ts';
 import { recordedPicks } from './record.ts';
@@ -11,8 +13,8 @@ import { launcherParts } from '../entries/launcher.ts';
 import { launcherRoute } from '../entries/launcher-form.ts';
 import { required } from './required.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
-import type { Inventory } from '../inventory/types.ts';
-import type { Asked, DriftAsk, LocationAnswer, Picks, Question, QuestionOption, Taken, ToolAsk, ToolOpts } from './types.ts';
+import type { Installed, Inventory } from '../inventory/types.ts';
+import type { Asked, DriftAsk, LocationAnswer, Picks, Question, QuestionOption, RemoveAnswer, RemoveAsks, Taken, ToolAsk, ToolOpts } from './types.ts';
 
 // The questions for one tool. A row with a data folder asks scope and name `first`, in a call of their own, because its
 // folder is named after the registration and depends on the scope; then `questions` holds the location (built for
@@ -115,12 +117,22 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
 // The questions toolAsk gives after `first`: for a row without a data folder, its whole call.
 export const toolQuestions = (row: CatalogRow, inventory: Inventory, options: ToolOpts = {}): Question[] => toolAsk(row, inventory, options).questions;
 
-// Remove: one option per registration (a row at two scopes is two options), grouped; the description is the exact
-// command, which the walk reads the target from.
-export function removeQuestions(inventory: Inventory, catalog: Catalog): Question[][]
+// Remove: one option per registration (a row at two scopes is two options), grouped. `keys` gives each label's target, and
+// `both` the labels in both apps, which the apps question is asked for (spec D6).
+export function removeQuestions(inventory: Inventory, catalog: Catalog): RemoveAsks
 {
-    const items = installedItems(inventory, catalog, (_row, registration) => `claude mcp remove ${registration.name} -s ${registration.scope}`);
-    return packed(items, { id: 'remove', question: 'which do you want to remove?', none: 'remove nothing' });
+    const appsAt = (installed: Installed): string[] => appsOf(inventory, installed);
+    const items = installedItems(inventory, catalog, (_row, installed) => `in ${appsAt(installed).map((app) => APP_NAMES[app]).join(' and ')}, ${installed.scope} scope`);
+    const keys: Record<string, RemoveAnswer> = {};
+    const both: string[] = [];
+    for (const { label, target } of items)
+    {
+        // installedItems gives installed servers only, never an own item's or a root's target
+        if (!target?.name) continue;
+        keys[label] = { kind: 'mcp', name: target.name, scope: target.scope };
+        if (appsAt(target).length > 1) both.push(label);
+    }
+    return { calls: packed(items, { id: 'remove', question: 'which do you want to remove?', none: 'remove nothing' }), keys, both };
 }
 
 // cursor-name-taken (spec D2): Cursor's file already holds a name the plan writes for Cursor, one the list does not mark
@@ -255,6 +267,10 @@ export const STATIC = {
     removeFirst: { id: 'remove-first', header: 'Remove', multiSelect: false, question: 'Remove what?', options: [
         { label: `Pick which${RECOMMENDED_SUFFIX}`, description: 'choose the servers to remove' },
         { label: 'Cancel', description: 'nothing is removed' } ] },
+    removeApps: { id: 'remove-apps', header: 'Apps', multiSelect: false, question: 'Remove from which apps?', options: [
+        { label: `Both apps${RECOMMENDED_SUFFIX}`, description: 'each picked server is removed everywhere' },
+        { label: 'From Claude Code', description: 'the server stays in Cursor' },
+        { label: 'From Cursor', description: 'the server stays in Claude Code' } ] },
     signInNow: { id: 'sign-in-now', header: 'Sign in', multiSelect: false, question: 'Sign in to the new server now?', options: [
         { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: 'opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor' },
         { label: 'At the next session start', description: 'its first start then opens the browser inside Claude Code\'s 30-second limit, and /mcp reconnects it after' } ] },

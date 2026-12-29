@@ -59,3 +59,6 @@ export const PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
 
 // spec D5: a server in both apps becomes Cursor only and changes scope family in one run
 export const SCOPE_FAMILY = 'in both apps now - moving it to Cursor only and to another scope are two changes: change the apps first, apply, then the scope or the route';
+
+// The two apps a server can be set up for, as a line names them.
+export const APP_NAMES: Record<string, string> = { claude: 'Claude Code', cursor: 'Cursor' };
