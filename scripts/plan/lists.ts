@@ -38,13 +38,14 @@ export function foundList(inventory: Inventory, file: string, pathApi: PathApi):
     return null;
 }
 
-// The apps a server brought into a family's list takes (spec C2): the ones every server already listed has - Cursor too
-// when all of them have it, else Claude Code only. `mixed`: some listed servers have Cursor and some do not, so the
-// brought server's missing Cursor is worth a word. A family with no list yet, or none read, is Claude Code only.
+// The apps a server brought into a family's list takes (spec C2): the ones every listed server Claude Code has also has -
+// Cursor too when all of them have it, else Claude Code only; a server set up for Cursor only says nothing about them.
+// `mixed`: some have Cursor and some do not, so the brought server's missing Cursor is worth a word. A family with no list
+// yet, or none read, is Claude Code only.
 export function adoptedClients(inventory: Inventory, family: Family): { clients: string[]; mixed: boolean }
 {
     const familyList = inventory.lists && inventory.lists[family];
-    const listedServers = familyList && !familyList.old && !familyList.note ? familyList.servers || [] : [];
+    const listedServers = (familyList && !familyList.old && !familyList.note ? familyList.servers || [] : []).filter((server) => (server.clients || []).includes('claude'));
     const forCursor = listedServers.filter((server) => (server.clients || []).includes('cursor')).length;
     const all = listedServers.length > 0 && forCursor === listedServers.length;
     return { clients: all ? ['claude', 'cursor'] : ['claude'], mixed: forCursor > 0 && !all };

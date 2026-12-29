@@ -13,6 +13,7 @@ import * as roots from '../roots/roots.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
 import { readRegistration, rowOf } from './cli-steps.ts';
+import { afterStop } from './list-after-stop.ts';
 import { writeMinimalConfig } from './serena-config.ts';
 import { COMMONJS_PACKAGE_JSON, GITIGNORE_ALL } from './constants.ts';
 import { SETTINGS_ENV_KEY } from '../plan/start-timeout-constants.ts';
@@ -195,11 +196,19 @@ function writeJson(file: string, doc: unknown, read: { state?: string | undefine
 }
 const readNote = (read: { note?: string | undefined } | null | undefined, backupPath: string | null): string => (read && read.note ? ` - ${read.note}${backupPath ? `; the old file kept as ${backupPath}` : ''}` : '');
 
+// The server as Claude Code holds it now, as the list takes it; null when it does not hold it.
+function heldByClaude(context: ApplyCtx, server: Omit<ListServer, 'entry'>, keyFiles: string[]): ListServer | null
+{
+    const got = readRegistration(server.name, server.scope, context.project, context.env);
+    return got ? lists.fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ['claude'], keyFiles) : null;
+}
+
 // <root>/mcps.json as the plan computed it (spec D1): each upsert whose registration step was applied (`after` in
-// report.appliedKeys, or none), its entry the registration as read back through kept.maskCredentials; each drop whose step was
-// applied; the own entries by the 0.4.x record's rules (mcpsList.ownOf), or the list's own as it is. A family with no list
-// yet carries its 0.4.x record's own entries. After a failure (`failure`), cursor comes off a server whose Cursor file
-// was not written. Never names a key value: a stdio key field holds kept.MARKER.
+// report.appliedKeys, or none), an entry the plan left empty filled from the registration as read back through
+// kept.maskCredentials; each drop whose step was applied; the own entries by the 0.4.x record's rules (mcpsList.ownOf), or
+// the list's own as it is. A family with no list yet carries its 0.4.x record's own entries. After a failure (`failure`),
+// a Cursor file that was not written still holds what it held: an upsert or drop that carries `was` says so (afterStop),
+// and cursor comes off any other server of that file. Never names a key value: a stdio key field holds kept.MARKER.
 export function listWrite(step: ListWriteStep, context: ApplyCtx, { failure = false }: { failure?: boolean } = {}): StepResult
 {
     const read = lists.readList(step.file);
@@ -211,18 +220,31 @@ export function listWrite(step: ListWriteStep, context: ApplyCtx, { failure = fa
     }
     const applied = (context.report && context.report.appliedKeys) || new Set<string>();
     const cursorDone = (context.report && context.report.cursorFiles) || new Set<string>();
+    const unwritten = (cursorFile: string | null | undefined): boolean => failure && Boolean(cursorFile) && !cursorDone.has(cursorFile as string);
     const upserts: ListServer[] = [];
+    const drops: string[] = [];
+    const settle = (key: string, was: ListServer | null, claude: ListServer | null): void =>
+    {
+        const left = afterStop(was, claude);
+        if (left) upserts.push(left);
+        else drops.push(key);
+    };
     for (const upsert of step.upserts || [])
     {
         if (upsert.after && !applied.has(upsert.after)) continue;
-        let server = { ...upsert.server };
-        if (upsert.after)
+        if (upsert.was !== undefined && unwritten(upsert.cursorFile))
         {
-            const got = readRegistration(server.name, server.scope, context.project, context.env);
-            if (!got) continue;
-            server = { ...server, ...lists.fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ['claude'], upsert.keyFiles || []) };
+            settle(lists.serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || []));
+            continue;
         }
-        if (failure && upsert.cursorFile && !cursorDone.has(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== 'cursor');
+        let server = { ...upsert.server };
+        if (upsert.after && server.entry === null)
+        {
+            const held = heldByClaude(context, server, upsert.keyFiles || []);
+            if (!held) continue;
+            server = { ...server, ...held };
+        }
+        if (unwritten(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== 'cursor');
         // Cursor's copy of a two-form entry (D5): the bridge built from Claude's entry as read back, keeping the prior
         // copy's pin and the pairs it does not set; the form itself is the plan's, never stored
         const { form } = server;
@@ -242,7 +264,12 @@ export function listWrite(step: ListWriteStep, context: ApplyCtx, { failure = fa
         if (entry === null) continue;
         upserts.push({ ...server, entry });
     }
-    const drops = (step.drops || []).filter((drop) => !drop.after || applied.has(drop.after)).map((drop) => drop.key);
+    for (const drop of step.drops || [])
+    {
+        if (drop.after && !applied.has(drop.after)) continue;
+        if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, []));
+        else drops.push(drop.key);
+    }
     const doc = lists.mergeList(base, { upserts, drops, own: step.own ? lists.ownOf(step.own) : undefined, cursorOffer: step.cursorOffer });
     return lists.writeList(step.file, doc, read);
 }

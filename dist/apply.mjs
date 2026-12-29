@@ -2614,6 +2614,16 @@ function fillStep(step, context) {
 // scripts/apply/file-steps.ts
 import fs17 from "node:fs";
 import path18 from "node:path";
+
+// scripts/apply/list-after-stop.ts
+function afterStop(was, claude) {
+  if (!claude) return was ? { ...was, clients: ["cursor"] } : null;
+  const { cursorEntry: _cursorEntry, ...held } = claude;
+  if (!was) return { ...held, clients: ["claude"] };
+  return { ...held, clients: ["claude", "cursor"], cursorEntry: was.cursorEntry ?? was.entry };
+}
+
+// scripts/apply/file-steps.ts
 var import_mcp_headers3 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge3 = __toESM(require_mcp_bridge(), 1);
 var appendLines = (text, lines) => {
@@ -2757,6 +2767,10 @@ function writeJson(file, doc, read) {
   return backupPath;
 }
 var readNote = (read, backupPath) => read && read.note ? ` - ${read.note}${backupPath ? `; the old file kept as ${backupPath}` : ""}` : "";
+function heldByClaude(context, server, keyFiles) {
+  const got = readRegistration2(server.name, server.scope, context.project, context.env);
+  return got ? fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ["claude"], keyFiles) : null;
+}
 function listWrite(step, context, { failure = false } = {}) {
   const read = readList(step.file);
   let base = read;
@@ -2766,16 +2780,27 @@ function listWrite(step, context, { failure = false } = {}) {
   }
   const applied = context.report && context.report.appliedKeys || /* @__PURE__ */ new Set();
   const cursorDone = context.report && context.report.cursorFiles || /* @__PURE__ */ new Set();
+  const unwritten = (cursorFile) => failure && Boolean(cursorFile) && !cursorDone.has(cursorFile);
   const upserts = [];
+  const drops = [];
+  const settle = (key, was, claude) => {
+    const left = afterStop(was, claude);
+    if (left) upserts.push(left);
+    else drops.push(key);
+  };
   for (const upsert of step.upserts || []) {
     if (upsert.after && !applied.has(upsert.after)) continue;
-    let server = { ...upsert.server };
-    if (upsert.after) {
-      const got = readRegistration2(server.name, server.scope, context.project, context.env);
-      if (!got) continue;
-      server = { ...server, ...fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ["claude"], upsert.keyFiles || []) };
+    if (upsert.was !== void 0 && unwritten(upsert.cursorFile)) {
+      settle(serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || []));
+      continue;
     }
-    if (failure && upsert.cursorFile && !cursorDone.has(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== "cursor");
+    let server = { ...upsert.server };
+    if (upsert.after && server.entry === null) {
+      const held = heldByClaude(context, server, upsert.keyFiles || []);
+      if (!held) continue;
+      server = { ...server, ...held };
+    }
+    if (unwritten(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== "cursor");
     const { form } = server;
     delete server.form;
     const forCursor2 = (server.clients || []).includes("cursor");
@@ -2790,7 +2815,11 @@ function listWrite(step, context, { failure = false } = {}) {
     if (entry === null) continue;
     upserts.push({ ...server, entry });
   }
-  const drops = (step.drops || []).filter((drop) => !drop.after || applied.has(drop.after)).map((drop) => drop.key);
+  for (const drop of step.drops || []) {
+    if (drop.after && !applied.has(drop.after)) continue;
+    if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, []));
+    else drops.push(drop.key);
+  }
   const doc = mergeList(base, { upserts, drops, own: step.own ? ownOf(step.own) : void 0, cursorOffer: step.cursorOffer });
   return writeList(step.file, doc, read);
 }

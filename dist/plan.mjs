@@ -3735,7 +3735,7 @@ function foundList(inventory, file, pathApi) {
 }
 function adoptedClients(inventory, family) {
   const familyList = inventory.lists && inventory.lists[family];
-  const listedServers = familyList && !familyList.old && !familyList.note ? familyList.servers || [] : [];
+  const listedServers = (familyList && !familyList.old && !familyList.note ? familyList.servers || [] : []).filter((server) => (server.clients || []).includes("claude"));
   const forCursor3 = listedServers.filter((server) => (server.clients || []).includes("cursor")).length;
   const all = listedServers.length > 0 && forCursor3 === listedServers.length;
   return { clients: all ? ["claude", "cursor"] : ["claude"], mixed: forCursor3 > 0 && !all };

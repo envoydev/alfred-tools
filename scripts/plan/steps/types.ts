@@ -64,11 +64,14 @@ export interface ListUpsert
     after: string | null; // stored - do not rename
     cursorFile: string | null; // stored - do not rename
     keyFiles?: string[]; // stored - do not rename
+    was?: ListServer | null; // stored - do not rename - the server as listed when Cursor had it; null: Cursor did not have it
 }
 export interface ListDrop
 {
     key: string; // stored - do not rename
     after: string | null; // stored - do not rename
+    was?: ListServer; // stored - do not rename - the server as listed when Cursor had it
+    cursorFile?: string | null; // stored - do not rename - the Cursor file that loses it
 }
 // The own part of a list-write: lists.ownOf's input.
 export interface OwnPlan
