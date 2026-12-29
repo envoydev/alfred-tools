@@ -33,6 +33,7 @@ export interface ListSource
     file: string;
     scopes: string[];
     servers: ListServer[];
+    folder?: string | undefined; // the workspace folder above that the list belongs to
 }
 
 // The cursor-write step.

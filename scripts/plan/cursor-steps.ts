@@ -13,6 +13,7 @@ import { isBehindCopy } from './behind-copy.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import { foundList, REG_OPS } from './lists.ts';
 import { familyOrder } from './cursor-only-lists.ts';
+import { handedOver, handoverNotes, leavingCursor, notHandedOver } from './cursor-changes.ts';
 import type { PathApi, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Machine } from '../entries/types.ts';
@@ -137,7 +138,7 @@ function sourcesOf(inventory: Inventory, context: ListCtx, folder: string, ances
     for (const up of ancestors)
     {
         const ancestorList = listed && listed.has(up) ? listed.get(up) : folderList(inventory, up, context);
-        if (ancestorList && ancestorList.file) sources.push({ file: ancestorList.file, scopes: ['project'], servers: ancestorList.servers || [] });
+        if (ancestorList && ancestorList.file) sources.push({ file: ancestorList.file, scopes: ['project'], servers: ancestorList.servers || [], folder: up });
     }
     return { sources, lists: sources.map((source) => ({ file: source.file, scopes: source.scopes })) };
 }
@@ -179,7 +180,8 @@ export function memberSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         const memberRefusal = cursorMcp.refusal(cursorMcp.readCursor(memberFile));
         if (memberRefusal) { out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`); continue; }
         const listedByFolder = new Map([[context.project, { file: listFile, servers: beforeServers }]]);
-        const memberBefore = cursorMcp.managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
+        const beforeSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources;
+        const memberBefore = cursorMcp.managedSet(beforeSources);
         const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: new Map([[context.project, { file: target, servers: afterServers }]]) });
         const memberReplace: string[] = [];
         const memberSkip: string[] = [];
@@ -188,7 +190,9 @@ export function memberSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         // a member's copy edited or removed by hand is left as it is, as in the project's own file (spec D1, D4a)
         const memberAfter = cursorMcp.managedSet(memberSources.sources);
         managed.set(memberFile, memberAfter);
-        const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
+        const handed = handedOver(beforeSources, memberSources.sources, [listFile, target]);
+        out.notes.push(...handoverNotes(memberFile, handed));
+        const memberHold = heldCopies(memberFile, notHandedOver(memberBefore, handed), memberAfter, context, out);
         const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
         steps.push({ op: 'cursor-write', file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [...new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
     }
@@ -213,6 +217,12 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
     const workspaceHere = workspaceRecord && workspaceRecord.root ? { record: workspaceRecord, root: workspaceRecord.root } : null;
     const strip = (upsert: ListUpsert) => { upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== 'cursor') }; };
     const settle = settleOf(out, named);
+    // the keys this plan renames or moves, each to its new one
+    const moves = new Map<string, string>([
+        ...(context.cursorOnlyChanges ?? []).flatMap((change): [string, string][] => (change.server && change.from && change.from !== change.key ? [[change.from, change.key]] : [])),
+        ...[...(context.replaced ?? [])].map(([to, from]): [string, string] => [from, to]),
+        ...out.steps.flatMap((step): [string, string][] => (step.op === 'mcp-move' ? [[lists.serverKey(step.from), lists.serverKey(step.to)]] : [])),
+    ]);
     for (const family of familyOrder(context))
     {
         const writes = out.steps.filter((step): step is ListWriteStep => step.op === 'list-write' && step.family === family);
@@ -226,7 +236,9 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         const base = current && current.file === target ? beforeServers : (foundList(inventory, target, pathApi)?.servers || []);
         const beforeSrc = sourcesOf(inventory, context, context.project, above, { own: { file: current && current.file, servers: beforeServers } });
         // with no list yet there are no servers before, so the file a source names counts for nothing
-        const before = cursorMcp.managedSet(family === 'project' ? beforeSrc.sources : [{ file: current ? current.file : target, scopes, servers: beforeServers }]);
+        const ownFile = current ? current.file : target;
+        const beforeSources = family === 'project' ? beforeSrc.sources : [{ file: ownFile, scopes, servers: beforeServers }];
+        const before = cursorMcp.managedSet(beforeSources);
         const wasForCursor = new Set(beforeServers.filter(forCursor).map(lists.serverKey));
         const upserts = writes.flatMap((write) => write.upserts || []);
         const file = cursorMcp.fileFor(family, context);
@@ -249,14 +261,20 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         // after the answers: a kept name is no longer set up for Cursor
         const afterServers = afterWrite(base, writes.find((write) => write.file === target));
         const afterSrc = sourcesOf(inventory, context, context.project, above, { own: { file: target, servers: afterServers } });
-        const after = cursorMcp.managedSet(family === 'project' ? afterSrc.sources : [{ file: target, scopes, servers: afterServers }]);
+        const afterSources = family === 'project' ? afterSrc.sources : [{ file: target, scopes, servers: afterServers }];
+        const after = cursorMcp.managedSet(afterSources);
         const touched = upserts.some((upsert) => forCursor(upsert.server));
-        if (sameKeys(before, after) && !touched) continue;
+        // a name that goes to another listed server keeps the names the same, and is still a change of the file
+        const handed = handedOver(beforeSources, afterSources, [ownFile, target]);
+        if (sameKeys(before, after) && !touched && !handed.size) continue;
         const listsOf = family === 'project' ? afterSrc.lists : [{ file: target, scopes }];
         // a copy Cursor lacks or one edited by hand is left as it is (spec D1): fix's client-drift settles it
-        const hold = heldCopies(file, before, after, context, out);
+        out.notes.push(...handoverNotes(file, handed));
+        const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
         const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
-        steps.push({ op: 'cursor-write', file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
+        const staying = new Set(out.steps.flatMap((step) => (step.op === 'list-write' ? step.upserts.filter((upsert) => forCursor(upsert.server)).map((upsert) => lists.serverKey(upsert.server)) : [])));
+        const leaves = leavingCursor({ before, list: ownFile, after: afterServers, moves, staying });
+        steps.push({ op: 'cursor-write', file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...(leaves.length ? { leaves } : {}), why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
         // why a workspace record was read as none, said once (D4a)
         if (family === 'project' && workspaceRecord && workspaceRecord.notes) for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
 

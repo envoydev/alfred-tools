@@ -307,14 +307,30 @@ export interface ToolAsk
 // How a plan settles the names a Cursor file already holds that its list does not mark for Cursor: 'keep' runs `onKeep`,
 // 'replace' is pushed to `replace`, and no answer is a plan error.
 export type SettleTaken = (taken: Taken[], replace: string[], onKeep: (takenEntry: Taken) => void) => void;
-// What memberSteps reads of the project's list change: the workspace, the root's list file and its servers before and after,
-// the upserts, and how a taken name is settled.
+// The server that takes a name over in a Cursor file: its scope, and its folder when a folder above lists it.
+export interface Handover
+{
+    scope: string;
+    folder: string | undefined;
+}
+// What tells the servers that leave Cursor: the managed set before the write, the path of the family's own list as read
+// (`list`), that list's servers after the write, the keys this plan renames or moves, and the keys that stay in Cursor.
+export interface LeavingInput
+{
+    before: Map<string, Managed>;
+    list: string;
+    after: ListServer[];
+    moves: Map<string, string>;
+    staying: Set<string>;
+}
 // What memberSteps returns: the member steps, and each member file's managed set after the write.
 export interface MemberPlan
 {
     steps: CursorWritePlanStep[];
     managed: Map<string, Map<string, Managed>>;
 }
+// What memberSteps reads of the project's list change: the workspace, the root's list file and its servers before and after,
+// the upserts, and how a taken name is settled.
 export interface MemberInput
 {
     record: Workspace;

@@ -100,9 +100,16 @@ export interface ListWriteStep
     cursorOffer?: string; // stored - do not rename
     why: string; // stored - do not rename
 }
+// A server this plan takes out of Cursor: the plan names it, the apply reads nothing from it.
+export interface LeavingServer
+{
+    name: string; // stored - do not rename
+    scope: string; // stored - do not rename
+}
 export interface CursorWritePlanStep extends CursorWriteFields
 {
     op: 'cursor-write'; // stored - do not rename
+    leaves?: LeavingServer[]; // stored - do not rename
     reapprove?: string[]; // stored - do not rename
     why: string; // stored - do not rename
 }

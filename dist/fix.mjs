@@ -3525,14 +3525,14 @@ function listWrite(step, context, { failure = false } = {}) {
     if (unwritten(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== "cursor");
     const { form } = server;
     delete server.form;
-    const forCursor4 = (server.clients || []).includes("cursor");
-    if (form === "two" && forCursor4) {
+    const forCursor5 = (server.clients || []).includes("cursor");
+    if (form === "two" && forCursor5) {
       const listed = (base && base.servers || []).find((listServer) => serverKey(listServer) === serverKey(server));
       const prior = server.cursorEntry || listed && listed.cursorEntry || null;
       const copy = bridgeFormOf(server.entry, context.catalog || load(), prior);
       if (copy) server.cursorEntry = copy;
       else delete server.cursorEntry;
-    } else if (form !== void 0 || !forCursor4) delete server.cursorEntry;
+    } else if (form !== void 0 || !forCursor5) delete server.cursorEntry;
     const { entry } = server;
     if (entry === null) continue;
     upserts.push({ ...server, entry });
@@ -5423,9 +5423,9 @@ function foundList(inventory, file, pathApi) {
 function adoptedClients(inventory, family) {
   const familyList = inventory.lists && inventory.lists[family];
   const listedServers = (familyList && !familyList.old && !familyList.note ? familyList.servers || [] : []).filter((server) => (server.clients || []).includes("claude"));
-  const forCursor4 = listedServers.filter((server) => (server.clients || []).includes("cursor")).length;
-  const all = listedServers.length > 0 && forCursor4 === listedServers.length;
-  return { clients: all ? ["claude", "cursor"] : ["claude"], mixed: forCursor4 > 0 && !all };
+  const forCursor5 = listedServers.filter((server) => (server.clients || []).includes("cursor")).length;
+  const all = listedServers.length > 0 && forCursor5 === listedServers.length;
+  return { clients: all ? ["claude", "cursor"] : ["claude"], mixed: forCursor5 > 0 && !all };
 }
 function importUnlisted(inventory, family, catalog, { answers = {}, roots: rootFolders = {}, platform } = {}) {
   const familyList = inventory.lists && inventory.lists[family];
@@ -5709,8 +5709,33 @@ function isBehindCopy(copy, listed) {
   return copyCutoff < listedCutoff;
 }
 
+// scripts/plan/cursor-changes.ts
+var forCursor3 = (server) => (server.clients ?? []).includes("cursor");
+function handedOver(before, after, projectLists) {
+  const idOf = (file, scope, name) => [projectLists.includes(file) ? "" : file, scope, name].join("\n");
+  const listed = new Set(before.flatMap((source) => source.servers.filter((server) => forCursor3(server) && source.scopes.includes(server.scope)).map((server) => idOf(source.file, server.scope, server.name))));
+  const was = managedSet(before);
+  const out = /* @__PURE__ */ new Map();
+  for (const [name, winner] of managedSet(after)) {
+    const old = was.get(name);
+    const id = idOf(winner.list, winner.scope, name);
+    if (old && id !== idOf(old.list, old.scope, name) && listed.has(id)) out.set(name, { scope: winner.scope, folder: after.find((source) => source.file === winner.list)?.folder });
+  }
+  return out;
+}
+var notHandedOver = (managed, handed) => new Map([...managed].filter(([name]) => !handed.has(name)));
+var handoverNotes = (file, handed) => [...handed].map(([name, { scope, folder }]) => `${name}: Cursor now runs the other server of that name, the one ${folder ? `from ${folder}` : `at ${scope} scope`} (${file})`);
+function leavingCursor({ before, list, after, moves, staying }) {
+  const still = new Set(after.filter(forCursor3).map(serverKey));
+  return [...before].flatMap(([name, { scope, list: from }]) => {
+    const key = serverKey({ name, scope });
+    const movedTo = moves.get(key);
+    return from !== list || still.has(key) || movedTo !== void 0 && staying.has(movedTo) ? [] : [{ name, scope }];
+  });
+}
+
 // scripts/plan/cursor-steps.ts
-var forCursor3 = (server) => (server.clients || []).includes("cursor");
+var forCursor4 = (server) => (server.clients || []).includes("cursor");
 var serversOf = (read2) => read2.state === "ok" ? read2.servers : null;
 function afterWrite(servers, step) {
   if (!step) return servers;
@@ -5730,14 +5755,14 @@ function takenNames(inventory, context, upserts) {
   };
   const out = [];
   for (const upsert of upserts || []) {
-    if (!forCursor3(upsert.server)) continue;
+    if (!forCursor4(upsert.server)) continue;
     const family = familyOf(upsert.server.scope);
     const file = upsert.cursorFile || fileFor(family, context);
     const have = serversOf(readOf(file));
     const there = have ? have[upsert.server.name] : void 0;
     if (!have || !Object.hasOwn(have, upsert.server.name) || there === void 0) continue;
     const familyList = inventory.lists && inventory.lists[family];
-    if (familyList && !familyList.note && (familyList.servers || []).some((server) => server.name === upsert.server.name && forCursor3(server))) continue;
+    if (familyList && !familyList.note && (familyList.servers || []).some((server) => server.name === upsert.server.name && forCursor4(server))) continue;
     if (out.some((taken) => taken.file === file && taken.name === upsert.server.name)) continue;
     out.push({ file, name: upsert.server.name, sameRow: matchesRow(there, upsert.server.row === null ? void 0 : catalog.byId.get(upsert.server.row)) });
   }
@@ -5787,7 +5812,7 @@ function sourcesOf(inventory, context, folder, ancestors, { own, listed } = {}) 
   if (mine && mine.file) sources.push({ file: mine.file, scopes: SCOPES.project, servers: mine.servers || [] });
   for (const up of ancestors) {
     const ancestorList = listed && listed.has(up) ? listed.get(up) : folderList(inventory, up, context);
-    if (ancestorList && ancestorList.file) sources.push({ file: ancestorList.file, scopes: ["project"], servers: ancestorList.servers || [] });
+    if (ancestorList && ancestorList.file) sources.push({ file: ancestorList.file, scopes: ["project"], servers: ancestorList.servers || [], folder: up });
   }
   return { sources, lists: sources.map((source) => ({ file: source.file, scopes: source.scopes })) };
 }
@@ -5815,15 +5840,18 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
       continue;
     }
     const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: listFile, servers: beforeServers }]]);
-    const memberBefore = managedSet(sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources);
+    const beforeSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources;
+    const memberBefore = managedSet(beforeSources);
     const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
     const memberReplace = [];
     const memberSkip = [];
-    const memberFresh = upserts.filter((upsert) => forCursor3(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
+    const memberFresh = upserts.filter((upsert) => forCursor4(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
     settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
     const memberAfter = managedSet(memberSources.sources);
     managed.set(memberFile, memberAfter);
-    const memberHold = heldCopies(memberFile, memberBefore, memberAfter, context, out);
+    const handed = handedOver(beforeSources, memberSources.sources, [listFile, target]);
+    out.notes.push(...handoverNotes(memberFile, handed));
+    const memberHold = heldCopies(memberFile, notHandedOver(memberBefore, handed), memberAfter, context, out);
     const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
     steps.push({ op: "cursor-write", file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [.../* @__PURE__ */ new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
   }
@@ -5839,6 +5867,11 @@ function cursorSteps(inventory, context, out, answers = {}) {
     upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== "cursor") };
   };
   const settle = settleOf(out, named);
+  const moves = new Map([
+    ...(context.cursorOnlyChanges ?? []).flatMap((change) => change.server && change.from && change.from !== change.key ? [[change.from, change.key]] : []),
+    ...[...context.replaced ?? []].map(([to, from]) => [from, to]),
+    ...out.steps.flatMap((step) => step.op === "mcp-move" ? [[serverKey(step.from), serverKey(step.to)]] : [])
+  ]);
   for (const family of familyOrder(context)) {
     const writes = out.steps.filter((step) => step.op === "list-write" && step.family === family);
     if (!writes.length) continue;
@@ -5850,38 +5883,45 @@ function cursorSteps(inventory, context, out, answers = {}) {
     const above = family === "project" && workspaceHere ? workspaceHere.record.ancestors : [];
     const base = current && current.file === target ? beforeServers : foundList(inventory, target, pathApi)?.servers || [];
     const beforeSrc = sourcesOf(inventory, context, context.project, above, { own: { file: current && current.file, servers: beforeServers } });
-    const before = managedSet(family === "project" ? beforeSrc.sources : [{ file: current ? current.file : target, scopes, servers: beforeServers }]);
-    const wasForCursor = new Set(beforeServers.filter(forCursor3).map(serverKey));
+    const ownFile = current ? current.file : target;
+    const beforeSources = family === "project" ? beforeSrc.sources : [{ file: ownFile, scopes, servers: beforeServers }];
+    const before = managedSet(beforeSources);
+    const wasForCursor = new Set(beforeServers.filter(forCursor4).map(serverKey));
     const upserts = writes.flatMap((write) => write.upserts || []);
     const file = fileFor(family, context);
     const why = refusal(readCursor(file));
     if (why) {
-      if (upserts.some((upsert) => forCursor3(upsert.server))) out.notes.push(`Cursor: ${file} ${why} - not written; Claude Code is`);
-      for (const upsert of upserts) if (forCursor3(upsert.server) && !wasForCursor.has(serverKey(upsert.server))) strip(upsert);
+      if (upserts.some((upsert) => forCursor4(upsert.server))) out.notes.push(`Cursor: ${file} ${why} - not written; Claude Code is`);
+      for (const upsert of upserts) if (forCursor4(upsert.server) && !wasForCursor.has(serverKey(upsert.server))) strip(upsert);
       continue;
     }
     const replace = [];
-    const fresh = upserts.filter((upsert) => forCursor3(upsert.server) && !before.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: file }));
+    const fresh = upserts.filter((upsert) => forCursor4(upsert.server) && !before.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: file }));
     settle(takenNames(inventory, context, fresh), replace, (takenEntry) => {
-      for (const upsert of upserts) if (upsert.server.name === takenEntry.name && forCursor3(upsert.server)) strip(upsert);
+      for (const upsert of upserts) if (upsert.server.name === takenEntry.name && forCursor4(upsert.server)) strip(upsert);
     });
-    for (const upsert of upserts) if (forCursor3(upsert.server) || upsert.was !== void 0) upsert.cursorFile = file;
+    for (const upsert of upserts) if (forCursor4(upsert.server) || upsert.was !== void 0) upsert.cursorFile = file;
     for (const drop of writes.flatMap((write) => write.drops || [])) if (drop.was) drop.cursorFile = file;
     const afterServers = afterWrite(base, writes.find((write) => write.file === target));
     const afterSrc = sourcesOf(inventory, context, context.project, above, { own: { file: target, servers: afterServers } });
-    const after = managedSet(family === "project" ? afterSrc.sources : [{ file: target, scopes, servers: afterServers }]);
-    const touched = upserts.some((upsert) => forCursor3(upsert.server));
-    if (sameKeys(before, after) && !touched) continue;
+    const afterSources = family === "project" ? afterSrc.sources : [{ file: target, scopes, servers: afterServers }];
+    const after = managedSet(afterSources);
+    const touched = upserts.some((upsert) => forCursor4(upsert.server));
+    const handed = handedOver(beforeSources, afterSources, [ownFile, target]);
+    if (sameKeys(before, after) && !touched && !handed.size) continue;
     const listsOf = family === "project" ? afterSrc.lists : [{ file: target, scopes }];
-    const hold = heldCopies(file, before, after, context, out);
+    out.notes.push(...handoverNotes(file, handed));
+    const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
     const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
-    steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
+    const staying = new Set(out.steps.flatMap((step) => step.op === "list-write" ? step.upserts.filter((upsert) => forCursor4(upsert.server)).map((upsert) => serverKey(upsert.server)) : []));
+    const leaves = leavingCursor({ before, list: ownFile, after: afterServers, moves, staying });
+    steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
     if (family === "project" && workspaceRecord && workspaceRecord.notes) {
       for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
     }
     if (family !== "project") continue;
     const projectOnly = (servers) => managedSet([{ file: target, scopes: ["project"], servers }]);
-    const projectTouched = upserts.some((upsert) => forCursor3(upsert.server) && upsert.server.scope === "project");
+    const projectTouched = upserts.some((upsert) => forCursor4(upsert.server) && upsert.server.scope === "project");
     if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers))))
       steps.push(...memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle }).steps);
     if (!after.size) continue;
@@ -5940,7 +5980,7 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
   for (const name of after.keys()) {
     const copy = Object.hasOwn(have, name) ? have[name] : void 0;
     if (!before.has(name) || hold.includes(name) || copy === void 0) continue;
-    const upsert = upserts.find((candidate) => candidate.server.name === name && forCursor3(candidate.server));
+    const upsert = upserts.find((candidate) => candidate.server.name === name && forCursor4(candidate.server));
     if (!upsert) continue;
     const row = upsert.server.row;
     let next = upsert.server.entry ? upsert.server.cursorEntry || upsert.server.entry : null;
