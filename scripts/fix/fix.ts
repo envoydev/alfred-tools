@@ -32,6 +32,7 @@ import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindin
 import { retiredServerSteps } from './retired-server.ts';
 import { bridgeUsesOf, writesNameLineOnly } from './sign-in-name.ts';
 import { FIX_ID } from './constants.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import { errorMessage } from '../core/guards.ts';
 import { deepEqual } from '../core/json-file.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
@@ -471,7 +472,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
     {
         // beside a fetch file a registration fix already wrote, or in a new one
         result.tmp = result.tmp || tmp || makeTempDir();
-        result.fetchFile = writeJob(result.fetchFile || path.join(result.tmp, 'fetch.json'), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
+        result.fetchFile = writeJob(result.fetchFile || path.join(result.tmp, 'fetch.json'), fetchJob(context.inventory.project, refetch, refetch.flatMap((jobStep) => (jobStep.app === CURSOR_APP.written ? [] : [jobStep.name]))), { append: true });
         log('', ...nextLines(result.fetchFile, JSON.parse(fs.readFileSync(result.fetchFile, 'utf8'))));
     }
 

@@ -17,6 +17,7 @@ import { ALFRED_DATA } from '../core/constants.ts';
 import { GITIGNORE_ALL } from '../apply/constants.ts';
 import { CSHARP_SERVER, FIX_ID, NODE_MODULES_OF_SERVER, TYPESCRIPT_SERVER } from './constants.ts';
 import * as cli from '../core/claude-cli.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import * as inventory from '../inventory/inventory.ts';
 import { pluginLspServers } from '../inventory/existing.ts';
 import * as hud from '../hud/hud-statusline.ts';
@@ -309,27 +310,42 @@ function npmCacheOf(context: FixCtx, registration: InvRegistration, memo: Map<st
 const startsHere = (context: FixCtx, registration: InvRegistration) => common.isManaged(registration) && registration.approval !== 'rejected' && !(registration.scope === 'inherited' && registration.shadowed)
     && registration.rowId !== null && common.fixRowOf(context, 'npx-cache-entry').tool.includes(registration.rowId);
 
+// The servers whose download a run looks at: Claude Code's that start here, then the Cursor-only ones, each with the entry
+// Cursor runs.
+const npxServers = (context: FixCtx): InvRegistration[] => [
+    ...context.inventory.registrations.filter((registration) => startsHere(context, registration)),
+    ...common.cursorRunsOf(context, 'npx-cache-entry'),
+];
+
 export function npxCacheEntryDetect(context: FixCtx): Finding[]
 {
     const pathApi = pathFor(context.platform);
     const memo = new Map<string, string | null>();
-    const seen = new Set<string>();
-    const out: Finding[] = [];
-    for (const registration of context.inventory.registrations)
+    // one finding per broken folder, and every server that fails on it
+    const broken = new Map<string, { what: string; users: InvRegistration[] }>();
+    for (const registration of npxServers(context))
     {
         // npx, or a bridge (0.4.0), which runs its pinned mcp-remote through npx
-        if (!startsHere(context, registration) || (common.launcher(registration.entry) !== 'npx' && !bridgeParts(registration.entry))) continue;
+        if (common.launcher(registration.entry) !== 'npx' && !bridgeParts(registration.entry)) continue;
         const step = fetchStep(registration.name, registration.entry, registration.rowId);
         if (!step) continue;
         const cache = npmCacheOf(context, registration, memo);
         if (!cache) continue;
         const folder = pathApi.join(cache, '_npx', crypto.createHash('sha512').update(step.what).digest('hex').slice(0, 16));
-        if (seen.has(folder) || !context.machine.exists(folder) || context.machine.exists(pathApi.join(folder, 'package.json'))) continue;
-        seen.add(folder);
-        // the finding carries no env: a key can sit in it, and --detect --json prints findings
-        out.push(common.finding('npx-cache-entry', registration, `npx's cache folder for ${step.what}, ${folder}, has no package.json - every start fails with ENOENT until it is removed`, { proposal: { path: folder, what: step.what } }));
+        const known = broken.get(folder);
+        if (known) known.users.push(registration);
+        else if (context.machine.exists(folder) && !context.machine.exists(pathApi.join(folder, 'package.json'))) broken.set(folder, { what: step.what, users: [registration] });
     }
-    return out;
+    return [...broken].flatMap(([folder, { what, users }]) =>
+    {
+        const [first] = users;
+        if (!first) return [];
+        // `apps` says whose start a shared folder stops, where a Cursor-only server is one of them
+        const apps = users.some((user) => user.cursorOnly) ? [...new Set(users.map((user) => (user.cursorOnly ? CURSOR_APP.written : 'claude')))] : null;
+        const where = users.every((user) => user.cursorOnly) ? ' in Cursor' : '';
+        // the finding carries no env: a key can sit in it, and --detect --json prints findings
+        return [common.finding('npx-cache-entry', first, `npx's cache folder for ${what}, ${folder}, has no package.json - every start${where} fails with ENOENT until it is removed`, { proposal: { path: folder, what }, ...(apps ? { apps } : {}) })];
+    });
 }
 
 // Remove that folder, never another: it must be a 16-hex folder directly under an _npx folder.
@@ -340,10 +356,11 @@ export function npxCacheEntryFix(finding: Finding, context: FixCtx): MachineFixR
     if (!NPX_FOLDER.test(pathApi.basename(folder)) || pathApi.basename(pathApi.dirname(folder)) !== '_npx') return { ok: false, detail: `${folder} is not an npx cache folder - left as it is` };
     try { removeTree(folder); }
     catch (caught) { return { ok: false, detail: `could not remove ${folder}: ${errorMessage(caught)}` }; }
-    const registration = context.inventory.registrations.find((candidate) => candidate.name === finding.name && candidate.scope === finding.scope && !candidate.shadowed);
+    const registration = npxServers(context).find((candidate) => candidate.name === finding.name && candidate.scope === finding.scope);
     const step = registration ? fetchStep(registration.name, registration.entry, registration.rowId) : null;
-    // a parent's server is read from the parent's .mcp.json and started here, as this folder's session starts it
-    const where = registration && registration.scope === 'inherited' ? { scope: 'project', from: registration.from } : { scope: registration && registration.scope };
+    // a parent's server is read from the parent's .mcp.json and started here, as this folder's session starts it; a
+    // Cursor-only server is read from Cursor's file
+    const where = registration && registration.scope === 'inherited' ? { scope: 'project', from: registration.from } : { scope: registration?.scope, ...(registration?.cursorOnly ? { app: CURSOR_APP.written } : {}) };
     return { ok: true, detail: `removed ${folder} - npx installs ${common.fieldOf(finding, 'proposal').what} into it again`, fetch: step ? { ...step, ...where } : null };
 }
 

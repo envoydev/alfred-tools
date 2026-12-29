@@ -66,7 +66,7 @@ export interface Finding
     keyName?: string; // stored - do not rename
     cursorOnly?: boolean; // stored - do not rename
     onCursorOnly?: boolean; // stored - do not rename
-    apps?: string[]; // stored - do not rename; the apps a copied file's repair restarts, where a Cursor-only server uses the file
+    apps?: string[]; // stored - do not rename; the apps a repair of a shared file or download restarts, where a Cursor-only server uses it
     roots?: Roots; // stored - do not rename
     want?: string; // stored - do not rename
     app?: string; // stored - do not rename

@@ -108,8 +108,8 @@ outside the roots is yours and left alone.
 - **`/alfred-tools:fix`** looks for known problems in what is installed and applies the recorded fix after you
   confirm. Run it after moving a project, or when a server will not start; after a plugin upgrade,
   `/alfred-tools:update` runs the checks that move what an older version wrote. It names the app to restart. For a
-  Cursor-only server it covers the files the server runs, its copy in Cursor's file and the key and Atlassian sign-in
-  moves; the other checks read Claude Code's registrations.
+  Cursor-only server it covers the files the server runs, a broken npx download, its copy in Cursor's file and the key
+  and Atlassian sign-in moves; the other checks read Claude Code's registrations.
 - **`/alfred-tools:update`** brings installed plugins, pinned servers, the key helper, the URL bridge and serena's
   context file up to date when they are behind, offering only releases at least 7 days old. It also moves the servers an
   older version of this plugin set up to the way it passes data now: a key read from `.mcps-secrets` instead of the

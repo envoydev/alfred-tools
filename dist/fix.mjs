@@ -5239,23 +5239,32 @@ function npmCacheOf(context, registration, memo) {
   return cache;
 }
 var startsHere = (context, registration) => isManaged(registration) && registration.approval !== "rejected" && !(registration.scope === "inherited" && registration.shadowed) && registration.rowId !== null && fixRowOf(context, "npx-cache-entry").tool.includes(registration.rowId);
+var npxServers = (context) => [
+  ...context.inventory.registrations.filter((registration) => startsHere(context, registration)),
+  ...cursorRunsOf(context, "npx-cache-entry")
+];
 function npxCacheEntryDetect(context) {
   const pathApi = pathFor(context.platform);
   const memo = /* @__PURE__ */ new Map();
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const registration of context.inventory.registrations) {
-    if (!startsHere(context, registration) || launcher(registration.entry) !== "npx" && !bridgeParts(registration.entry)) continue;
+  const broken = /* @__PURE__ */ new Map();
+  for (const registration of npxServers(context)) {
+    if (launcher(registration.entry) !== "npx" && !bridgeParts(registration.entry)) continue;
     const step = fetchStep(registration.name, registration.entry, registration.rowId);
     if (!step) continue;
     const cache = npmCacheOf(context, registration, memo);
     if (!cache) continue;
     const folder = pathApi.join(cache, "_npx", crypto.createHash("sha512").update(step.what).digest("hex").slice(0, 16));
-    if (seen.has(folder) || !context.machine.exists(folder) || context.machine.exists(pathApi.join(folder, "package.json"))) continue;
-    seen.add(folder);
-    out.push(finding("npx-cache-entry", registration, `npx's cache folder for ${step.what}, ${folder}, has no package.json - every start fails with ENOENT until it is removed`, { proposal: { path: folder, what: step.what } }));
+    const known = broken.get(folder);
+    if (known) known.users.push(registration);
+    else if (context.machine.exists(folder) && !context.machine.exists(pathApi.join(folder, "package.json"))) broken.set(folder, { what: step.what, users: [registration] });
   }
-  return out;
+  return [...broken].flatMap(([folder, { what, users }]) => {
+    const [first] = users;
+    if (!first) return [];
+    const apps = users.some((user) => user.cursorOnly) ? [...new Set(users.map((user) => user.cursorOnly ? CURSOR_APP.written : "claude"))] : null;
+    const where2 = users.every((user) => user.cursorOnly) ? " in Cursor" : "";
+    return [finding("npx-cache-entry", first, `npx's cache folder for ${what}, ${folder}, has no package.json - every start${where2} fails with ENOENT until it is removed`, { proposal: { path: folder, what }, ...apps ? { apps } : {} })];
+  });
 }
 function npxCacheEntryFix(finding2, context) {
   const pathApi = pathFor(context.platform);
@@ -5266,9 +5275,9 @@ function npxCacheEntryFix(finding2, context) {
   } catch (caught) {
     return { ok: false, detail: `could not remove ${folder}: ${errorMessage(caught)}` };
   }
-  const registration = context.inventory.registrations.find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope && !candidate.shadowed);
+  const registration = npxServers(context).find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope);
   const step = registration ? fetchStep(registration.name, registration.entry, registration.rowId) : null;
-  const where2 = registration && registration.scope === "inherited" ? { scope: "project", from: registration.from } : { scope: registration && registration.scope };
+  const where2 = registration && registration.scope === "inherited" ? { scope: "project", from: registration.from } : { scope: registration?.scope, ...registration?.cursorOnly ? { app: CURSOR_APP.written } : {} };
   return { ok: true, detail: `removed ${folder} - npx installs ${fieldOf(finding2, "proposal").what} into it again`, fetch: step ? { ...step, ...where2 } : null };
 }
 
@@ -8297,7 +8306,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
   }
   if (refetch.length) {
     result.tmp = result.tmp || tmp || makeTempDir();
-    result.fetchFile = writeJob(result.fetchFile || path36.join(result.tmp, "fetch.json"), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
+    result.fetchFile = writeJob(result.fetchFile || path36.join(result.tmp, "fetch.json"), fetchJob(context.inventory.project, refetch, refetch.flatMap((jobStep) => jobStep.app === CURSOR_APP.written ? [] : [jobStep.name])), { append: true });
     log("", ...nextLines(result.fetchFile, JSON.parse(fs36.readFileSync(result.fetchFile, "utf8"))));
   }
   const after = detectAll({ ...context, inventory: buildInventory({ project: context.inventory.project, env: context.env, data: context.data }) }, { only });
