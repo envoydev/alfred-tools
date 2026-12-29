@@ -97,7 +97,7 @@ Node 24 and on Windows on 24.13.0, which has Windows bugs that later releases fi
   never write them - with one exception (the user's ruling, 2026-11-11, 'Reorder-only write'): after its CLI calls,
   `scripts/mcps-list/mcp-order.ts` rewrites `.mcp.json` with the same servers and values in `catalog.order`, the user's own after
   them, checks that nothing but the order changed, and writes through a temporary file.
-- **Cursor's two files are written by `scripts/cursor/cursor-mcp.ts`** (0.5.0, the user's ruling 2, 2026-11-12), a second
+- **Cursor's two files are written by `scripts/cursor/cursor-mcp.ts`** (its `writeCursor`, which `cursor-relocate.ts` calls too; 0.5.0, the user's ruling 2, 2026-11-12), a second
   exception: Cursor has no CLI that adds a server (`docs/sources.md`, F11, re-checked 2026-12-08: `agent mcp` offers `login`, `list`,
   `list-tools`, `enable`, `disable`), so the `cursor-write` step writes
   `<project>/.cursor/mcp.json` and `~/.cursor/mcp.json` from the list, through a temporary file, keeping every entry the

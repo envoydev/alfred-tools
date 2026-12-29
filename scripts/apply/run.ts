@@ -32,6 +32,7 @@ import * as catalogLib from '../catalog/catalog.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
+import { cursorRelocate } from '../cursor/cursor-relocate.ts';
 import { addAndVerify, rowOf, removeAndVerify, restoreBy, makeRunner, restoreStep, fillStep } from './cli-steps.ts';
 import { rootIgnore, writeHelper, writeShipped, moveRootFile, ensureKeyName, listWrite, retireRecord, retireShipped, serenaConfigInit, denyRead, settingsEnv, recordRoot, failureLists, writeExcludeFile } from './file-steps.ts';
 import { emptyBaseModes, setProjectFolder } from './serena-config.ts';
@@ -80,6 +81,7 @@ function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
         case 'retire-helper': return retireHelper(step, context);
         case 'serena-folder-move': return serenaFolderMove(step);
         case 'cursor-write': return cursorMcp.cursorWrite(step, context);
+        case 'cursor-relocate': return cursorRelocate(step, context);
         case 'deny-read': return denyRead(step.file, step.rules || []);
         case 'settings-env': return settingsEnv(step.file, step.env || {});
         // never fails the apply: a warning, and the file as it was (spec F8)

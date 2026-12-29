@@ -1,5 +1,6 @@
 // The named values fix/ reads.
 import { CLIENT_NAME } from '../entries/constants.ts';
+import { FILES } from '../core/constants.ts';
 import type { SwitchFlag, ValueFlag } from './types.ts';
 
 // A token field that is one ${VAR} and nothing else; its one group is the variable's name.
@@ -30,7 +31,7 @@ export const noRootBlockOf = (family: string): string => `no ${family} root fold
 export const FIX_ID = {
     context7KeyEnv: 'context7-key-env', context7AlwaysLoad: 'context7-always-load', sentryAuthEnv: 'sentry-auth-env', keyToLauncher: 'key-to-launcher', retiredServer: 'retired-server', macosConfig: 'macos-config', startTimeout: 'start-timeout',
     serenaContext: 'serena-context', serenaProjectFolder: 'serena-project-folder', listImport: 'list-import', retiredPlugin: 'retired-plugin', lspBinary: 'lsp-binary', readGuard: 'read-guard',
-    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2', cursorBridge: 'cursor-bridge', serenaLanguageServers: 'serena-empty-language-servers',
+    clientDrift: 'client-drift', helperForeign: 'helper-foreign', helperForeignFile: 'helper-foreign-file', helperMissing: 'helper-missing', signInName: 'sign-in-name', atlassianV2: 'atlassian-v2', cursorBridge: 'cursor-bridge', projectMoved: 'project-moved', serenaLanguageServers: 'serena-empty-language-servers',
 } as const;
 
 // The answers that settle an open client-drift, in the order a line names them: 'leave' is never one.
@@ -100,3 +101,35 @@ export const CREDENTIAL_HEADER = /authorization|cookie|session|signature/i;
 export const PAT_NAME = /(?:^|[-_.])pat$/i;
 export const HEADER_ARG_FLAGS: ReadonlySet<string> = new Set(['--header', '-H']);
 export const HEADER_ARG = /^([^:=]+)[:=]([\s\S]*)$/;
+
+// project-moved: the files that say a root folder holds the user's, by name only ('.secrets' is the 0.1.x key file), and the
+// files the plugin copies into a root.
+export const USER_FILES: readonly string[] = [FILES.list, FILES.secrets, FILES.record, '.secrets'];
+// Where the writers put them, as a path below a root: serena's context file also sits in serena's own folder, the data
+// folder under the root that carries the server's name (entry.ts contextPathFor).
+const literal = (name: string): string => name.replaceAll('.', '\\.');
+export const PLUGIN_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)}|(?:[^/]+/)?${literal(FILES.serenaContext)})(?=$|['"\\s])`);
+// What says a folder that is there was run from: a copied script directly in its root, and what a folder of the plugin's
+// own under the root may hold while nothing has used it.
+export const SCRIPT_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)})(?=$|['"\\s])`);
+export const UNUSED_FOLDER_FILES: ReadonlySet<string> = new Set(['.gitignore', FILES.serenaContext]);
+// a file a system writes into any folder it shows: it says nothing about what the folder holds
+export const SYSTEM_FILES: ReadonlySet<string> = new Set(['.DS_Store']);
+export const NOT_CONNECTED_NOTE = 'if that folder is on a disk that is not connected, connect it and run fix again instead';
+// A project folder written from the home; where a path starts inside a quoted run of a file the reader refuses, and what
+// stands before it in a command line or a flag; and what stands after a file's name.
+export const HOME_WRITTEN = /^(?:~|\$\{(?:HOME|USERPROFILE)\})(?=[\\/]|$)/;
+export const PATH_START = /^(?:~|\$\{|\/|[A-Za-z]:|\\\\)/;
+export const BEFORE_PATH = /^[^'=]*['=]/;
+// What starts a new path after a list delimiter, and a step up inside a path.
+export const NEW_POSIX_PATH = /^[/~$]/;
+export const NEW_WINDOWS_PATH = /^(?:[A-Za-z]:|[\\/~$])/;
+export const PARENT_STEP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+// what a folder left behind may hold besides the plugin's copied files and still hold nothing of the user's
+export const LEFT_OVER_FILES: ReadonlySet<string> = new Set(['package.json', '.gitignore', ...SYSTEM_FILES]);
+// how many of a left folder's files a note names
+export const NAMED_LEFT_FILES = 5;
+// the end of serena's per-project folder value, as serena-config.ts writes it
+export const PROJECT_FOLDERS_TAIL = 'projects/$projectFolderName';
+// What follows a path inside the text that holds it: nothing that would make it a longer name.
+export const NAME_GOES_ON = /^[A-Za-z0-9_-]/;

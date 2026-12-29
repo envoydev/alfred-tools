@@ -77,6 +77,9 @@ is the parent's, and fix run there repairs it. `data-folder-ignore` also finds a
 folder (`.alfred/playwright-chrome`, say) that no server uses any more: its fix writes the copy's `.gitignore`, and its
 data is left, never moved or deleted.
 
+`project-moved` finds entries that still name the folder the project had before it was renamed or moved, and points
+them at this one, one old folder a run; while it can be applied it is offered alone, and a `RECHECK` line follows it.
+
 `client-drift` finds a server on the plugin's list whose copy in Claude Code or in Cursor was edited or removed by
 hand (compared with each key value masked, so a key filled in Cursor is not drift). It is never in 'Apply all found' or
 'Pick which': each is its own question in step 2. `cursor-file` is advice: a Cursor `mcp.json` that is a symbolic
@@ -167,7 +170,7 @@ with the line it printed - a failed rewrite prints a `RESTORE BY HAND` line, giv
 line ends the run there: what ran before it stays in place, nothing after it ran and nothing was read back - say so, and
 that `/alfred-tools:fix` again finds what is left.
 A key in it shows as `${ALFRED_TOOLS_KEPT}`, never its value: the user puts their key back there.
-If the output has a `RECHECK` line, go back to step 1 in this same command (once): the rest was not offered before the move.
+If the output has a `RECHECK` line, go back to step 1 in this same command (once; again while it offers a `project-moved` for another old folder): the rest was not offered before the move.
 
 A fix that changes what a server launches (a python request, a cut-off), or removes a broken npx cache folder
 (`npx-cache-entry`), prints `Fetch next, in the background (...): <file>`. Run, with the Bash tool's

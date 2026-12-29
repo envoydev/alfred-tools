@@ -67,6 +67,35 @@
       "source": "docs/superpowers/specs/2026-11-14-alfred-tools-rename-design.md D3"
     },
     {
+      "id": "project-moved",
+      "upgrade": "0.13.10",
+      "tool": [
+        "atlassian",
+        "github",
+        "gitlab",
+        "context7",
+        "sentry",
+        "sonarqube",
+        "memory",
+        "serena",
+        "windows-control",
+        "macos-control",
+        "appium",
+        "playwright-chrome",
+        "playwright-msedge",
+        "playwright-firefox",
+        "playwright-webkit"
+      ],
+      "os": ["darwin", "linux", "win32"],
+      "kind": "file",
+      "symptom": "the project folder was renamed or moved, and the list, .mcp.json, Claude Code's account file or Cursor's files still name the old one: each path is re-pointed at this folder in the copy that holds it; another folder that is there and holds anything besides the root is taken for another project and nothing is changed, unless the project now sits inside it and its entries ran out of that folder's root",
+      "detect": "projectMovedDetect",
+      "fix": null,
+      "steps": "projectMovedSteps",
+      "verifiedOn": "this build: tests/fix-moved-project.test.ts (2026-12-29)",
+      "source": "the user's request, 2026-12-29"
+    },
+    {
       "id": "serena-windows-home",
       "tool": [
         "serena"

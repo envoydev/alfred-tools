@@ -281,3 +281,92 @@ export interface OwnBridgeCopy
     version: string;
     cutoff: string;
 }
+
+// project-moved: a project the user moved - the old folder, this project, and this project's root folder.
+export interface ProjectMove
+{
+    from: string;
+    to: string;
+    root: string;
+}
+export interface ProjectMoves
+{
+    moved: ProjectMove[];
+    unclear: ProjectMove[];
+}
+// What the folder an entry names is: the project's old one, perhaps another project, or a project of its own.
+export type Verdict = 'moved' | 'unclear' | 'its own';
+// One path of a value that may list several: where it is written and, where it is one, its absolute folder.
+export interface PathPart
+{
+    start: number;
+    end: number;
+    written: string;
+    folder: string | null;
+}
+// One place a path names a root folder: the project the root is in, the root's path inside it, and whether what follows
+// is a file the plugin copies there.
+export interface RootMention
+{
+    from: string;
+    rel: string;
+    // what follows the root, with `/`; whether it is a plugin file where a writer puts one; and whether the path is one of
+    // a list's
+    rest: string;
+    plugin: boolean;
+    split: boolean;
+}
+// An entry of a Cursor file and the old folder whose root it names. `above`: the workspace folder above this project
+// whose install may have written the entry, and which then follows it.
+export interface NamedFolder extends RootMention
+{
+    name: string;
+    above?: string | undefined;
+    catalog?: boolean;
+}
+// One of this project's Cursor files, or a workspace member's: the entries that count as the plugin's, every entry it
+// holds besides, and, where the reader refuses it, its text and why. Where the project lost its list, `taken` has the
+// entries counted by their launch, each with the folders it follows, and `left` the ones that stay the user's.
+export interface CursorPlaceRead
+{
+    file: string;
+    member: string;
+    entries: [string, ServerEntry][];
+    others: [string, ServerEntry][];
+    taken: ReadonlyMap<string, ReadonlySet<string>>;
+    left: NamedFolder[];
+    raw: string;
+    why: string | null;
+}
+// Everything that may name an old project folder, as read.
+export interface MovedPlaces
+{
+    registrations: InvRegistration[];
+    own: InvRegistration[];
+    list: { file: string; servers: ListServer[] } | null;
+    cursor: CursorPlaceRead[];
+}
+// An old folder that entries of the user's in Cursor's files still name, with the files and the entries.
+export interface LeftFolder
+{
+    move: ProjectMove;
+    entries: { file: string; name: string }[];
+    above: string | undefined;
+    unclear: boolean;
+}
+// A copied file a re-pointed entry runs, with the step that writes it.
+export interface MovedFile
+{
+    op: 'write-bridge' | 'write-helper' | 'write-serena-context';
+    file: string;
+}
+// What a moved project's steps change.
+export interface MovedChanges
+{
+    servers: { server: ListServer; next: ListServer }[];
+    replaces: { registration: InvRegistration; entry: ServerEntry }[];
+    adds: { server: ListServer; entry: ServerEntry }[];
+    cursor: { file: string; names: string[] }[];
+    refused: { file: string; why: string }[];
+    own: string[];
+}

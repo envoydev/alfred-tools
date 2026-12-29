@@ -205,11 +205,12 @@ test('a member that lists atlassian itself keeps its pin, which decides nothing 
     assert.deepStrictEqual(heldIn(member), own, applied.text);
 }));
 
-test('a project folder renamed by hand blocks cursor-bridge: the bridge would not be beside the helper', inWorld((w) =>
+// a renamed folder is project-moved's first (tests/fix-moved-project-held.test.ts): a copy keeps the helper elsewhere
+test('a copied project whose entry names the original\'s helper blocks cursor-bridge: the bridge would not be beside it', inWorld((w) =>
 {
     broken(w);
-    const moved = { ...w, project: `${w.project}-moved` };
-    fs.renameSync(w.project, moved.project);
+    const moved = { ...w, project: `${w.project}-copy` };
+    fs.cpSync(w.project, moved.project, { recursive: true });
     const before = bytes(moved);
     const fixed = fix(moved, ['--apply', 'cursor-bridge']);
     assert.match(fixed.text, /skipped cursor-bridge.*remove it with \/alfred-tools:configure, then add it again with \/alfred-tools:install/);

@@ -30,6 +30,7 @@ import { RestoreBlocked, driftAnswersOf, waitsForDrift } from './key-to-launcher
 import { clientDriftDetect } from './lists.ts';
 import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
 import { retiredServerSteps } from './retired-server.ts';
+import { heldAtOldFolder, projectMoves } from './moved-project.ts';
 import { bridgeUsesOf, writesNameLineOnly } from './sign-in-name.ts';
 import { FIX_ID, DRIFT_WAITING } from './constants.ts';
 import { CURSOR_APP } from '../cursor/constants.ts';
@@ -103,6 +104,7 @@ export function detectAll(context: FixCtx, { only }: { only?: string | undefined
     const own = (context.inventory.registrations || []).filter((registration) => registration.choice === CHOICE.own && (!only || [registration.name, registration.rowId].includes(only)));
     const gate: Finding[] = [];
     const out: Detected = { found: [], held: [], own: own.map((registration) => ({ name: registration.name, scope: registration.scope })), notes: trustNotes(context, only) };
+    const { unclear } = projectMoves(context);
     for (const fix of context.catalog.fixes)
     {
         if (fix.hold) { out.held.push({ id: fix.id, why: fix.hold }); continue; }
@@ -115,7 +117,7 @@ export function detectAll(context: FixCtx, { only }: { only?: string | undefined
         const advice = (finding: Finding) => (fix.advice && !finding.blocked ? { blocked: 'advice only - nothing here is applied' } : {});
         for (const finding of detect(context))
         {
-            const decorated = { ...finding, ...advice(finding), kind: fix.kind, symptom: fix.symptom, documented: fix.documented !== false };
+            const decorated = heldAtOldFolder({ ...finding, ...advice(finding), kind: fix.kind, symptom: fix.symptom, documented: fix.documented !== false }, unclear, context);
             if (matches(finding, only)) out.found.push(decorated);
             // the move's own findings are read whatever `only` names: a narrowed run cannot pass the gate
             else if (passesGate(decorated) && fix.id !== 'retired-plugin') gate.push(decorated);
@@ -487,8 +489,8 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         log(`${left ? 'STILL FOUND' : 'fixed      '} ${finding.id} on ${where(finding)}`);
         if (!left && finding.afterNote) for (const line of finding.afterNote.split('\n')) if (!told.has(line)) { told.add(line); log(`note: ${line}`); }
     }
-    if (!quietRecheck && (moves.length || result.applied.some((finding) => finding.id === 'root-repoint'))) log('', 'RECHECK - the folders moved; checking again');
-    if (restart) restartAfter(context.inventory, result.applied.filter((finding) => !noRestart.has(finding)), result.fetchFile, log);
+    if (!quietRecheck && (moves.length || result.applied.some((finding) => finding.id === 'root-repoint' || finding.id === FIX_ID.projectMoved))) log('', 'RECHECK - the folders moved; checking again');
+    if (restart) restartAfter(context.inventory, [...result.applied, ...result.remaining.filter((finding) => finding.id === FIX_ID.projectMoved)].filter((finding) => !noRestart.has(finding)), result.fetchFile, log);
     return result;
 }
 

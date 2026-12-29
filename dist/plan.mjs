@@ -5854,11 +5854,19 @@ var FIX_ID = {
   signInName: "sign-in-name",
   atlassianV2: "atlassian-v2",
   cursorBridge: "cursor-bridge",
+  projectMoved: "project-moved",
   serenaLanguageServers: "serena-empty-language-servers"
 };
 var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
 var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
 var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
+var USER_FILES = [FILES.list, FILES.secrets, FILES.record, ".secrets"];
+var literal = (name) => name.replaceAll(".", "\\.");
+var PLUGIN_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)}|(?:[^/]+/)?${literal(FILES.serenaContext)})(?=$|['"\\s])`);
+var SCRIPT_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)})(?=$|['"\\s])`);
+var UNUSED_FOLDER_FILES = /* @__PURE__ */ new Set([".gitignore", FILES.serenaContext]);
+var SYSTEM_FILES = /* @__PURE__ */ new Set([".DS_Store"]);
+var LEFT_OVER_FILES = /* @__PURE__ */ new Set(["package.json", ".gitignore", ...SYSTEM_FILES]);
 
 // scripts/fix/rename.ts
 var isDir2 = (dir) => {

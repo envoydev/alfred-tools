@@ -109,7 +109,8 @@ outside the roots is yours and left alone.
   confirm. Run it after moving a project, or when a server will not start; after a plugin upgrade,
   `/alfred-tools:update` runs the checks that move what an older version wrote. It names the app to restart. For a
   Cursor-only server it covers the files the server runs, a broken npx download, its copy in Cursor's file, the key,
-  sign-in and moved-root checks; most other checks read Claude Code's registrations.
+  sign-in, moved-root and moved-project checks; most other checks read Claude Code's registrations. A project folder
+  you renamed or moved is repaired by running fix or update in it.
 - **`/alfred-tools:update`** brings installed plugins, pinned servers, the key helper, the URL bridge and serena's
   context file up to date when they are behind, offering only releases at least 7 days old. It also moves the servers an
   older version of this plugin set up to the way it passes data now: a key read from `.mcps-secrets` instead of the
@@ -453,8 +454,9 @@ only what you pick, in one confirmation:
   your Claude Code settings (see 'Start limit' below). 0.8.0 adds two: each `.serena/` folder already in a project
   moves to serena's home when it safely can (else it is named with its reason), and the old key helper file of a
   hand-added server is removed once nothing names it and git does not track it. These run before the version moves,
-  so all of these changes stay. 0.13.10 adds one: a keyed atlassian set up for Cursor only that 0.13.9 left without
-  its key bridge gets it back, in Cursor's file and in workspace members; a copy you edited by hand is left and named.
+  so all of these changes stay. 0.13.10 adds two: a project folder you moved is followed, and a keyed atlassian set
+  up for Cursor only that 0.13.9 left without its key bridge gets it back, in Cursor's file and in workspace members;
+  a copy you edited by hand is left and named.
   When update moves alfred-tools itself, the new version's own data moves run only from the new code: run
   `/alfred-tools:update` again after the restart.
 - **Cursor** - asked with the updates, once per root, when Cursor is on this machine and the root's servers are set
@@ -474,6 +476,7 @@ loads.
 Run `/alfred-tools:fix` first; it knows these:
 
 - a bridge server does not start: `mcp-bridge.js`, or the helper beside it, is missing or out of date;
+- you moved or renamed the project folder, and its servers still name the old one;
 - a server connects without its key: the folder's trust prompt was not accepted (a Project or Local server's helper
   runs only after it), the helper is missing (a fresh clone), or the server comes from a parent folder's `.mcp.json`
   and the session started in a subfolder. A key not filled yet is named by the install plan's `Key:` line;

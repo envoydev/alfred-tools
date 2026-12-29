@@ -21,7 +21,7 @@ const ROW = 'context7-always-load';
 const context7Remote = catalog.byId.get('context7')?.routes['remote'];
 assert.ok(context7Remote?.url, 'the catalog has a context7 hosted route');
 const HOSTED = { type: 'http', url: context7Remote.url };
-const KEYED = { ...HOSTED, headersHelper: 'node /home/me/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' };
+const KEYED = { ...HOSTED, headersHelper: 'node /proj/.alfred-tools/mcp-headers.js CONTEXT7_API_KEY Bearer' };
 const LOCAL = { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.9.2'], env: { npm_config_before: '2026-12-08T23:59:59Z' } };
 const found = (registrations: ReturnType<typeof fixReg>[]) => detect(ctxFor({ registrations })).found.filter((finding) => finding.id === ROW);
 

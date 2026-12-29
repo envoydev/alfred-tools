@@ -1186,6 +1186,12 @@ exclude = [${tools.map((tool) => JSON.stringify(tool)).join(", ")}]
 `;
 
 // scripts/entries/entry.ts
+var PLAIN_ARG = /^[A-Za-z0-9_./:@+,=-]+$/;
+function shellArg(text, style) {
+  const normalized = style === "win32" ? slashes(text) : text;
+  if (PLAIN_ARG.test(normalized)) return normalized;
+  return style === "posix" ? `'${normalized.replace(/'/g, "'\\''")}'` : `"${normalized}"`;
+}
 function helperArgv(command) {
   const out = [];
   let current = null;
@@ -2014,6 +2020,19 @@ function compose(doc, managed, { before = [], skip = [], order = [] } = {}) {
 }
 var textOf = (doc, lineEnd) => `${JSON.stringify(doc, null, 2)}
 `.replace(/\n/g, lineEnd);
+function writeCursor(file, doc, read) {
+  const text = textOf(doc, read.lineEnd);
+  if (read.state === "ok" && read.text === text) return null;
+  fs12.mkdirSync(path14.dirname(file), { recursive: true });
+  let mode;
+  try {
+    mode = fs12.statSync(file).mode & 511;
+  } catch {
+  }
+  replaceFile(file, text, mode);
+  const back = readCursor(file);
+  return { servers: back.state === "ok" ? back.doc.mcpServers : null };
+}
 function cursorWrite(step, context) {
   const read = readCursor(step.file);
   const why = refusal(read);
@@ -2047,17 +2066,9 @@ function cursorWrite(step, context) {
   if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(", ")} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again${said}` };
   const order = context && context.catalog && context.catalog.order || [];
   const doc = compose(read.doc, managed, { before, skip, order });
-  const text = textOf(doc, read.lineEnd);
-  if (read.state === "ok" && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
-  fs12.mkdirSync(path14.dirname(step.file), { recursive: true });
-  let mode;
-  try {
-    mode = fs12.statSync(step.file).mode & 511;
-  } catch {
-  }
-  replaceFile(step.file, text, mode);
-  const back = readCursor(step.file);
-  const written = back.state === "ok" ? back.doc.mcpServers : null;
+  const back = writeCursor(step.file, doc, read);
+  if (!back) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
+  const written = back.servers;
   const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
   if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(", ")} did not read back as written` };
   const count = [...managed.keys()].filter((name) => !theirs.includes(name) && !marked.includes(name)).length;
@@ -2664,6 +2675,137 @@ function orderFile(file, catalog, own = /* @__PURE__ */ new Set(), { read = fs16
     return warn(`could not be written (${errorCode(caught) || errorMessage(caught)})`);
   }
   return { ok: true, changed: true, detail: `ordered ${file}: the catalog servers first, your own after them - no value changed` };
+}
+
+// scripts/fix/constants.ts
+var NAME_MODE = { move: "move", bridge: "bridge", plain: "plain" };
+var NAME_MODE_ORDER = [NAME_MODE.move, NAME_MODE.bridge, NAME_MODE.plain];
+var FIX_ID = {
+  context7KeyEnv: "context7-key-env",
+  context7AlwaysLoad: "context7-always-load",
+  sentryAuthEnv: "sentry-auth-env",
+  keyToLauncher: "key-to-launcher",
+  retiredServer: "retired-server",
+  macosConfig: "macos-config",
+  startTimeout: "start-timeout",
+  serenaContext: "serena-context",
+  serenaProjectFolder: "serena-project-folder",
+  listImport: "list-import",
+  retiredPlugin: "retired-plugin",
+  lspBinary: "lsp-binary",
+  readGuard: "read-guard",
+  clientDrift: "client-drift",
+  helperForeign: "helper-foreign",
+  helperForeignFile: "helper-foreign-file",
+  helperMissing: "helper-missing",
+  signInName: "sign-in-name",
+  atlassianV2: "atlassian-v2",
+  cursorBridge: "cursor-bridge",
+  projectMoved: "project-moved",
+  serenaLanguageServers: "serena-empty-language-servers"
+};
+var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
+var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
+var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
+var JOINED_FLAG = /^(--?[A-Za-z][^=]*)=([\s\S]*)$/;
+var USER_FILES = [FILES.list, FILES.secrets, FILES.record, ".secrets"];
+var literal = (name) => name.replaceAll(".", "\\.");
+var PLUGIN_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)}|(?:[^/]+/)?${literal(FILES.serenaContext)})(?=$|['"\\s])`);
+var SCRIPT_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)})(?=$|['"\\s])`);
+var UNUSED_FOLDER_FILES = /* @__PURE__ */ new Set([".gitignore", FILES.serenaContext]);
+var SYSTEM_FILES = /* @__PURE__ */ new Set([".DS_Store"]);
+var HOME_WRITTEN = /^(?:~|\$\{(?:HOME|USERPROFILE)\})(?=[\\/]|$)/;
+var NEW_POSIX_PATH = /^[/~$]/;
+var NEW_WINDOWS_PATH = /^(?:[A-Za-z]:|[\\/~$])/;
+var PARENT_STEP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+var LEFT_OVER_FILES = /* @__PURE__ */ new Set(["package.json", ".gitignore", ...SYSTEM_FILES]);
+
+// scripts/fix/moved-paths.ts
+var comparable = (text, platform) => platform === "win32" ? slashes(text).toLowerCase() : text;
+function folderOf(written, machine) {
+  const expands = HOME_WRITTEN.test(written);
+  const folder = expands ? absOf(written, machine) : written;
+  return folder !== "" && !folder.includes("${") && pathFor(machine.platform).isAbsolute(folder) ? pathFor(machine.platform).normalize(folder) : null;
+}
+function pathParts(value, machine, rels = [], whole = [machine.project]) {
+  const windows = machine.platform === "win32";
+  const delimiter = windows ? ";" : ":";
+  const cuts = [];
+  for (let at2 = value.indexOf(delimiter); at2 >= 0; at2 = value.indexOf(delimiter, at2 + 1)) {
+    const rest = value.slice(at2 + 1);
+    if (!windows && rest.startsWith("//")) continue;
+    const start = (cuts.at(-1) ?? -1) + 1;
+    if (whole.some((folder) => at2 < start + folder.length && isUnder(value.slice(start), folder, machine.platform))) continue;
+    if (rels.some((rel) => slashes(rest).startsWith(`/${slashes(rel)}/`))) continue;
+    if (rest === "" || rest.startsWith(delimiter) || (windows ? NEW_WINDOWS_PATH : NEW_POSIX_PATH).test(rest)) cuts.push(at2);
+  }
+  return [...cuts, value.length].map((end, i) => {
+    const before = cuts[i - 1];
+    const start = before === void 0 ? 0 : before + 1;
+    const written = value.slice(start, end);
+    return { start, end, written, folder: folderOf(written, machine) };
+  });
+}
+function isUnder(inner, outer, platform) {
+  const folder = comparable(slashes(outer).replace(/(?<=.)\/+$/, ""), platform);
+  const text = comparable(slashes(inner), platform);
+  return text === folder || text.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+}
+function relocatePart({ written, folder }, move, platform) {
+  if (folder === null || !isUnder(folder, move.from, platform)) return written;
+  if (isUnder(move.to, move.from, platform) && isUnder(folder, move.to, platform)) return written;
+  const from = comparable(move.from.replace(/(?<=.)[\\/]+$/, ""), platform);
+  const tail = written.slice(from.length);
+  const asWritten = comparable(written, platform).startsWith(from) && /^(?:[\\/]|$)/.test(tail) && !PARENT_STEP.test(tail);
+  const moved = move.to + (asWritten ? tail : folder.slice(from.length));
+  return platform === "win32" && written.includes("/") && !written.includes("\\") ? slashes(moved) : moved;
+}
+function relocateValue(value, move, machine) {
+  let out = "";
+  let last = 0;
+  for (const part of pathParts(value, machine, [], [machine.project, move.from])) {
+    out += value.slice(last, part.start) + relocatePart(part, move, machine.platform);
+    last = part.end;
+  }
+  return out + value.slice(last);
+}
+function relocateEntry(entry, move, machine) {
+  const one = (value) => relocateValue(value, move, machine);
+  const argument = (value) => {
+    const [, flag, joined] = JOINED_FLAG.exec(value) ?? [];
+    return flag !== void 0 && joined !== void 0 ? `${flag}=${one(joined)}` : one(value);
+  };
+  const out = { ...entry };
+  if (typeof entry.command === "string") out.command = one(entry.command);
+  if (Array.isArray(entry.args)) out.args = entry.args.map((value) => typeof value === "string" ? argument(value) : value);
+  if (entry.env) out.env = Object.fromEntries(Object.entries(entry.env).map(([key, value]) => [key, typeof value === "string" ? one(value) : value]));
+  if (typeof entry.headersHelper === "string") {
+    const words = helperArgv(entry.headersHelper);
+    const moved = words.map(argument);
+    if (moved.some((word, i) => word !== words[i])) out.headersHelper = moved.map((word) => shellArg(word, machine.platform === "win32" ? "win32" : "posix")).join(" ");
+  }
+  return out;
+}
+
+// scripts/cursor/cursor-relocate.ts
+function cursorRelocate(step, context) {
+  const read = readCursor(step.file);
+  const why = refusal(read);
+  if (why) return { ok: false, detail: `${step.file} ${why} - left as it is` };
+  if (read.state !== "ok") return { ok: true, detail: `${step.file} is not there - left`, cursor: CURSOR_APP.unchanged };
+  const machine = { platform: process.platform, project: context.project, home: homeDir(context.env) };
+  const servers = { ...read.doc.mcpServers };
+  const changed = step.names.filter((name) => {
+    const entry = Object.hasOwn(read.servers, name) ? read.servers[name] : void 0;
+    if (!entry) return false;
+    const moved = relocateEntry(entry, step, machine);
+    servers[name] = moved;
+    return !deepEqual(moved, entry);
+  });
+  if (!changed.length) return { ok: true, detail: `${step.file} names ${step.from} no more - left as it is`, cursor: CURSOR_APP.unchanged };
+  const back = writeCursor(step.file, { ...read.doc, mcpServers: servers }, read);
+  if (back && !deepEqual(back.servers, servers)) return { ok: false, detail: `${step.file}: ${changed.join(", ")} did not read back as written` };
+  return { ok: true, detail: `wrote ${step.file} (${changed.join(", ")}: ${step.from} -> ${step.to})`, cursor: CURSOR_APP.written };
 }
 
 // scripts/apply/cli-steps.ts
@@ -3343,6 +3485,8 @@ function runStep(step, context, call) {
       return serenaFolderMove(step);
     case "cursor-write":
       return cursorWrite(step, context);
+    case "cursor-relocate":
+      return cursorRelocate(step, context);
     case "deny-read":
       return denyRead(step.file, step.rules || []);
     case "settings-env":

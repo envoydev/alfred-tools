@@ -18,5 +18,7 @@ export function restartAfter(inventory: Inventory, counted: Finding[], fetchFile
     const appsOfFinding = (finding: Finding): string[] => finding.apps ?? [isCursorOnly(finding) ? CURSOR_APP.written : 'claude'];
     const apps = ['claude', CURSOR_APP.written].filter((app) => counted.some((finding) => appsOfFinding(finding).includes(app)));
     if (fetchFile) setJobApps(fetchFile, apps);
+    // a repair that says it changed no app's copy has none to restart
+    if (!apps.length) return;
     log('', restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}.`, Boolean(fetchFile)));
 }

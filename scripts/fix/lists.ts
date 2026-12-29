@@ -23,6 +23,7 @@ import { deepEqual } from '../core/json-file.ts';
 import * as serenaConfig from '../apply/serena-config.ts';
 import { inTreeFolders } from '../apply/serena-folder-move.ts';
 import { fieldOf, isManaged, rootsOf } from './common.ts';
+import { movedSerenaRuns } from './moved-project.ts';
 import { keepWouldCopy } from './keep-guard.ts';
 import { restoredLauncher, restoreLauncherSteps } from './key-to-launcher.ts';
 import { FIX_ID, READ_GUARD_RESIDUAL } from './constants.ts';
@@ -175,7 +176,7 @@ export function serenaProjectFolderDetect(context: FixCtx): Finding[]
 {
     const out: Finding[] = [];
     const seen = new Set<string>();
-    for (const registration of (context.inventory.registrations || []).filter((candidate) => candidate.rowId === 'serena' && isManaged(candidate) && candidate.scope !== 'inherited'))
+    for (const registration of [...(context.inventory.registrations || []).filter((candidate) => candidate.rowId === 'serena' && isManaged(candidate) && candidate.scope !== 'inherited'), ...movedSerenaRuns(context)])
     {
         const home = registration.entry && registration.entry.env && registration.entry.env.SERENA_HOME;
         if (!home) continue;
@@ -189,7 +190,7 @@ export function serenaProjectFolderDetect(context: FixCtx): Finding[]
         if (same && !movable.length) continue;
         const stays = inTree.flatMap((folder) => (folder.reason === null ? [] : [`${folder.from} stays - ${folder.reason}`]));
         const found = same ? `${file} sets ${serenaConfig.FOLDER_KEY}, and ${movable.length} listed project${movable.length === 1 ? ' still keeps' : 's still keep'} a .serena folder inside the project - it moves to ${home}/projects${stays.length ? `; ${stays.join('; ')}` : ''}` : `${file} does not set ${serenaConfig.FOLDER_KEY} - serena keeps each project's .serena folder inside the project`;
-        out.push({ id: FIX_ID.serenaProjectFolder, name: file, scope: null, file, path: home, shared: Boolean(editable.shared), found, ...(editable.shared ? { note: serenaConfig.planNote(registration.entry, { platform: context.platform }) } : {}) });
+        out.push({ id: FIX_ID.serenaProjectFolder, name: file, scope: null, file, path: home, shared: Boolean(editable.shared), found, ...(registration.cursorOnly ? { onCursorOnly: true, found: `${file} names another folder's ${serenaConfig.FOLDER_KEY} - serena would write there` } : {}), ...(editable.shared ? { note: serenaConfig.planNote(registration.entry, { platform: context.platform }) } : {}) });
     }
     return out;
 }

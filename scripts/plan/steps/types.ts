@@ -236,7 +236,18 @@ export interface RecordRootStep
     root: string; // stored - do not rename
     why: string; // stored - do not rename
 }
-export type PlanStep = RegistrationStep | FetchStep | ListWriteStep | CursorWritePlanStep | PathStep | ExcludeFileStep | MoveRootFileStep | FileStep | RetireShippedStep | RetireHelperStep | EnsureKeyNameStep | SerenaBaseModesStep | SerenaConfigInitStep | SerenaProjectFolderStep | SerenaFolderMoveStep | DenyReadStep | SettingsEnvStep | RecordRootStep | OrderStep;
+// project-moved: the named servers of one Cursor file re-pointed from the old project folder to the new one. It holds
+// names and folders, never an entry.
+export interface CursorRelocateStep
+{
+    op: 'cursor-relocate'; // stored - do not rename
+    file: string; // stored - do not rename
+    names: string[]; // stored - do not rename
+    from: string; // stored - do not rename
+    to: string; // stored - do not rename
+    why: string; // stored - do not rename
+}
+export type PlanStep = RegistrationStep | FetchStep | ListWriteStep | CursorWritePlanStep | CursorRelocateStep | PathStep | ExcludeFileStep | MoveRootFileStep | FileStep | RetireShippedStep | RetireHelperStep | EnsureKeyNameStep | SerenaBaseModesStep | SerenaConfigInitStep | SerenaProjectFolderStep | SerenaFolderMoveStep | DenyReadStep | SettingsEnvStep | RecordRootStep | OrderStep;
 
 // The lines a plan prints beside its steps.
 export interface KeyLine

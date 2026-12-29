@@ -16,6 +16,8 @@ import * as account from '../core/account.ts';
 import * as keys from '../keys/keys.ts';
 import { NOTE_PREFIX } from './constants.ts';
 import { writesNameLineOnly } from '../fix/sign-in-name.ts';
+import { FIX_ID } from '../fix/constants.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import { upgradeCatalog } from './offers-files.ts';
 import { ordered } from './check.ts';
@@ -114,9 +116,17 @@ function updateUpgrade(context: ApplyCtx, offer: UpgradeOffer, dir: string, log:
     if (result.fetch && result.fetch.fetch.length) context.fetches.push(result.fetch);
     // a server set up for Cursor only is Cursor's to restart, whatever the row's kind
     const isCursorOnly = onCursorOnlyServer(projectInventory);
-    for (const finding of result.applied.filter((candidate) => !writesNameLineOnly(candidate)))
+    // a moved project whose Cursor file was refused is still found, and what was written must load all the same
+    const wrote = [...result.applied, ...result.remaining.filter((finding) => finding.id === FIX_ID.projectMoved)];
+    for (const finding of wrote.filter((candidate) => !writesNameLineOnly(candidate)))
     {
-        if (isCursorOnly(finding)) context.restartCursor = true;
+        // a finding that says its apps changed those copies alone, whatever its kind
+        if (finding.apps)
+        {
+            context.restart ||= finding.apps.includes('claude');
+            context.restartCursor ||= finding.apps.includes(CURSOR_APP.written);
+        }
+        else if (isCursorOnly(finding)) context.restartCursor = true;
         else if (finding.kind === 'registration') { context.restart = true; context.touched.add(`${finding.name}~${finding.scope}`); }
     }
     // a plugin taken out leaves the session's plugins as they were until it reloads
@@ -226,7 +236,7 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
         (ok ? result.applied : result.failed).push(cursorOffer.id);
     }
     // the folders moved (spec D3): the command checks again and offers the rest
-    if (chosen.some((choice) => typeof choice !== 'string' && choice.kind === 'upgrade' && ['root-move', 'root-repoint'].includes(choice.fix) && result.applied.includes(choice.id))) log('', 'RECHECK - the folders moved; checking again');
+    if (chosen.some((choice) => typeof choice !== 'string' && choice.kind === 'upgrade' && ['root-move', 'root-repoint', FIX_ID.projectMoved].includes(choice.fix) && result.applied.includes(choice.id))) log('', 'RECHECK - the folders moved; checking again');
     // Cursor asks to approve a changed entry again (spec Risks)
     if (applying.reapprove.length) log('', reapproveLine([...new Set(applying.reapprove)]));
     // every rewritten server in one fetch file, for fetch.ts in the background (apply.ts says why); a server rewritten

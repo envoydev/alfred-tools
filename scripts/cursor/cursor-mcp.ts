@@ -1,6 +1,7 @@
 // CURSOR'S FILES - <project>/.cursor/mcp.json and ~/.cursor/mcp.json, written from the lists (spec D2, 0.5.0). Cursor's
 // MCP page (cursor.com/docs/context/mcp, read 2026-12-08) names no command that writes them - its Terminal UI's
-// `mcp add` writes that app's own config.toml - so this is the one writer of those files besides the user: it replaces
+// `mcp add` writes that app's own config.toml - so writeCursor here is the one write of those files besides the user's,
+// for this step and for cursor-relocate. cursorWrite replaces
 // only the names it manages, keeps every other entry with its keys and values in their order, and refuses a file it
 // does not recognise - a symbolic link, text that is not JSON (comments and trailing commas included), or no mcpServers
 // object - writing nothing. A write goes through a temporary file and a rename, and is read back.
@@ -144,6 +145,21 @@ export function compose(doc: CursorDoc | null, managed: Map<string, Managed>, { 
 
 const textOf = (doc: unknown, lineEnd: string): string => `${JSON.stringify(doc, null, 2)}\n`.replace(/\n/g, lineEnd);
 
+// The one write of a Cursor file: the document with the file's line ending and mode, through a temporary file and a
+// rename, then read back. Null when the file already holds that text; else the servers read back, null when not read.
+export function writeCursor(file: string, doc: unknown, read: CursorRead): { servers: Record<string, unknown> | null } | null
+{
+    const text = textOf(doc, read.lineEnd);
+    if (read.state === 'ok' && read.text === text) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
+    let mode: number | undefined;
+    try { mode = fs.statSync(file).mode & 0o777; } catch { /* a new file takes the default */ }
+    replaceFile(file, text, mode);
+    const back = readCursor(file);
+    return { servers: back.state === 'ok' ? back.doc.mcpServers : null };
+}
+
 // The cursor-write step: the managed set from its lists, composed into the file, written, read back. A value the list
 // masks is taken back first (kept-fill.ts), and a server still short of one is not written. A name the file
 // holds as the user's own (not in `before`) is replaced only when `replace` names it.
@@ -187,15 +203,9 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(', ')} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again${said}` };
     const order = (context && context.catalog && context.catalog.order) || [];
     const doc = compose(read.doc, managed, { before, skip, order });
-    const text = textOf(doc, read.lineEnd);
-    if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
-    fs.mkdirSync(path.dirname(step.file), { recursive: true });
-    // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
-    let mode: number | undefined;
-    try { mode = fs.statSync(step.file).mode & 0o777; } catch { /* a new file takes the default */ }
-    replaceFile(step.file, text, mode);
-    const back = readCursor(step.file);
-    const written = back.state === 'ok' ? back.doc.mcpServers : null;
+    const back = writeCursor(step.file, doc, read);
+    if (!back) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
+    const written = back.servers;
     const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
     if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(', ')} did not read back as written` };
     const count = [...managed.keys()].filter((name) => !theirs.includes(name) && !marked.includes(name)).length;
