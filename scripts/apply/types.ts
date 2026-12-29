@@ -1,12 +1,14 @@
 // The shapes apply/ reads and writes: a step's outcome, the apply's context and report, and the fetch job fetch.ts runs.
 import type { CliOptions, CliResult, Env, Outcome, ServerEntry } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
+import type { CursorApp } from '../cursor/types.ts';
 import type { FetchStep } from '../entries/types.ts';
 import type { Expect, McpAddStep, McpMoveStep, McpReplaceStep, Plan } from '../plan/types.ts';
 
 // What one step reports: ok and why, and for a deny-read whether the file had every rule already.
 export interface StepResult extends Outcome
 {
+    cursor?: CursorApp; // a cursor-write: what it did to the file
     unchanged?: boolean;
 }
 
@@ -33,6 +35,7 @@ export interface StepDone
     i: number;
     op: string;
     detail: string;
+    cursor?: CursorApp | undefined;
 }
 export interface StepNotRun
 {
@@ -91,7 +94,7 @@ export interface ApplyReport
 }
 
 // The part of a plan apply reads: update.ts and fix.ts build their own, whose expected servers carry no row.
-export type ApplyPlan = Pick<Plan, 'project' | 'steps'> & Partial<Pick<Plan, 'alfredCodeEnabled' | 'reconnect' | 'errors'>> & { expect?: Pick<Expect, 'kind' | 'name' | 'scope' | 'route' | 'app'>[] };
+export type ApplyPlan = Pick<Plan, 'project' | 'steps'> & Partial<Pick<Plan, 'alfredCodeEnabled' | 'reconnect' | 'errors'>> & { expect?: (Pick<Expect, 'kind' | 'name' | 'scope' | 'route' | 'app'> & Partial<Pick<Expect, 'row'>>)[] };
 
 // What each step runs with: the project, the CLI, the catalog, the plugin data folder, and the report so far.
 export interface ApplyCtx

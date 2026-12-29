@@ -5,7 +5,8 @@ import { signInHomeOf } from '../entries/sign-in.ts';
 import { CLIENT_NAME, SIGN_IN_CLIENT } from '../entries/constants.ts';
 import * as roots from '../roots/roots.ts';
 import { renderLine } from './plan-line.ts';
-import { CURSOR_RESTART, CURSOR_RESTART_AFTER_FETCH } from './constants.ts';
+import { CURSOR_RESTART, CURSOR_RESTART_AFTER_FETCH, CURSOR_RESTART_PLAIN, CURSOR_RESTART_PLAIN_AFTER_FETCH } from './constants.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import { isCursorOnly } from './asks-keys.ts';
 import type { CursorWritePlanStep, KeyLine, OAuthLine, Plan, PlanStep, Reconnect } from './types.ts';
 
@@ -44,20 +45,25 @@ export function reconnectLine({ name, variable, file, filled, anonymous, hint = 
     return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ''}, then Reconnect it in /mcp - until then ${anonymous ? 'it runs without the key, at lower rate limits' : 'it connects without the key, and /mcp shows needs authentication'}`;
 }
 
-// The apps a run's applied steps changed: Claude Code for a registration step, Cursor for a write of its file.
-export function appsWritten(steps: { op: string }[]): string[]
+// The apps a run's applied steps changed: Claude Code for a registration step, and the most its Cursor writes did
+// (CURSOR_APP; a write that does not say counts as one that wrote an entry).
+export function appsWritten(steps: { op: string; cursor?: string | undefined }[]): string[]
 {
     const claude = steps.some((step) => step.op.startsWith('mcp-'));
-    const cursor = steps.some((step) => step.op === 'cursor-write');
-    return [...(claude ? ['claude'] : []), ...(cursor ? ['cursor'] : [])];
+    const writes = steps.filter((step) => step.op === 'cursor-write').map((step) => step.cursor ?? CURSOR_APP.written);
+    const cursor = Object.values(CURSOR_APP).find((app) => writes.includes(app));
+    return [...(claude ? ['claude'] : []), ...(cursor ? [cursor] : [])];
 }
 
-// The last line of a run, for the apps it wrote: the caller's own text for Claude Code, Cursor's sentence, or both.
+// The last line of a run, for the apps it wrote: the caller's own text for Claude Code, Cursor's sentence, or both. Empty
+// where the run's Cursor writes found their files as they were and Claude Code got nothing.
 export function restartLine(apps: string[], claudeText: string, afterFetch = false): string
 {
-    if (!apps.includes('cursor')) return claudeText;
-    const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
-    return apps.includes('claude') ? `${claudeText} ${cursorText}` : cursorText;
+    const approve = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+    const plain = afterFetch ? CURSOR_RESTART_PLAIN_AFTER_FETCH : CURSOR_RESTART_PLAIN;
+    const cursorText = apps.includes(CURSOR_APP.written) ? approve : apps.includes(CURSOR_APP.removed) ? plain : '';
+    if (cursorText) return apps.includes('claude') ? `${claudeText} ${cursorText}` : cursorText;
+    return apps.includes(CURSOR_APP.unchanged) && !apps.includes('claude') ? '' : claudeText;
 }
 
 // The line of a server on the shared sign-in (D5): it opens the browser at its first start, in either app or, for a

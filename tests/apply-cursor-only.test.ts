@@ -9,7 +9,8 @@ import { present, writeJson } from './helpers.ts';
 import { apply } from '../scripts/apply/run.ts';
 import { runFetchJob } from '../scripts/apply/fetch.ts';
 import { renderPlan } from '../scripts/plan/render.ts';
-import type { Answers, PickAnswer, Plan } from '../scripts/plan/types.ts';
+import { load } from '../scripts/catalog/catalog.ts';
+import type { Answers, PickAnswer, Plan, PlanStep } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
 const FAMILIES = ['project', 'global'] as const;
@@ -252,6 +253,136 @@ test('removing a shared sign-in from Claude Code offers no sign-in and starts no
     const { report, text } = applyFetching(w, planned);
     assert.strictEqual(report.failed, null, text);
     assert.deepStrictEqual(report.fetch?.fetch, []);
-    // Claude Code held it until now: it restarts to drop it
-    assert.match(text, /Restart Claude Code.* Restart Cursor, and approve the server when it asks\./);
+    // Claude Code held it until now: it restarts to drop it. Cursor's copy was right already
+    assert.match(text, /Restart Claude Code/);
+    assert.doesNotMatch(text, /restart Cursor/i);
+}));
+
+// ---- the entry read back is Cursor's own ------------------------------------------------------------------------------
+
+const OWN = { command: 'mine' };
+const readBackOf = (text: string): string[] => text.split('\n').filter((line) => line.endsWith(', in Cursor'));
+const MISSING_C = ['  MISSING c - project scope, ? route, in Cursor'];
+const failing = (w: World): PlanStep =>
+{
+    fs.writeFileSync(path.join(w.dir, 'blocker'), '');
+    return { op: 'ensure-dir', path: path.join(w.dir, 'blocker', 'below'), why: 'fails' };
+};
+// the plan's steps with a failing one in front of the Cursor write
+const failingBeforeCursor = (w: World, planned: Plan): PlanStep[] =>
+{
+    const at = planned.steps.findIndex((step) => step.op === 'cursor-write');
+    return planned.steps.toSpliced(at, 0, failing(w));
+};
+
+test('a user\'s own entry under the name reads back as missing', inWorld((w) =>
+{
+    applyAll(w, planReal(w, { picks: { context7: { route: 'remote', name: 'c' } }, clients: CLAUDE }));
+    const planned = planReal(w, { change: { 'mcp:c~project': { clients: CURSOR, route: 'local' } } });
+    writeJson(cursorFileOf(w, 'project'), { mcpServers: { c: OWN } });
+    const { report, text } = applyIn(w, planned);
+    assert.match(report.failed?.detail ?? '', /c would not be written/, text);
+    assert.deepStrictEqual(readBackOf(text), MISSING_C, text);
+}));
+
+test('a replaced entry that was never written reads back as missing', inWorld((w) =>
+{
+    writeJson(cursorFileOf(w, 'project'), { mcpServers: { c: OWN } });
+    const answers: Answers = { picks: { context7: { route: 'remote', name: 'c' } }, clients: CURSOR, cursorNames: { [`c@${cursorFileOf(w, 'project')}`]: 'replace' } };
+    const planned = planReal(w, answers);
+    const { report, text } = applyIn(w, planned, failingBeforeCursor(w, planned));
+    assert.ok(report.failed, text);
+    assert.deepStrictEqual(readBackOf(text), MISSING_C, text);
+}));
+
+test('the route printed is the one Cursor\'s file holds', inWorld((w) =>
+{
+    applyAll(w, planReal(w, { picks: { context7: { route: 'remote', name: 'c' } }, clients: CURSOR }));
+    const planned = planReal(w, { change: { 'mcp:c~project': { route: 'local' } } });
+    const { report, text } = applyIn(w, planned, failingBeforeCursor(w, planned));
+    assert.ok(report.failed, text);
+    assert.deepStrictEqual(readBackOf(text), ['  ok  c - project scope, remote route, in Cursor'], text);
+}));
+
+test('a plan file whose expected server names no row still reads back', inWorld((w) =>
+{
+    const planned = planReal(w, C7);
+    const expect = planned.expect.map(({ row: _row, ...rest }) => rest);
+    const report = apply({ ...planned, expect }, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: () => {}, fetchFile: false });
+    assert.deepStrictEqual(report.readback.map((entry) => [entry.found, entry.route]), [[true, 'remote']]);
+}));
+
+test('every route offered for Cursor only reads back with its own route', async (t) =>
+{
+    const offered = load().tools.flatMap((row) => (row.os.includes(process.platform) ? Object.keys(row.routes).map((route) => ({ row: row.id, route })) : []));
+    const read: string[] = [];
+    for (const { row, route } of offered)
+        await t.test(`${row} ${route}`, inWorld((w) =>
+        {
+            const planned = planReal(w, { picks: { [row]: { route, name: 'c' } }, clients: CURSOR }, { errors: true });
+            if (planned.errors.length) return;
+            const { report, text } = applyIn(w, planned);
+            assert.strictEqual(report.failed, null, text);
+            assert.deepStrictEqual(readBackOf(text), [`  ok  c - ${planned.expect[0]?.scope} scope, ${route} route, in Cursor`], text);
+            read.push(`${row} ${route}`);
+        }));
+    // the four forms are among them: a hosted keyed one, a shared sign-in, a keyless stdio and a launcher
+    for (const form of ['context7 remote', 'atlassian remote', 'memory local', 'github local']) assert.ok(read.includes(form), `${form} was not read back: ${read.join(', ')}`);
+});
+
+// ---- the restart line: only for what changed -------------------------------------------------------------------------
+
+const APPROVE = 'Restart Cursor, and approve the server when it asks.';
+const PLAIN = 'Restart Cursor.';
+const lastLines = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter((line) => /restart (Cursor|Claude Code)/i.test(line) && !/^(Note|key):/.test(line));
+const applied = (w: World, answers: Answers): string[] =>
+{
+    const { report, text } = applyIn(w, planReal(w, answers));
+    assert.strictEqual(report.failed, null, text);
+    return lastLines(text);
+};
+const GITHUB_REMOTE: Answers = { picks: { context7: { route: 'remote', name: 's1' } }, clients: BOTH };
+const removeFrom = (name: string, clients?: string[]): Answers => ({ remove: [{ kind: 'mcp', name, scope: 'project', ...(clients ? { clients } : {}) }] });
+
+test('From Claude Code with a Cursor copy the write changes asks for both restarts', inWorld((w) =>
+{
+    applyAll(w, planReal(w, { picks: { context7: { route: 'local', name: 's1' } }, clients: BOTH }));
+    const file = cursorFileOf(w, 'project');
+    // an older pin under an older cut-off: behind the list, which the write brings up
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/context7-mcp@[\d.]+/, 'context7-mcp@0.0.1').replace(/\d{4}-\d\d-\d\dT23:59:59Z/, '2026-01-01T23:59:59Z'));
+    const lines = applied(w, removeFrom('s1', CLAUDE));
+    assert.strictEqual(lines.length, 1, lines.join('\n'));
+    assert.match(lines[0] ?? '', /^Restart Claude Code.* Restart Cursor, and approve the server when it asks\.$/);
+}));
+
+test('From Cursor asks for a plain Cursor restart', inWorld((w) =>
+{
+    applyAll(w, planReal(w, GITHUB_REMOTE));
+    assert.deepStrictEqual(applied(w, removeFrom('s1', CURSOR)), [PLAIN]);
+}));
+
+test('removing a Cursor-only server asks for a plain Cursor restart', inWorld((w) =>
+{
+    applyAll(w, planReal(w, C7));
+    assert.deepStrictEqual(applied(w, removeFrom('c7')), [PLAIN]);
+}));
+
+test('a second run that finds everything in place asks for no restart', inWorld((w) =>
+{
+    const planned = planReal(w, C7);
+    applyAll(w, planned);
+    // planned again, the server is installed and nothing runs; the Cursor write run again finds its file as it left it
+    assert.deepStrictEqual(planReal(w, C7).steps, []);
+    const again = planned.steps.flatMap((step) => (step.op === 'cursor-write' ? [{ ...step, before: ['c7'] }] : []));
+    assert.strictEqual(again.length, 1);
+    const { report, text } = applyIn(w, planned, again);
+    assert.strictEqual(report.failed, null, text);
+    assert.match(text, /already holds these servers/);
+    assert.deepStrictEqual(lastLines(text), [], text);
+}));
+
+test('a run that adds one server and removes another asks for the approval', inWorld((w) =>
+{
+    applyAll(w, planReal(w, C7));
+    assert.deepStrictEqual(applied(w, { ...MEMORY, ...removeFrom('c7') }), [APPROVE]);
 }));

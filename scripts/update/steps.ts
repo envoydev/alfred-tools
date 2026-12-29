@@ -4,6 +4,7 @@
 import { ordered } from './check.ts';
 import { offerText } from './asks.ts';
 import { ALL_OFFERS, CURSOR_ANSWER, NO_OFFER, REMOVAL_WORDS } from './constants.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { ApplyStep, Offer, UpdateCheck } from './types.ts';
 
@@ -26,7 +27,7 @@ export function pickOffers(out: UpdateCheck, ids: string[]): { picked: (Offer | 
 export function restartApps(applied: string[], offers: Offer[], rewrote: boolean): string[]
 {
     const cursorOnly = new Set(offers.flatMap((offer) => ((offer.kind === 'cursor-pin' || offer.kind === 'cursor-sync') && !(offer.server.clients || []).includes('claude') ? [offer.id] : [])));
-    const apps = applied.map((id) => (cursorOnly.has(id) ? 'cursor' : 'claude'));
+    const apps = applied.map((id) => (cursorOnly.has(id) ? CURSOR_APP.written : 'claude'));
     return [...new Set([...apps, ...(rewrote ? ['claude'] : [])])];
 }
 

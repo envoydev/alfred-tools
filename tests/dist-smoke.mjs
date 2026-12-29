@@ -42,7 +42,7 @@ export const EXPECTED = {
             file: 'sha256:ab6c0cc4e6e006c361b22c0beede9b04fd78192ce20dede1735ba3a2a1bec856',
         },
         table: { status: 0, stdout: 'sha256:96e4a6d0d9392c78451c6ff7f7d00961224e9e25d80e67b2264e897f81aa9f73', stderr: '' },
-        plan: { status: 0, stdout: 'sha256:851177c1900b00b2b0bf00518dd1da7499b5c5ef08aef499146f3e1614e8b7d5', stderr: '' },
+        plan: { status: 0, stdout: 'sha256:6c8c59b43a3568fdd71b2831ac859f9887812b789419a9d3a86e8ef0b1b9d9f8', stderr: '' },
     },
 };
 

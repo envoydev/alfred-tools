@@ -19,14 +19,14 @@ import { mcpRemotePackage } from '../entries/sign-in.ts';
 import * as kept from '../core/kept.ts';
 import * as keys from '../keys/keys.ts';
 import { load } from '../catalog/catalog.ts';
-import { matchesFingerprint } from '../inventory/fingerprint.ts';
+import { catalogMatch, matchesFingerprint } from '../inventory/fingerprint.ts';
 import { familyOf } from '../entries/locations.ts';
 import { FAMILIES, FILES } from '../roots/roots.ts';
-import { CLAUDE_ONLY_KEYS, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
-import type { Env, Outcome, ServerEntry, ServerMap } from '../core/types.ts';
+import { CLAUDE_ONLY_KEYS, CURSOR_APP, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
+import type { Env, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
-import type { CursorCtx, CursorDoc, CursorOf, CursorPlace, CursorRead, CursorWriteStep, ListSource, Managed } from './types.ts';
+import type { CursorApp, CursorCtx, CursorDoc, CursorOf, CursorOutcome, CursorPlace, CursorRead, CursorWriteStep, ListSource, Managed } from './types.ts';
 
 // The Cursor file of a scope family: the project's for project and local scope, the home's for user scope.
 export function fileFor(family: string, context: CursorPlace): string
@@ -144,7 +144,7 @@ const textOf = (doc: unknown, lineEnd: string): string => `${JSON.stringify(doc,
 
 // The cursor-write step: the managed set from its lists, composed into the file, written, read back. A name the file
 // holds as the user's own (not in `before`) is replaced only when `replace` names it.
-export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | undefined): Outcome
+export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | undefined): CursorOutcome
 {
     const read = readCursor(step.file);
     const why = refusal(read);
@@ -169,7 +169,7 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     const doc = compose(read.doc, managed, { before, skip, order });
     const text = textOf(doc, read.lineEnd);
     const said = notes.length ? `; ${notes.join('; ')}` : '';
-    if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}` };
+    if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
     fs.mkdirSync(path.dirname(step.file), { recursive: true });
     // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
     let mode: number | undefined;
@@ -180,7 +180,14 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
     if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(', ')} did not read back as written` };
     const kept = theirs.length ? ` - ${theirs.join(', ')} left as your own` : '';
-    return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? '' : 's'} from the list)${kept}${said}` };
+    return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? '' : 's'} from the list)${kept}${said}`, cursor: changeOf(servers, written) };
+}
+
+// What a write did: Cursor asks to approve an entry that is new or differs, and nothing for one taken out.
+function changeOf(before: Record<string, unknown>, after: Record<string, unknown> | null): CursorApp
+{
+    const asks = Object.entries(after ?? {}).some(([name, entry]) => !Object.hasOwn(before, name) || !deepEqual(before[name], entry));
+    return asks ? CURSOR_APP.written : CURSOR_APP.removed;
 }
 
 // ---- stdio routes that hold their key (spec D6) -----------------------------------------------------------------------
@@ -235,6 +242,15 @@ export function matchesRow(entry: ServerEntry, row: CatalogRow | null | undefine
     if (!bridge) return fingerprints.some((fingerprint) => matchesFingerprint(entry, fingerprint));
     const asHttp = { type: 'http', url: bridge.template };
     return fingerprints.some((fingerprint) => (fingerprint.bridge ? matchesFingerprint(entry, fingerprint) : matchesFingerprint(asHttp, fingerprint)));
+}
+
+// The catalog row and route a Cursor entry stands for, or null: as the inventory reads a registration, with the bridge
+// that carries a hosted keyed route's key read as the URL it fills.
+export function cursorMatch(entry: ServerEntry, catalog: Catalog): { rowId: string; route: string } | null
+{
+    const direct = catalogMatch(entry, catalog);
+    const bridge = direct ? null : bridgeParts(entry);
+    return direct ?? (bridge ? catalogMatch({ type: 'http', url: bridge.template }, catalog) : null);
 }
 
 // The Cursor file of a family as the inventory gives it: its state, every name it holds, and the entries of the names

@@ -2460,6 +2460,7 @@ import path16 from "node:path";
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
 var CLAUDE_ONLY_KEYS = [ALWAYS_LOAD_KEY];
+var CURSOR_APP = { written: "cursor", removed: "cursor-removed", unchanged: "cursor-unchanged" };
 
 // scripts/cursor/cursor-mcp.ts
 function fileFor(family, context) {
@@ -2571,7 +2572,7 @@ function cursorWrite(step, context) {
   const doc = compose(read2.doc, managed, { before, skip, order });
   const text = textOf(doc, read2.lineEnd);
   const said = notes.length ? `; ${notes.join("; ")}` : "";
-  if (read2.state === "ok" && read2.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}` };
+  if (read2.state === "ok" && read2.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
   fs11.mkdirSync(path16.dirname(step.file), { recursive: true });
   let mode;
   try {
@@ -2584,7 +2585,11 @@ function cursorWrite(step, context) {
   const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
   if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(", ")} did not read back as written` };
   const kept = theirs.length ? ` - ${theirs.join(", ")} left as your own` : "";
-  return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? "" : "s"} from the list)${kept}${said}` };
+  return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? "" : "s"} from the list)${kept}${said}`, cursor: changeOf(servers, written) };
+}
+function changeOf(before, after) {
+  const asks = Object.entries(after ?? {}).some(([name, entry]) => !Object.hasOwn(before, name) || !deepEqual(before[name], entry));
+  return asks ? CURSOR_APP.written : CURSOR_APP.removed;
 }
 function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
@@ -2622,6 +2627,11 @@ function matchesRow(entry, row) {
   if (!bridge) return fingerprints.some((fingerprint) => matchesFingerprint(entry, fingerprint));
   const asHttp = { type: "http", url: bridge.template };
   return fingerprints.some((fingerprint) => fingerprint.bridge ? matchesFingerprint(entry, fingerprint) : matchesFingerprint(asHttp, fingerprint));
+}
+function cursorMatch(entry, catalog) {
+  const direct = catalogMatch(entry, catalog);
+  const bridge = direct ? null : bridgeParts(entry);
+  return direct ?? (bridge ? catalogMatch({ type: "http", url: bridge.template }, catalog) : null);
 }
 function cursorOf(file, marked, catalog) {
   const read2 = readCursor(file);
@@ -3118,6 +3128,8 @@ var CUTOFF_ENV = "npm_config_before";
 var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
 var CURSOR_RESTART = "Restart Cursor, and approve the server when it asks.";
 var CURSOR_RESTART_AFTER_FETCH = "After the fetch reports, restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_PLAIN = "Restart Cursor.";
+var CURSOR_RESTART_PLAIN_AFTER_FETCH = "After the fetch reports, restart Cursor.";
 
 // scripts/plan/record-constants.ts
 var WALK_QUESTION = { settings: "settings", clients: "clients" };
@@ -3140,13 +3152,16 @@ function reconnectLine({ name, variable, file, filled, anonymous, hint = null })
 }
 function appsWritten(steps) {
   const claude = steps.some((step) => step.op.startsWith("mcp-"));
-  const cursor = steps.some((step) => step.op === "cursor-write");
-  return [...claude ? ["claude"] : [], ...cursor ? ["cursor"] : []];
+  const writes = steps.filter((step) => step.op === "cursor-write").map((step) => step.cursor ?? CURSOR_APP.written);
+  const cursor = Object.values(CURSOR_APP).find((app) => writes.includes(app));
+  return [...claude ? ["claude"] : [], ...cursor ? [cursor] : []];
 }
 function restartLine(apps, claudeText, afterFetch = false) {
-  if (!apps.includes("cursor")) return claudeText;
-  const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
-  return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+  const approve = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+  const plain = afterFetch ? CURSOR_RESTART_PLAIN_AFTER_FETCH : CURSOR_RESTART_PLAIN;
+  const cursorText = apps.includes(CURSOR_APP.written) ? approve : apps.includes(CURSOR_APP.removed) ? plain : "";
+  if (cursorText) return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+  return apps.includes(CURSOR_APP.unchanged) && !apps.includes("claude") ? "" : claudeText;
 }
 
 // scripts/apply/constants.ts
@@ -4047,7 +4062,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
       log(`   key: ${filled.note}`);
     }
     if (stepResult.ok) {
-      report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail });
+      report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail, ...stepResult.cursor ? { cursor: stepResult.cursor } : {} });
       const key = regKey(step);
       if (key) report.appliedKeys.add(key);
       if (step.op === "cursor-write") report.cursorFiles.add(step.file);
@@ -4065,8 +4080,10 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   const builtInventory = buildInventory({ project, env });
   for (const expected2 of plan.expect || []) {
     if (expected2.app === "cursor") {
-      const found = cursorEntryOf(expected2.name, expected2.scope, cursorPlace(project, env)) !== void 0;
-      report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found, route: found ? expected2.route : null, row: null, app: "cursor" });
+      const entry = cursorEntryOf(expected2.name, expected2.scope, cursorPlace(project, env));
+      const match = entry ? cursorMatch(entry, context.catalog) : null;
+      const got2 = match && (!expected2.row || match.rowId === expected2.row) ? match : null;
+      report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found: got2 !== null, route: got2?.route ?? null, row: got2?.rowId ?? null, app: "cursor" });
       continue;
     }
     const got = builtInventory.registrations.find((registration) => registration.name === expected2.name && registration.scope === expected2.scope);
@@ -4074,7 +4091,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   }
   if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
-    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}${readbackEntry.app === "cursor" ? ", in Cursor" : ""}`);
+    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.app === "cursor" ? ", in Cursor" : readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
   const written = plan.steps.flatMap((planStep, i) => {
     if (!done.has(i + 1)) return [];
@@ -4105,7 +4122,8 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
   if (!report.failed && restart) {
     const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`;
-    log("", restartLine(apps, claudeText, Boolean(report.fetchFile)));
+    const line = restartLine(apps, claudeText, Boolean(report.fetchFile));
+    if (line) log("", line);
   }
   return report;
 }

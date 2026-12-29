@@ -147,7 +147,7 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
         if (filled && filled.note) { report.keys.push(filled.note); log(`   key: ${filled.note}`); }
         if (stepResult.ok)
         {
-            report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail });
+            report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail, ...(stepResult.cursor ? { cursor: stepResult.cursor } : {}) });
             const key = lists.regKey(step);
             if (key) report.appliedKeys.add(key);
             if (step.op === 'cursor-write') report.cursorFiles.add(step.file);
@@ -169,8 +169,11 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     {
         if (expected.app === 'cursor')
         {
-            const found = cursorMcp.cursorEntryOf(expected.name, expected.scope, cursorPlace(project, env)) !== undefined;
-            report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found, route: found ? expected.route : null, row: null, app: 'cursor' });
+            // the entry read says whose it is: another server's, or the user's own, is not the one expected
+            const entry = cursorMcp.cursorEntryOf(expected.name, expected.scope, cursorPlace(project, env));
+            const match = entry ? cursorMcp.cursorMatch(entry, context.catalog) : null;
+            const got = match && (!expected.row || match.rowId === expected.row) ? match : null;
+            report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: got !== null, route: got?.route ?? null, row: got?.rowId ?? null, app: 'cursor' });
             continue;
         }
         const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
@@ -179,7 +182,7 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     // a plan that adds or moves no server (update's 'Not now' on Cursor writes the list alone) has nothing to read back
     if (report.readback.length) log('', 'Read back:');
     for (const readbackEntry of report.readback)
-        log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.row ? ` (${readbackEntry.row})` : ''}${readbackEntry.app === 'cursor' ? ', in Cursor' : ''}`);
+        log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.app === 'cursor' ? ', in Cursor' : readbackEntry.row ? ` (${readbackEntry.row})` : ''}`);
     // what was written and read back: with a package to fetch, fetch.ts fetches it and then asks the CLI for the status;
     // with none (a hosted URL, a rename, a move), the status is asked here
     const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
@@ -222,7 +225,8 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     if (!report.failed && restart)
     {
         const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`;
-        log('', restartLine(apps, claudeText, Boolean(report.fetchFile)));
+        const line = restartLine(apps, claudeText, Boolean(report.fetchFile));
+        if (line) log('', line);
     }
     return report;
 }

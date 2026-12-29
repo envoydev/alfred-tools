@@ -67,3 +67,6 @@ export const APP_NAMES: Record<string, string> = { claude: 'Claude Code', cursor
 // at once break an npx server.
 export const CURSOR_RESTART = 'Restart Cursor, and approve the server when it asks.';
 export const CURSOR_RESTART_AFTER_FETCH = 'After the fetch reports, restart Cursor, and approve the server when it asks.';
+// where no entry was added or changed, Cursor asks for no approval
+export const CURSOR_RESTART_PLAIN = 'Restart Cursor.';
+export const CURSOR_RESTART_PLAIN_AFTER_FETCH = 'After the fetch reports, restart Cursor.';

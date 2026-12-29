@@ -73,3 +73,19 @@ test('a root\'s helper needed for Cursor alone is not explained by Claude Code c
     const both = renderPlan(plan(inv(MAC), { ...pickOne('context7', { route: 'remote', token: true }), clients: ['claude', 'cursor'] }, planOptions('/Users/me')));
     assert.ok(both.includes('which reads a hosted key from .mcps-secrets each time Claude Code connects'), both);
 });
+
+test('restartLine asks a plain Cursor restart where its file only lost servers, and nothing where it did not change', () => {
+    assert.strictEqual(restartLine(['cursor-removed'], 'Claude text.'), 'Restart Cursor.');
+    assert.strictEqual(restartLine(['cursor-removed'], 'Claude text.', true), 'After the fetch reports, restart Cursor.');
+    assert.strictEqual(restartLine(['claude', 'cursor-removed'], 'Claude text.'), 'Claude text. Restart Cursor.');
+    assert.strictEqual(restartLine(['cursor-removed', 'cursor'], 'Claude text.'), CURSOR_LINE);
+    assert.strictEqual(restartLine(['cursor-unchanged'], 'Claude text.'), '');
+    assert.strictEqual(restartLine(['claude', 'cursor-unchanged'], 'Claude text.'), 'Claude text.');
+});
+
+test('appsWritten takes the most a run\'s Cursor writes did', () => {
+    const write = (cursor?: string) => ({ op: 'cursor-write', ...(cursor ? { cursor } : {}) });
+    assert.deepStrictEqual(appsWritten([write('cursor-unchanged')]), ['cursor-unchanged']);
+    assert.deepStrictEqual(appsWritten([write('cursor-unchanged'), write('cursor-removed')]), ['cursor-removed']);
+    assert.deepStrictEqual(appsWritten([write('cursor-removed'), write('cursor'), { op: 'mcp-remove' }]), ['claude', 'cursor']);
+});

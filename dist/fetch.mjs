@@ -1020,6 +1020,7 @@ var COPIED_FOLDER = path10.join("scripts", "copied");
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
+var CURSOR_APP = { written: "cursor", removed: "cursor-removed", unchanged: "cursor-unchanged" };
 
 // scripts/cursor/cursor-mcp.ts
 function fileFor(family, context) {
@@ -1063,6 +1064,8 @@ function cursorEntryOf(name, scope, place) {
 // scripts/plan/constants.ts
 var CURSOR_RESTART = "Restart Cursor, and approve the server when it asks.";
 var CURSOR_RESTART_AFTER_FETCH = "After the fetch reports, restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_PLAIN = "Restart Cursor.";
+var CURSOR_RESTART_PLAIN_AFTER_FETCH = "After the fetch reports, restart Cursor.";
 
 // scripts/plan/record-constants.ts
 var WALK_QUESTION = { settings: "settings", clients: "clients" };
@@ -1070,9 +1073,11 @@ var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings
 
 // scripts/plan/render.ts
 function restartLine(apps, claudeText, afterFetch = false) {
-  if (!apps.includes("cursor")) return claudeText;
-  const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
-  return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+  const approve = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+  const plain = afterFetch ? CURSOR_RESTART_PLAIN_AFTER_FETCH : CURSOR_RESTART_PLAIN;
+  const cursorText = apps.includes(CURSOR_APP.written) ? approve : apps.includes(CURSOR_APP.removed) ? plain : "";
+  if (cursorText) return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+  return apps.includes(CURSOR_APP.unchanged) && !apps.includes("claude") ? "" : claudeText;
 }
 
 // scripts/apply/constants.ts
@@ -1246,7 +1251,8 @@ async function runFetchJob(job, { env = process.env, runFetch = realFetch, start
   }
   report.status = serverStatus(job.check, { cwd, env, runCli, log });
   const done = report.warnings.length ? `Done, with ${report.warnings.length} warning${report.warnings.length > 1 ? "s" : ""}.` : "Done.";
-  log("", `${done} ${restartLine(job.apps || ["claude"], "Restart Claude Code now so the registrations load.")}`);
+  const restart = restartLine(job.apps || ["claude"], "Restart Claude Code now so the registrations load.");
+  log("", restart ? `${done} ${restart}` : done);
   return report;
 }
 

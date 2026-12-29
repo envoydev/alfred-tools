@@ -247,7 +247,8 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
     }
     report.status = serverStatus(job.check, { cwd, env, runCli, log });
     const done = report.warnings.length ? `Done, with ${report.warnings.length} warning${report.warnings.length > 1 ? 's' : ''}.` : 'Done.';
-    log('', `${done} ${restartLine(job.apps || ['claude'], 'Restart Claude Code now so the registrations load.')}`);
+    const restart = restartLine(job.apps || ['claude'], 'Restart Claude Code now so the registrations load.');
+    log('', restart ? `${done} ${restart}` : done);
     return report;
 }
 

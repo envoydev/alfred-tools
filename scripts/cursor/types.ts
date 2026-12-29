@@ -1,7 +1,15 @@
 // The shapes cursor/ reads and writes: Cursor's mcp.json as read, the servers the lists set up for it, a write step.
-import type { Env, ServerEntry, ServerMap } from '../core/types.ts';
+import type { Env, Outcome, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
+import type { CURSOR_APP } from './constants.ts';
+
+export type CursorApp = (typeof CURSOR_APP)[keyof typeof CURSOR_APP];
+// A cursor-write's outcome, with what it did to the file once it succeeded.
+export interface CursorOutcome extends Outcome
+{
+    cursor?: CursorApp;
+}
 
 // Cursor's <folder>/.cursor/mcp.json: Cursor's own file, its key read by name.
 export interface CursorDoc
