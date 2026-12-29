@@ -4132,6 +4132,14 @@ function leavingCursor({ before, list, after, moves, staying }) {
     return from !== list || still.has(key) || movedTo !== void 0 && staying.has(movedTo) ? [] : [{ name, scope }];
   });
 }
+function memberLeaving(had, input, named) {
+  const seen = new Set(named.map(serverKey));
+  return new Map([...had].map(([file, before]) => {
+    const fresh = leavingCursor({ ...input, before }).filter((server) => !seen.has(serverKey(server)));
+    for (const server of fresh) seen.add(serverKey(server));
+    return [file, fresh];
+  }));
+}
 
 // scripts/plan/cursor-steps.ts
 var forCursor4 = (server) => (server.clients || []).includes("cursor");
@@ -4230,6 +4238,7 @@ var settleOf = (out, named) => (taken, replace, onKeep) => {
 };
 function memberSteps(inventory, context, out, { record, target, listFile, beforeServers, afterServers, upserts, family, settle }) {
   const steps = [];
+  const had = /* @__PURE__ */ new Map();
   const managed = /* @__PURE__ */ new Map();
   for (const member of membersBelow(record, context.project)) {
     const memberFile = fileFor("project", { ...context, project: member.folder });
@@ -4247,6 +4256,7 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
     const memberFresh = upserts.filter((upsert) => forCursor4(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
     settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
     const memberAfter = managedSet(memberSources.sources);
+    had.set(memberFile, memberBefore);
     managed.set(memberFile, memberAfter);
     const handed = handedOver(beforeSources, memberSources.sources, [listFile, target]);
     out.notes.push(...handoverNotes(memberFile, handed));
@@ -4254,7 +4264,7 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
     const memberReapprove = changedCopies(memberFile, memberBefore, memberAfter, memberHold, upserts, context, out);
     steps.push({ op: "cursor-write", file: memberFile, family, lists: memberSources.lists, before: [...memberBefore.keys()], skip: [.../* @__PURE__ */ new Set([...memberSkip, ...memberHold])], replace: memberReplace, reapprove: memberReapprove, why: `${memberFile}: the workspace member's servers, with ${context.project}'s project servers` });
   }
-  return { steps, managed };
+  return { steps, had, managed };
 }
 function cursorSteps(inventory, context, out, answers = {}) {
   const pathApi = pathFor(context.platform);
@@ -4307,22 +4317,32 @@ function cursorSteps(inventory, context, out, answers = {}) {
     const after = managedSet(afterSources);
     const touched = upserts.some((upsert) => forCursor4(upsert.server));
     const handed = handedOver(beforeSources, afterSources, [ownFile, target]);
-    if (sameKeys(before, after) && !touched && !handed.size) continue;
-    const listsOf = family === "project" ? afterSrc.lists : [{ file: target, scopes }];
-    out.notes.push(...handoverNotes(file, handed));
-    const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
-    const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
+    const ownChanged2 = !sameKeys(before, after) || touched || handed.size > 0;
     const staying = new Set(out.steps.flatMap((step) => step.op === "list-write" ? step.upserts.filter((upsert) => forCursor4(upsert.server)).map((upsert) => serverKey(upsert.server)) : []));
-    const leaves = leavingCursor({ before, list: ownFile, after: afterServers, moves, staying });
-    steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
-    if (family === "project" && workspaceRecord && workspaceRecord.notes) {
-      for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
+    const leaving = { list: ownFile, after: afterServers, moves, staying };
+    const leaves = ownChanged2 ? leavingCursor({ ...leaving, before }) : [];
+    if (ownChanged2) {
+      const listsOf = family === "project" ? afterSrc.lists : [{ file: target, scopes }];
+      out.notes.push(...handoverNotes(file, handed));
+      const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
+      const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
+      steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
+      if (family === "project" && workspaceRecord && workspaceRecord.notes) {
+        for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
+      }
     }
     if (family !== "project") continue;
     const projectOnly = (servers) => managedSet([{ file: target, scopes: ["project"], servers }]);
     const projectTouched = upserts.some((upsert) => forCursor4(upsert.server) && upsert.server.scope === "project");
-    if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers))))
-      steps.push(...memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle }).steps);
+    if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers)))) {
+      const members = memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle });
+      const lost = memberLeaving(members.had, leaving, leaves);
+      steps.push(...members.steps.map((step) => {
+        const named2 = lost.get(step.file) ?? [];
+        return named2.length ? { ...step, leaves: named2 } : step;
+      }));
+    }
+    if (!ownChanged2) continue;
     if (!after.size) continue;
     if ([...after.values()].some((managed) => managed.scope === "local") && gitIgnores(file) === false)
       out.notes.push(".cursor/mcp.json now holds this machine's local servers; add it to .gitignore to keep them private");

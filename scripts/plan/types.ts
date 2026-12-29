@@ -323,10 +323,11 @@ export interface LeavingInput
     moves: Map<string, string>;
     staying: Set<string>;
 }
-// What memberSteps returns: the member steps, and each member file's managed set after the write.
+// What memberSteps returns: the member steps, and each member file's managed set before and after the write.
 export interface MemberPlan
 {
     steps: CursorWritePlanStep[];
+    had: Map<string, Map<string, Managed>>;
     managed: Map<string, Map<string, Managed>>;
 }
 // What memberSteps reads of the project's list change: the workspace, the root's list file and its servers before and after,

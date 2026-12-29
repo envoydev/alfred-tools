@@ -44,3 +44,16 @@ export function leavingCursor({ before, list, after, moves, staying }: LeavingIn
         return from !== list || still.has(key) || (movedTo !== undefined && staying.has(movedTo)) ? [] : [{ name, scope }];
     });
 }
+
+// The servers of that list a member file ran and loses, each once: under the first member file that loses it, and not at
+// all when `named`, the own file's line, has it. Each member file -> the servers its step names.
+export function memberLeaving(had: Map<string, Map<string, Managed>>, input: Omit<LeavingInput, 'before'>, named: LeavingServer[]): Map<string, LeavingServer[]>
+{
+    const seen = new Set(named.map(lists.serverKey));
+    return new Map([...had].map(([file, before]): [string, LeavingServer[]] =>
+    {
+        const fresh = leavingCursor({ ...input, before }).filter((server) => !seen.has(lists.serverKey(server)));
+        for (const server of fresh) seen.add(lists.serverKey(server));
+        return [file, fresh];
+    }));
+}
