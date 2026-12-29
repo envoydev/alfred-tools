@@ -122,7 +122,7 @@ test('STATIC.prereqInstalled asks whether a prerequisite installed by hand is th
 });
 
 test('the two ask texts are true for every choice of apps', () => {
-    assert.strictEqual(STATIC.signInNow.options[1]?.description, 'its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after');
+    assert.strictEqual(STATIC.signInNow.options[1]?.description, 'its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it');
     const { question } = cursorNameQuestion({ file: '/p/.cursor/mcp.json', name: 'serena', sameRow: true });
     assert.deepStrictEqual(question.options.map((option) => option.description), ['Cursor gets the plugin\'s entry; the old one is dropped, not saved', 'Cursor\'s entry stays as it is, and the plugin\'s serena is not set up for Cursor']);
 });

@@ -229,7 +229,7 @@ test('update offers a lagging workspace member its sync with no newer release, w
         const checked = await run(w, ['--check', '--no-refresh'], { registry: NO_NEWER() });
         assert.match(checked.text, new RegExp(`context7 \\(project, Cursor, a\\)\\s+0\\.16\\.0 -> ${escaped(installed)}`), checked.text);
         assert.ok(!/context7 \(project, Cursor, b\)/.test(checked.text), 'a hand-changed member is not offered');
-        assert.match(checked.text, new RegExp(`context7 \\(project\\): Cursor's copy in ${escaped(memberB.file)} differs from the list - not checked`));
+        assert.match(checked.text, new RegExp(`context7 \\(project\\): Cursor's copy in ${escaped(memberB.file)} differs from the list - not checked; run /alfred-tools:fix in ${escaped(path.dirname(path.dirname(memberB.file)))}`));
         const applied = await run(w, ['--apply', `cursor-sync:context7~project:${memberA.folder}`, '--no-refresh'], { registry: NO_NEWER() });
         assert.strictEqual(applied.code, 0, applied.text);
         assert.strictEqual(pinOf(memberA.file), installed, 'the lagging member is in step');

@@ -26,7 +26,7 @@ import { signInParts } from '../entries/sign-in.ts';
 import * as serenaConfig from './serena-config.ts';
 import { cursorEntryOf } from '../cursor/cursor-mcp.ts';
 import { restartLine } from '../plan/render.ts';
-import { FETCH_LIMIT_MS, KILL_AFTER_MS } from './constants.ts';
+import { CURSOR_STAYS, FETCH_LIMIT_MS, KILL_AFTER_MS } from './constants.ts';
 import type { ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import type { Env, ServerEntry } from '../core/types.ts';
@@ -185,13 +185,15 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
         const stepNumber = i + 1;
         const stepEnv: Env = { ...env };
         for (const [variableName, value] of Object.entries(step.env || {})) stepEnv[variableName] = expandedText(value, env);
+        const cursorOnly = step.app === 'cursor';
         log(`${stepNumber}. ...    fetching ${step.what} for '${step.name}'`);
         const startedAt = Date.now();
         const result = runFetch(step.argv, { cwd, env: stepEnv });
         if (result.error || result.status !== 0)
         {
             const why = result.error ? result.error.message : `exit ${result.status}: ${`${result.stderr || ''}${result.stdout || ''}`.trim().split('\n').slice(-2).join(' | ')}`;
-            warn(stepNumber, `could not fetch ${step.what} for '${step.name}' (${why}) - the registration stays; its first start fetches it and may time out once`);
+            const after = cursorOnly ? CURSOR_STAYS : 'the registration stays; its first start fetches it and may time out once';
+            warn(stepNumber, `could not fetch ${step.what} for '${step.name}' (${why}) - ${after}`);
             continue;
         }
         report.fetched.push(step.what);
@@ -200,7 +202,6 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
         // the first start, as written: whatever it downloads or builds on top of the package happens now. `from` names
         // the parent folder whose .mcp.json holds a server this folder inherits (fix's npx-cache-entry); it starts here.
         // a Cursor-only server has no registration: Cursor's file holds what starts
-        const cursorOnly = step.app === 'cursor';
         const folder = step.from || cwd;
         const entry = !step.scope ? undefined : cursorOnly ? cursorEntryOf(step.name, step.scope, { platform: process.platform, project: folder, env }) : account.readRegistration(step.name, step.scope, folder, env);
         if (!entry || !entry.command) { warn(stepNumber, cursorOnly ? `'${step.name}' is not in Cursor's file any more - not started` : `'${step.name}' is not at ${step.scope || 'a known'} scope any more - not started`); continue; }
@@ -250,7 +251,7 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
                 if (folder.changed) log(`${stepNumber}. ok     ${was}serena: project folders set to ${home}/projects`);
             }
         }
-        else warn(stepNumber, `'${step.name}' did not answer its first start (${startResult.why}) - the registration stays; its first session start tries again`);
+        else warn(stepNumber, `'${step.name}' did not answer its first start (${startResult.why}) - ${cursorOnly ? CURSOR_STAYS : 'the registration stays; its first session start tries again'}`);
     }
     report.status = serverStatus(job.check, { cwd, env, runCli, log });
     const done = report.warnings.length ? `Done, with ${report.warnings.length} warning${report.warnings.length > 1 ? 's' : ''}.` : 'Done.';

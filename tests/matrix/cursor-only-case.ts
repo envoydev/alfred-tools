@@ -59,6 +59,7 @@ export async function cursorOnlyCase(t: TestContext, hh: Harness): Promise<void>
     ran(install);
     assert.deepStrictEqual(install.plan.steps.filter((step) => step.op.startsWith('mcp-')), [], 'no claude mcp step');
     assert.ok(!fs.existsSync(projectMcp), 'no .mcp.json is written');
+    assert.ok(!fs.existsSync(path.join(hh.home, '.serena')), 'no .serena folder in the home');
     assert.deepStrictEqual(names(), ['context7~user', 'memory~project', 'serena~project']);
     matchesList();
     for (const name of ['context7', 'memory', 'serena']) assert.match(install.text, new RegExp(`ok +${name} - \\w+ scope, \\w+ route, in Cursor`), install.text);
@@ -80,6 +81,7 @@ export async function cursorOnlyCase(t: TestContext, hh: Harness): Promise<void>
         assert.strictEqual(home, path.join(projectRoot, 'serena'));
         assert.ok(fs.existsSync(path.join(home, 'serena_config.yml')), 'serena\'s settings file is in the project root');
         assert.ok(!fs.existsSync(projectMcp), 'the fetch writes no .mcp.json');
+        assert.ok(!fs.existsSync(path.join(hh.home, '.serena')), 'serena\'s first start makes no .serena folder in the home');
         assert.doesNotMatch(fetched.text, CLAUDE_ONLY_ADVICE);
         assert.doesNotMatch(fetched.text, /claude mcp get/);
         st.diagnostic(fetched.text.split('\n').filter((line) => / ok | skip /.test(line)).join(' | '));

@@ -209,8 +209,8 @@ For each server the report named as `now the shared sign-in ... sign-in not done
 
 ```ask signInNow
 Sign in to <name> now?
-- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after
+- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root for each app
+- 'At the next session start' - its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it
 ```
 
 Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool
@@ -223,7 +223,8 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-(Cursor only: Cursor itself) reconnects the server after the browser sign-in.
+reconnects the server after the browser sign-in. Cursor only: restart Cursor if the server is not connected after
+the sign-in.
 
 <!-- /shared:sign-in -->
 

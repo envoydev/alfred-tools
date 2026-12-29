@@ -26,6 +26,8 @@ export const WALK_QUESTION = { settings: 'settings', clients: 'clients' } as con
 // The settings question's answers, in the order of its two options: the recommended settings for all, then each tool.
 export const WALK_CHOICES = ['recommended', 'each'] as const;
 // The walk's step ids whose questions depend on the apps: a tool's scope, settings and key steps, and the root steps.
+// a family's root step, asked under the first tool that needs it
+export const ROOT_STEP_PREFIX = 'root:';
 export const APPS_DEPENDENT_STEP = /^root:|:(first|questions|keys)$/;
 
 export const LABEL = {

@@ -3,7 +3,7 @@
 import { ROUTE_WORD, capitalized, scopeOfLabel } from './asks-keys.ts';
 import { TOOLSETS_ASKED, TOOLSETS_HEADER } from './hosted-settings-constants.ts';
 import { DEFAULT_HOST_DESCRIPTION } from './asks-other-constants.ts';
-import { APPS_DEPENDENT_STEP, BACKTICKED_NAME, LABEL, PREFIX, SIDE, VALUE, WALK_QUESTION } from './record-constants.ts';
+import { APPS_DEPENDENT_STEP, BACKTICKED_NAME, LABEL, PREFIX, ROOT_STEP_PREFIX, SIDE, VALUE, WALK_QUESTION } from './record-constants.ts';
 import { resolveAnswer } from './record-resolve.ts';
 import { isRecord, isTextList } from '../core/shapes.ts';
 import { isLocationAnswer } from './files/shapes.ts';
@@ -310,7 +310,10 @@ function removePath(root: object, path: string[]): void
 export function rewindPick(picks: Picks, answers: Answers, pick: string): RecordResult
 {
     const recorded = Object.entries(picks.recorded ?? {});
-    const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (pick === WALK_QUESTION.clients ? id === pick || APPS_DEPENDENT_STEP.test(id) : step.tool === pick));
+    // a tool left out with --skip keeps its answers when the apps change, so the walk passes over it; its root is the family's
+    const goesWithApps = (id: string, step: RecordedStep): boolean => id === WALK_QUESTION.clients || (APPS_DEPENDENT_STEP.test(id) && (id.startsWith(ROOT_STEP_PREFIX) || !picks.skipped?.includes(step.tool ?? '')));
+    const byApps = pick === WALK_QUESTION.clients && Boolean(picks.recorded?.[WALK_QUESTION.clients]);
+    const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (byApps ? goesWithApps(id, step) : step.tool === pick));
     const skippedOnly = steps.length === 0 && picks.skipped?.includes(pick) === true;
     if (steps.length === 0 && !skippedOnly) return refuse(`'${pick}' has no recorded answer to change`);
     const next = { picks: structuredClone(picks), answers: structuredClone(answers) };

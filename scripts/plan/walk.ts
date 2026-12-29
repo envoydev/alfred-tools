@@ -110,7 +110,8 @@ export function nextQuestion(inventory: Inventory, picks: Picks | null | undefin
             const routeId = (picks.routes || {})[id] || row.recommendedRoute;
             const rootStep = () =>
             {
-                if (!needsRoot(row, routeId)) return;
+                // a tool left out with --skip asks for no root: the next tool of the family does
+                if (!needsRoot(row, routeId) || (picks.skipped || []).includes(id)) return;
                 const family = roots.familyOf(pickScope(row, inventory, picks, routeId));
                 if (asked.has(family)) return;
                 asked.add(family);

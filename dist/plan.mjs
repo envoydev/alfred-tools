@@ -2628,6 +2628,7 @@ var PREFIX2 = {
 };
 var WALK_QUESTION = { settings: "settings", clients: "clients" };
 var WALK_CHOICES = ["recommended", "each"];
+var ROOT_STEP_PREFIX = "root:";
 var APPS_DEPENDENT_STEP = /^root:|:(first|questions|keys)$/;
 var LABEL = {
   keep: "Keep ",
@@ -3457,7 +3458,9 @@ function removePath(root2, path19) {
 }
 function rewindPick(picks, answers, pick) {
   const recorded = Object.entries(picks.recorded ?? {});
-  const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (pick === WALK_QUESTION.clients ? id === pick || APPS_DEPENDENT_STEP.test(id) : step.tool === pick));
+  const goesWithApps = (id, step) => id === WALK_QUESTION.clients || APPS_DEPENDENT_STEP.test(id) && (id.startsWith(ROOT_STEP_PREFIX) || !picks.skipped?.includes(step.tool ?? ""));
+  const byApps = pick === WALK_QUESTION.clients && Boolean(picks.recorded?.[WALK_QUESTION.clients]);
+  const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (byApps ? goesWithApps(id, step) : step.tool === pick));
   const skippedOnly = steps.length === 0 && picks.skipped?.includes(pick) === true;
   if (steps.length === 0 && !skippedOnly) return refuse(`'${pick}' has no recorded answer to change`);
   const next = { picks: structuredClone(picks), answers: structuredClone(answers) };
@@ -3686,7 +3689,8 @@ function driftQuestion(driftAsk) {
     options = [{ label: `Restore from ${driftAsk.inherited}`, description: `Cursor gets ${driftAsk.inherited}'s entry back`, value: "restore" }, { label: "Leave it as it is", description: `nothing changes; configure in ${driftAsk.inherited} changes it there`, value: "leave" }];
   } else if (driftAsk.change === "missing") {
     text = `${driftAsk.name} is on the plugin's list for ${app} but ${app} no longer has it. What should happen?`;
-    options = [{ label: `Take ${app} off its list entry`, description: "the server stays in the other app; with no app left, the entry leaves the list", value: "drop" }, restore2];
+    const left = driftAsk.onCursorOnly ? "the server is in no other app, so it leaves the list" : "the server stays in the other app; with no app left, the entry leaves the list";
+    options = [{ label: `Take ${app} off its list entry`, description: left, value: "drop" }, restore2];
   } else if (driftAsk.keyGuard) options = [restore2, { label: `Leave ${app}'s copy as it is`, description: "the copy holds what looks like a key outside its key field, so it is copied nowhere; fix asks again next run", value: "leave" }];
   else if (driftAsk.keyEmpty) options = [restore2, { label: `Leave ${app}'s copy as it is`, description: "its key field is empty - keeping it would blank the key in the other app; fix asks again next run", value: "leave" }];
   else options = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? "the list lets go of it - it is no longer the plugin's server" : `the list ${driftAsk.onCursorOnly ? "takes" : "and the other app take"} the edited entry`, value: "keep" }, restore2];
@@ -3774,8 +3778,8 @@ var STATIC = {
     { label: "From Cursor", description: "the server stays in Claude Code" }
   ] },
   signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
-    { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after" }
+    { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root for each app" },
+    { label: "At the next session start", description: "its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it" }
   ] },
   fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
     { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },
@@ -6307,7 +6311,7 @@ function nextQuestion(inventory, picks, catalog, options = {}, built = null) {
       if (!row || !toolBlock) continue;
       const routeId = (picks.routes || {})[id] || row.recommendedRoute;
       const rootStep = () => {
-        if (!needsRoot(row, routeId)) return;
+        if (!needsRoot(row, routeId) || (picks.skipped || []).includes(id)) return;
         const family = familyOf(pickScope(row, inventory, picks, routeId));
         if (asked.has(family)) return;
         asked.add(family);

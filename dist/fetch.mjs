@@ -1083,6 +1083,7 @@ function restartLine(apps, claudeText, afterFetch = false) {
 // scripts/apply/constants.ts
 var FETCH_LIMIT_MS = 18e5;
 var KILL_AFTER_MS = 5e3;
+var CURSOR_STAYS = "Cursor's entry stays; its next start in Cursor tries again";
 
 // scripts/apply/fetch.ts
 var VERSION = 1;
@@ -1195,17 +1196,18 @@ async function runFetchJob(job, { env = process.env, runFetch = realFetch, start
     const stepNumber = i + 1;
     const stepEnv = { ...env };
     for (const [variableName, value] of Object.entries(step.env || {})) stepEnv[variableName] = expandedText(value, env);
+    const cursorOnly = step.app === "cursor";
     log(`${stepNumber}. ...    fetching ${step.what} for '${step.name}'`);
     const startedAt = Date.now();
     const result = runFetch(step.argv, { cwd, env: stepEnv });
     if (result.error || result.status !== 0) {
       const why = result.error ? result.error.message : `exit ${result.status}: ${`${result.stderr || ""}${result.stdout || ""}`.trim().split("\n").slice(-2).join(" | ")}`;
-      warn(stepNumber, `could not fetch ${step.what} for '${step.name}' (${why}) - the registration stays; its first start fetches it and may time out once`);
+      const after = cursorOnly ? CURSOR_STAYS : "the registration stays; its first start fetches it and may time out once";
+      warn(stepNumber, `could not fetch ${step.what} for '${step.name}' (${why}) - ${after}`);
       continue;
     }
     report.fetched.push(step.what);
     log(`${stepNumber}. ok     ${step.what} is in the cache (${Math.round((Date.now() - startedAt) / 1e3)}s)`);
-    const cursorOnly = step.app === "cursor";
     const folder = step.from || cwd;
     const entry = !step.scope ? void 0 : cursorOnly ? cursorEntryOf(step.name, step.scope, { platform: process.platform, project: folder, env }) : readRegistration(step.name, step.scope, folder, env);
     if (!entry || !entry.command) {
@@ -1247,7 +1249,7 @@ async function runFetchJob(job, { env = process.env, runFetch = realFetch, start
         const was = replaced !== null ? `serena's first start left ${FOLDER_KEY} at ${replaced} - ` : keyWasThere ? `serena's first start dropped ${FOLDER_KEY} - ` : "";
         if (folder2.changed) log(`${stepNumber}. ok     ${was}serena: project folders set to ${home}/projects`);
       }
-    } else warn(stepNumber, `'${step.name}' did not answer its first start (${startResult.why}) - the registration stays; its first session start tries again`);
+    } else warn(stepNumber, `'${step.name}' did not answer its first start (${startResult.why}) - ${cursorOnly ? CURSOR_STAYS : "the registration stays; its first session start tries again"}`);
   }
   report.status = serverStatus(job.check, { cwd, env, runCli, log });
   const done = report.warnings.length ? `Done, with ${report.warnings.length} warning${report.warnings.length > 1 ? "s" : ""}.` : "Done.";

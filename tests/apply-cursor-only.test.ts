@@ -319,8 +319,7 @@ test('every route offered for Cursor only reads back with its own route', async 
     for (const { row, route } of offered)
         await t.test(`${row} ${route}`, inWorld((w) =>
         {
-            const planned = planReal(w, { picks: { [row]: { route, name: 'c' } }, clients: CURSOR }, { errors: true });
-            if (planned.errors.length) return;
+            const planned = planReal(w, { picks: { [row]: { route, name: 'c' } }, clients: CURSOR });
             const { report, text } = applyIn(w, planned);
             assert.strictEqual(report.failed, null, text);
             assert.deepStrictEqual(readBackOf(text), [`  ok  c - ${planned.expect[0]?.scope} scope, ${route} route, in Cursor`], text);

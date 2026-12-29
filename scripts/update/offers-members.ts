@@ -40,7 +40,7 @@ export function cursorSyncOffers(context: UpdateCtx, out: UpdateCheck): void
             if (deepEqual(held, listed)) continue;
             const from = pinnedVersion(copy, packageSpec.name);
             const at = path.relative(context.project, member.folder) || member.folder;
-            if (!from || !isBehindCopy(held, listed)) { out.skipped.push(`${server.name} (${server.scope}): Cursor's copy in ${file} differs from the list - not checked; /alfred-tools:fix settles it`); continue; }
+            if (!from || !isBehindCopy(held, listed)) { out.skipped.push(`${server.name} (${server.scope}): Cursor's copy in ${file} differs from the list - not checked; run /alfred-tools:fix in ${member.folder}`); continue; }
             out.offers.push({ kind: 'cursor-sync', id: `cursor-sync:${server.name}~${server.scope}:${member.folder}`, name: server.name, scope: server.scope, row: server.row, family: 'project', list: list.file, file, folder: member.folder, server, package: packageSpec.name, from, to, cutoff: String(server.cursorEntry.env?.npm_config_before ?? ''), old: copy, entry: server.cursorEntry, group: 'mcp', label: `${server.name} (${server.scope}, Cursor, ${at})` });
         }
     }
