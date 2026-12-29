@@ -2,6 +2,7 @@
 // does not have them. A reader that shows or changes them asks here; every other reader stays Claude Code's.
 import { serverKey } from '../mcps-list/mcps-list.ts';
 import { familyOf } from '../entries/locations.ts';
+import { isManaged } from './fingerprint.ts';
 import type { ServerEntry } from '../core/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { InvList, Inventory, InvRegistration } from './types.ts';
@@ -41,6 +42,24 @@ export const managedServers = (inventory: Inventory): InvRegistration[] => [...i
 // The Cursor-only servers with the entry Cursor runs: a hosted keyed route's bridge form names files the list's entry
 // does not.
 export const cursorOnlyRuns = (inventory: Pick<Inventory, 'registrations' | 'lists'>): InvRegistration[] => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
+
+// Cursor's copy of each server set up for both apps, where Claude Code's registration is one the plugin manages: the
+// registration with the entry Cursor runs.
+export function cursorCopyRuns(inventory: Pick<Inventory, 'registrations' | 'lists'>): InvRegistration[]
+{
+    const managed = new Map(inventory.registrations.filter(isManaged).map((registration) => [serverKey(registration), registration]));
+    const copies = new Map<string, InvRegistration>();
+    for (const list of Object.values(inventory.lists ?? {}).filter(isUsable))
+    {
+        for (const server of list.servers)
+        {
+            const registration = managed.get(serverKey(server));
+            if (!registration || !server.clients.includes('claude') || !server.clients.includes('cursor')) continue;
+            copies.set(serverKey(server), { ...registration, entry: server.cursorEntry ?? server.entry });
+        }
+    }
+    return [...copies.values()];
+}
 
 // Is a finding on a server set up for Cursor only? By its name and scope, or `onCursorOnly` where its name is a file that
 // only such servers use. Not by a finding's `cursorOnly`: that says only Cursor's copy is behind (token-sync).

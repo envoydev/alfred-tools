@@ -370,3 +370,10 @@ export interface MovedChanges
     refused: { file: string; why: string }[];
     own: string[];
 }
+
+// A server whose npx download fix looks at, with the app that runs this entry of it.
+export interface NpxServer
+{
+    app: 'claude' | 'cursor';
+    registration: InvRegistration;
+}

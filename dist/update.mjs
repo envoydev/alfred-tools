@@ -2491,6 +2491,18 @@ function asRegistrations(inventory, entryOf) {
 }
 var managedServers = (inventory) => [...inventory.registrations, ...asRegistrations(inventory, (server) => server.entry)];
 var cursorOnlyRuns = (inventory) => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
+function cursorCopyRuns(inventory) {
+  const managed = new Map(inventory.registrations.filter(isManaged).map((registration) => [serverKey(registration), registration]));
+  const copies = /* @__PURE__ */ new Map();
+  for (const list of Object.values(inventory.lists ?? {}).filter(isUsable)) {
+    for (const server of list.servers) {
+      const registration = managed.get(serverKey(server));
+      if (!registration || !server.clients.includes("claude") || !server.clients.includes("cursor")) continue;
+      copies.set(serverKey(server), { ...registration, entry: server.cursorEntry ?? server.entry });
+    }
+  }
+  return [...copies.values()];
+}
 function onCursorOnlyServer(inventory) {
   const keys = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
   return ({ onCursorOnly, name, scope }) => Boolean(onCursorOnly) || scope !== null && keys.has(serverKey({ name, scope }));
@@ -7309,33 +7321,37 @@ function npmCacheOf(context, registration, memo) {
   memo.set("cache", cache);
   return cache;
 }
-var startsHere = (context, registration) => isManaged(registration) && registration.approval !== "rejected" && !(registration.scope === "inherited" && registration.shadowed) && registration.rowId !== null && fixRowOf(context, "npx-cache-entry").tool.includes(registration.rowId);
-var npxServers = (context) => [
-  ...context.inventory.registrations.filter((registration) => startsHere(context, registration)),
-  // every Cursor-only server, whatever its row: a hosted keyed one's bridge runs mcp-remote through npx
-  ...cursorOnlyRuns(context.inventory)
-];
+var startsInClaude = (registration) => isManaged(registration) && registration.approval !== "rejected" && !(registration.scope === "inherited" && registration.shadowed);
+var onListedRow = (context, registration) => registration.rowId !== null && fixRowOf(context, "npx-cache-entry").tool.includes(registration.rowId);
+function npxServers(context) {
+  const copies = cursorCopyRuns(context.inventory);
+  const both = new Set(copies.map((copy) => serverKey(copy)));
+  const claude = context.inventory.registrations.filter((registration) => startsInClaude(registration) && (onListedRow(context, registration) || both.has(serverKey(registration))));
+  const cursor = [...copies, ...cursorOnlyRuns(context.inventory)];
+  return [...claude.map((registration) => ({ app: "claude", registration })), ...cursor.map((registration) => ({ app: CURSOR_APP.written, registration }))];
+}
 function npxCacheEntryDetect(context) {
   const pathApi = pathFor(context.platform);
   const memo = /* @__PURE__ */ new Map();
   const broken = /* @__PURE__ */ new Map();
-  for (const registration of npxServers(context)) {
-    if (launcher(registration.entry) !== "npx" && !bridgeParts(registration.entry)) continue;
+  for (const user of npxServers(context)) {
+    const { registration } = user;
+    if (launcher(registration.entry) !== "npx" && !bridgeParts(registration.entry) && !clientNameParts(registration.entry)) continue;
     const step = fetchStep(registration.name, registration.entry, registration.rowId);
     if (!step) continue;
     const cache = npmCacheOf(context, registration, memo);
     if (!cache) continue;
     const folder = pathApi.join(cache, "_npx", crypto.createHash("sha512").update(step.what).digest("hex").slice(0, 16));
     const known = broken.get(folder);
-    if (known) known.users.push(registration);
-    else if (context.machine.exists(folder) && !context.machine.exists(pathApi.join(folder, "package.json"))) broken.set(folder, { what: step.what, users: [registration] });
+    if (known) known.users.push(user);
+    else if (context.machine.exists(folder) && !context.machine.exists(pathApi.join(folder, "package.json"))) broken.set(folder, { what: step.what, users: [user] });
   }
   return [...broken].flatMap(([folder, { what, users }]) => {
     const [first] = users;
     if (!first) return [];
-    const apps = users.some((user) => user.cursorOnly) ? [...new Set(users.map((user) => user.cursorOnly ? CURSOR_APP.written : "claude"))] : null;
-    const where2 = users.every((user) => user.cursorOnly) ? " in Cursor" : "";
-    return [finding("npx-cache-entry", first, `npx's cache folder for ${what}, ${folder}, has no package.json - every start${where2} fails with ENOENT until it is removed`, { proposal: { path: folder, what }, ...apps ? { apps } : {} })];
+    const apps = users.some((user) => user.app === CURSOR_APP.written) ? [...new Set(users.map((user) => user.app))] : null;
+    const where2 = users.every((user) => user.app === CURSOR_APP.written) ? " in Cursor" : "";
+    return [finding("npx-cache-entry", first.registration, `npx's cache folder for ${what}, ${folder}, has no package.json - every start${where2} fails with ENOENT until it is removed`, { proposal: { path: folder, what }, ...apps ? { apps } : {} })];
   });
 }
 function npxCacheEntryFix(finding2, context) {
@@ -7347,10 +7363,12 @@ function npxCacheEntryFix(finding2, context) {
   } catch (caught) {
     return { ok: false, detail: `could not remove ${folder}: ${errorMessage(caught)}` };
   }
-  const registration = npxServers(context).find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope);
-  const step = registration ? fetchStep(registration.name, registration.entry, registration.rowId) : null;
-  const where2 = registration && registration.scope === "inherited" ? { scope: "project", from: registration.from } : { scope: registration?.scope, ...registration?.cursorOnly ? { app: CURSOR_APP.written } : {} };
-  return { ok: true, detail: `removed ${folder} - npx installs ${fieldOf(finding2, "proposal").what} into it again`, fetch: step ? { ...step, ...where2 } : null };
+  const what = proposalOf(finding2, "what");
+  const stepOf = ({ registration }) => fetchStep(registration.name, registration.entry, registration.rowId);
+  const server = npxServers(context).find((candidate) => candidate.registration.name === finding2.name && candidate.registration.scope === finding2.scope && stepOf(candidate)?.what === what);
+  const step = server ? stepOf(server) : null;
+  const where2 = server && server.registration.scope === "inherited" ? { scope: "project", from: server.registration.from } : { scope: server?.registration.scope, ...server?.app === CURSOR_APP.written ? { app: CURSOR_APP.written } : {} };
+  return { ok: true, detail: `removed ${folder} - npx installs ${what} into it again`, fetch: step ? { ...step, ...where2 } : null };
 }
 
 // scripts/fix/keys.ts

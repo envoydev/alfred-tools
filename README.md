@@ -109,8 +109,9 @@ outside the roots is yours and left alone.
   confirm. Run it after moving a project, or when a server will not start; after a plugin upgrade,
   `/alfred-tools:update` runs the checks that move what an older version wrote. It names the app to restart. For a
   Cursor-only server it covers the files the server runs, a broken npx download, its copy in Cursor's file, the key,
-  sign-in, moved-root and moved-project checks; most other checks read Claude Code's registrations. A project folder
-  you renamed or moved is repaired by running fix or update in it.
+  sign-in, moved-root and moved-project checks; most other checks read Claude Code's registrations. The npx download
+  check also reads Cursor's copy of a server set up for both apps. A project folder you renamed or moved is repaired
+  by running fix or update in it.
 - **`/alfred-tools:update`** brings installed plugins, pinned servers, the key helper, the URL bridge and serena's
   context file up to date when they are behind, offering only releases at least 7 days old. It also moves the servers an
   older version of this plugin set up to the way it passes data now: a key read from `.mcps-secrets` instead of the
