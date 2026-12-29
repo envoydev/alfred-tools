@@ -7571,6 +7571,11 @@ var MAX_LINE_BYTES = 4 * 1024 * 1024;
 // scripts/plan/asks-tool.ts
 var CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? "" : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
 
+// scripts/plan/asks-other-constants.ts
+var BOTH_APPS = { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] };
+var CLAUDE_ONLY = { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] };
+var CURSOR_ONLY = { label: "Cursor only", description: "each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files", value: ["cursor"] };
+
 // scripts/plan/asks-other.ts
 function cursorNameQuestion({ file, name, sameRow }) {
   const replace = { label: "Replace it with the plugin's", description: "Cursor gets the same entry as Claude Code; the old one is dropped, not saved", value: "replace" };
@@ -7614,12 +7619,10 @@ function cursorOfferQuestion(root2, serverCount, signIns = []) {
 function serversIn3(serverCount, root2) {
   return serverCount === 1 ? `1 server in ${root2} is` : `${serverCount} servers in ${root2} are`;
 }
-var CLIENTS = [
-  { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
-  { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] }
-];
-function clientsOptions(firstIsCursor) {
-  const options = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
+function clientsOptions(cursorThere, has = null) {
+  const order = [...cursorThere ? [BOTH_APPS, CLAUDE_ONLY] : [CLAUDE_ONLY, BOTH_APPS], CURSOR_ONLY];
+  const now = has && order.find((choice) => choice.value.length === has.length && choice.value.every((app) => has.includes(app)));
+  const options = markFirst(now ? [now, ...order.filter((choice) => choice !== now)] : order);
   return { options: options.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options.map((option) => [option.label, option.value])) };
 }
 function clientsQuestion(found) {

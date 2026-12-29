@@ -1,7 +1,7 @@
 // One MCP pick's checks: the registration it changes, its route, scope and name, and the notes on the row's other copies.
 import { currentOf } from '../../entries/entry.ts';
 import { nameProblem } from '../../entries/names.ts';
-import { scopesFor, isCursorOnly, isStdioRoute, ALL_SCOPES } from '../asks-keys.ts';
+import { scopesFor, scopeLimits, isCursorOnly, isStdioRoute, ALL_SCOPES } from '../asks-keys.ts';
 import { appsOf, managedServers } from '../../inventory/cursor-only.ts';
 import * as roots from '../../roots/roots.ts';
 import { familyOf } from '../../entries/locations.ts';
@@ -58,7 +58,7 @@ export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Invento
     const route = routeId ? row.routes[routeId] : undefined;
     if (!routeId || !route) return refuse(out, `${row.id}: no ${routeId} route (routes: ${Object.keys(row.routes).join(', ')})`);
     // a fresh pick's scope: the recommended one (spec D5, F2)
-    const limits: ScopeLimits = { clients, now: current && target ? { scope: current.scope, clients: listedClients, keyed: Boolean(current.token) } : null };
+    const limits = scopeLimits(clients, current, listedClients);
     const scope = scopeOf(row, pick.scope, { route: routeId, current, limits });
     if (!ALL_SCOPES.includes(scope)) return refuse(out, `${row.id}: unknown scope '${scope}'`);
     if (isCursorOnly(clients))

@@ -4,6 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { recordStep } from '../scripts/plan/record.ts';
 import { advanceTo, answersFor, installed, inv, MAC, record, recorded, start, stepOf } from './record-helpers.ts';
+import { emptyInventory, inWorld, planIn, rootsOf, setUp } from './cursor-only-helpers.ts';
+import { planOptions } from './plan-helpers.ts';
+import { plan } from '../scripts/plan/plan.ts';
 import type { State } from './record-helpers.ts';
 import type { PickAnswer } from '../scripts/plan/types.ts';
 
@@ -160,7 +163,7 @@ test('a configure walk that keeps everything writes no change entry', () => {
     const { state, key } = target('gitlab', { scope: 'user', token: false });
     const next = advanceTo(start(state.inventory, { targets: [key] }), 'done');
     assert.deepStrictEqual(next.answers, { existing: { [key]: 'manage' } });
-    assert.deepStrictEqual(next.picks.done, [`${key}:own`, `${key}:questions`, `${key}:clients`]);
+    assert.deepStrictEqual(next.picks.done, [`${key}:own`, `${key}:clients`, `${key}:questions`]);
 });
 
 test('a configure target with no current folder writes its first location', () => {
@@ -176,3 +179,43 @@ test('a configure target with no current folder writes its first location', () =
     const next = record(questions);
     assert.deepStrictEqual(next.answers.change?.[key], { row: 'playwright-chrome', location: { side: 'project' } });
 });
+
+// spec AC7: every recommended answer of a walk that ends Cursor only gives a plan with no error
+test('recommended answers end in a plan with no error: a Cursor-only server kept as it is', inWorld((w) =>
+{
+    const inventory = setUp(w, [{ row: 'context7', name: 'c7', scope: 'project', apps: ['cursor'] }]);
+    const key = 'mcp:c7~project';
+    const done = advanceTo(start(inventory, { targets: [key] }), 'done');
+    assert.deepStrictEqual(done.picks.done![0], `${key}:clients`);
+    assert.deepStrictEqual(done.picks.apps, { [key]: ['cursor'] });
+    assert.deepStrictEqual(planIn(w, inventory, done.answers).errors, []);
+}));
+
+test('recommended answers end in a plan with no error: a Local context7 with its key on, moved to Cursor only', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () =>
+{
+    const { state, key } = target('context7', { route: 'local', scope: 'local', token: true });
+    const apps = record(advanceTo(state, `${key}:clients`), { [`clients-${key}`]: 'Cursor only' });
+    const questions = advanceTo(apps, `${key}:questions`);
+    const call = stepOf(questions).step.call!;
+    assert.deepStrictEqual(call.find((question) => question.id === 'scope-context7')!.options.map((option) => option.label), ['Global (Recommended)', 'Project']);
+    assert.strictEqual(call.find((question) => question.id === 'token-context7')!.options[0]!.label, 'Use a key from .mcps-secrets (Recommended)');
+    const done = advanceTo(questions, 'done');
+    const made = plan(done.inventory, done.answers, planOptions('/Users/me'));
+    assert.deepStrictEqual(made.errors, []);
+    assert.ok(made.steps.some((step) => step.op === 'cursor-write'));
+});
+
+test('recommended answers end in a plan with no error: github local installed for Cursor only', inWorld((w) =>
+{
+    const inventory = emptyInventory(w);
+    const clients = record(start(inventory, { rows: ['github'] }), { clients: 'Cursor only' });
+    const route = advanceTo(record(clients, { settings: 'Set github up' }), 'github:route');
+    const done = advanceTo(record(route, { 'route-github': 'Local' }), 'done');
+    assert.strictEqual(done.answers.picks?.['github']?.route, 'local');
+    assert.ok(done.picks.done?.includes('root:global') && !done.picks.done.includes('root:project'), String(done.picks.done));
+    const made = planIn(w, inventory, done.answers);
+    assert.deepStrictEqual(made.errors, []);
+    const names = made.steps.filter((step) => step.op === 'ensure-key-name');
+    assert.ok(names.length > 0, 'the key name is written');
+    for (const step of names) assert.ok(JSON.stringify(step).includes(rootsOf(w).global), JSON.stringify(step));
+}));

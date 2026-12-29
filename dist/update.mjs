@@ -4067,6 +4067,9 @@ function heldKey(entry, route) {
 }
 var isCursorOnly = (clients) => clients?.length === 1 && clients[0] === "cursor";
 var isStdioRoute = (route, routeId) => routeId !== "remote" && route !== void 0 && route.runtime !== "bridge";
+function scopeLimits(clients, current = null, has = []) {
+  return { clients, now: current?.scope ? { scope: current.scope, clients: has, keyed: Boolean(current.token) } : null };
+}
 function cursorScopes(route, stdio, now) {
   const optionalKey = stdio && route?.authMode === "optional-token";
   const keepsLocal = now?.scope === "local" && !(optionalKey && now.keyed);
@@ -4148,6 +4151,11 @@ function nameFor(row, name, current, context) {
   return name === "prefixed" ? perProjectName(row.name, context?.project) : name;
 }
 
+// scripts/plan/asks-other-constants.ts
+var BOTH_APPS = { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] };
+var CLAUDE_ONLY = { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] };
+var CURSOR_ONLY = { label: "Cursor only", description: "each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files", value: ["cursor"] };
+
 // scripts/plan/files/shapes.ts
 var isRegistration = (item) => "entry" in item;
 
@@ -4209,12 +4217,10 @@ function cursorOfferQuestion(root2, serverCount, signIns = []) {
 function serversIn3(serverCount, root2) {
   return serverCount === 1 ? `1 server in ${root2} is` : `${serverCount} servers in ${root2} are`;
 }
-var CLIENTS = [
-  { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
-  { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] }
-];
-function clientsOptions(firstIsCursor) {
-  const options = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
+function clientsOptions(cursorThere, has = null) {
+  const order = [...cursorThere ? [BOTH_APPS, CLAUDE_ONLY] : [CLAUDE_ONLY, BOTH_APPS], CURSOR_ONLY];
+  const now = has && order.find((choice) => choice.value.length === has.length && choice.value.every((app) => has.includes(app)));
+  const options = markFirst(now ? [now, ...order.filter((choice) => choice !== now)] : order);
   return { options: options.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options.map((option) => [option.label, option.value])) };
 }
 function clientsQuestion(found) {
@@ -9333,7 +9339,7 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
   const routeId = pick.route || (current ? current.route : row.recommendedRoute);
   const route = routeId ? row.routes[routeId] : void 0;
   if (!routeId || !route) return refuse(out, `${row.id}: no ${routeId} route (routes: ${Object.keys(row.routes).join(", ")})`);
-  const limits = { clients, now: current && target ? { scope: current.scope, clients: listedClients, keyed: Boolean(current.token) } : null };
+  const limits = scopeLimits(clients, current, listedClients);
   const scope = scopeOf(row, pick.scope, { route: routeId, current, limits });
   if (!ALL_SCOPES.includes(scope)) return refuse(out, `${row.id}: unknown scope '${scope}'`);
   if (isCursorOnly(clients)) {

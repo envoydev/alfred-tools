@@ -1,8 +1,8 @@
 // The other questions: a tool's own ask, remove, Cursor, drift, the apps, and the static ones.
-import { RECOMMENDED_SUFFIX, keyStateOf, markFirst } from './asks-keys.ts';
+import { RECOMMENDED_SUFFIX, isCursorOnly, isStdioRoute, keyStateOf, markFirst } from './asks-keys.ts';
 import { installedItems, packed } from './asks-picks.ts';
 import { scopeQuestion, nameQuestion, scopeOrder, nameFor } from './asks-tool.ts';
-import { DEFAULT_HOST_DESCRIPTION, REWIND_ANOTHER, REWIND_MAX_OPTIONS } from './asks-other-constants.ts';
+import { BOTH_APPS, CLAUDE_ONLY, CURSOR_ONLY, DEFAULT_HOST_DESCRIPTION, REWIND_ANOTHER, REWIND_MAX_OPTIONS } from './asks-other-constants.ts';
 import { LABEL, PREFIX, WALK_QUESTION } from './record-constants.ts';
 import { recordedPicks } from './record.ts';
 import { locationQuestion } from './asks-location.ts';
@@ -19,10 +19,11 @@ import type { Asked, DriftAsk, LocationAnswer, Picks, Question, QuestionOption, 
 // `scope` and `name`, else the recommended scope and the name it has now or the original) and one tool-specific extra,
 // and `answers` maps each location label to its entry; `only` is the location when one place is left and none is
 // asked. Any other row has `first` null and asks scope, name and its extra in one call, as before.
-export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = null, name = null, current = null, context: context = null, copyOf = [] }: ToolOpts = {}): ToolAsk
+export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = null, name = null, current = null, context: context = null, copyOf = [], limits }: ToolOpts = {}): ToolAsk
 {
     const routeId = route || (current && current.route) || row.recommendedRoute;
-    const scopeAsk = scopeQuestion(row, { route: routeId, current, copyOf, context: context });
+    const scopeAsk = scopeQuestion(row, { route: routeId, current, copyOf, limits });
+    const cursorOnly = isCursorOnly(limits?.clients);
     const nameAsk = nameQuestion(row, inventory, { current, copyOf, context: context });
     const located = Boolean(row.locations && context);
     const asked = [scopeAsk, nameAsk].filter((ask): ask is Question => ask !== null);
@@ -32,7 +33,7 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
     // 'keep' where the folder it uses now cannot stay)
     let only: LocationAnswer | null = null;
     // the scope the questions are built for: the one asked first, else the recommended one
-    const at = context ? scope || scopeOrder(row, { route: routeId, current, copyOf, context: context })[0] || (current && current.scope) : scope;
+    const at = context ? scope || scopeOrder(row, { route: routeId, current, copyOf, limits })[0] || (current && current.scope) : scope;
     if (located && context)
     {
         const locationAsk = locationQuestion(row, inventory, { scope: required(at, `${row.id}: no scope to build its location question for`), name: nameFor(row, name, current, context), current, copyOf, context: context });
@@ -82,8 +83,10 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         });
     }
     // an optional key (spec D5, F2): asked at every scope but for a stdio route at project scope, which runs keyless; the
-    // key first at install, what the registration has now first at configure
-    if (catalogRoute.authMode === 'optional-token' && !(routeId !== 'remote' && at === 'project'))
+    // key first at install, what the registration has now first at configure. For Cursor only, Local is the project's
+    // file too, so a server that stays there runs keyless
+    const runsKeyless = (at === 'project' && routeId !== 'remote') || (cursorOnly && at === 'local' && isStdioRoute(catalogRoute, routeId));
+    if (catalogRoute.authMode === 'optional-token' && !runsKeyless)
     {
         const keyState = keyStateOf(row, routeId, context, at || 'user');
         const file = keyState && keyState.files[0];
@@ -91,13 +94,16 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         // a stdio key at local or global scope starts through the launcher (pick/entry.ts); a plain entry that holds its key
         // keeps it written in
         const plainKeyed = Boolean(sameRoute && current && current.token && current.entry && launcherParts(current.entry) === null);
-        const useKey = catalogRoute.helper
+        // Cursor reads no helper: its copy of a hosted keyed route starts through the bridge
+        const useKey = catalogRoute.helper && cursorOnly
+            ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-bridge.js reads it${file ? ` from ${file}` : ''} each time the server starts - Cursor's file holds its name, never the key${hint}` }
+            : catalogRoute.helper
             ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-headers.js reads it each time Claude Code connects${file ? `, from ${file} first` : ''} - never written into the registration${hint}` }
             : launcherRoute(catalogRoute, routeId, at || 'user') && !plainKeyed
                 ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-bridge.js reads it from ${file || '.mcps-secrets'} each time the server starts - the registration holds its name, never the key` }
                 : { label: `${LABEL.useKey} from .mcps-secrets`, description: `the apply writes it into the registration from ${file || '.mcps-secrets'}, never printed` };
         const noKey = catalogRoute.keyless === 'oauth'
-            ? { label: 'Sign in with OAuth', description: 'run /mcp once in a session to log in' }
+            ? { label: 'Sign in with OAuth', description: cursorOnly ? 'your browser opens to log in when Cursor first starts the server' : 'run /mcp once in a session to log in' }
             : { label: 'No key - lower rate limits', description: 'works anonymously' };
         questions.push({
             id: `${PREFIX.token}${row.id}`, header: 'API key', multiSelect: false, question: `${row.label}: send an API key?`,
@@ -183,15 +189,14 @@ export function serversIn(serverCount: number | string, root: string): string
     return serverCount === 1 ? `1 server in ${root} is` : `${serverCount} servers in ${root} are`;
 }
 
-// The apps a server is set up for (spec D3). Install asks once a run, 'Claude Code and Cursor' recommended when Cursor is
-// found; configure asks per server, what the list entry has now first.
-const CLIENTS = [
-    { label: 'Claude Code and Cursor', description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ['claude', 'cursor'] },
-    { label: 'Claude Code only', description: 'Cursor is left as it is', value: ['claude'] },
-];
-function clientsOptions(firstIsCursor: boolean): { options: QuestionOption[]; answers: Record<string, string[]> }
+// The apps a server is set up for (spec D2). Install asks once a run, 'Claude Code and Cursor' recommended when Cursor is
+// found; configure asks per server, what it has now first.
+// `has`: the apps the server is in now, listed first; none for an install, which goes by whether Cursor is found
+function clientsOptions(cursorThere: boolean, has: string[] | null = null): { options: QuestionOption[]; answers: Record<string, string[]> }
 {
-    const options = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
+    const order = [...(cursorThere ? [BOTH_APPS, CLAUDE_ONLY] : [CLAUDE_ONLY, BOTH_APPS]), CURSOR_ONLY];
+    const now = has && order.find((choice) => choice.value.length === has.length && choice.value.every((app) => has.includes(app)));
+    const options = markFirst(now ? [now, ...order.filter((choice) => choice !== now)] : order);
     return { options: options.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options.map((option) => [option.label, option.value])) };
 }
 export function clientsQuestion(found: boolean): Asked<string[]>
@@ -199,10 +204,11 @@ export function clientsQuestion(found: boolean): Asked<string[]>
     const { options, answers } = clientsOptions(found);
     return { question: { id: WALK_QUESTION.clients, header: 'Apps', multiSelect: false, question: 'Which apps should these servers be set up for?', options }, answers };
 }
-// configure: `current` is the list entry's clients (none listed yet: Claude Code only)
+// configure: `current` is the apps the server is in now
 export function targetClientsQuestion(key: string, name: string, current: string[] | null | undefined): Asked<string[]>
 {
-    const { options, answers } = clientsOptions((current || []).includes('cursor'));
+    const has = current ?? ['claude'];
+    const { options, answers } = clientsOptions(has.includes('cursor'), has);
     return { question: { id: `${PREFIX.clients}${key}`, header: 'Apps', multiSelect: false, question: `Set up ${name} for which apps?`, options }, answers };
 }
 

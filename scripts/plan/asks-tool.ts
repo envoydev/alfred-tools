@@ -1,18 +1,18 @@
 // One tool's questions: its route, scope and name, and configure's change questions.
 import path from 'node:path';
-import { keyOf, fromHere } from '../inventory/inventory.ts';
+import { keyOf, fromHere, installedOf } from '../inventory/inventory.ts';
 import { pinOf } from '../inventory/table.ts';
-import { ROUTE_WORD, RECOMMENDED_SUFFIX, recommendedScope, scopesFor, SCOPE_ORDER, PARENT_HELPER_IN_CHILD, SCOPE_LABEL, scopeText, capitalized, isCursorOnly } from './asks-keys.ts';
+import { ROUTE_WORD, RECOMMENDED_SUFFIX, recommendedScope, scopesFor, SCOPE_ORDER, PARENT_HELPER_IN_CHILD, SCOPE_LABEL, scopeText, capitalized, isCursorOnly, scopeLimits } from './asks-keys.ts';
 import { installedItems, rootInUse, packed } from './asks-picks.ts';
 import * as existingServers from '../inventory/existing.ts';
 import * as roots from '../roots/roots.ts';
 import { LABEL, PREFIX } from './record-constants.ts';
-import { CHILD_FOLDER_REMEDY, EDGE_DASHES, MAX_NAME_LENGTH, MAX_OPTIONS, NAME_UNSAFE_RUN, PROJECT_NAME_FALLBACK, ROOT_LABEL, ROOT_MOVES } from './constants.ts';
+import { CHILD_FOLDER_REMEDY, CURSOR_SCOPE_TEXT, EDGE_DASHES, MAX_NAME_LENGTH, MAX_OPTIONS, NAME_UNSAFE_RUN, PROJECT_NAME_FALLBACK, ROOT_LABEL, ROOT_MOVES } from './constants.ts';
 import { required } from './required.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Current } from '../entries/types.ts';
 import type { Installed, Inventory } from '../inventory/types.ts';
-import type { AskCtx, Question, ScopeLimits, ToolOpts } from './types.ts';
+import type { AskCtx, Picks, Question, ScopeLimits, ToolOpts } from './types.ts';
 
 // The configure pick: one option per installed registration, then the servers left on their own, then one per root
 // folder in use (spec D7, R3). `keys` maps each label to the key the answers use (`mcp:<name>~<scope>`, `root:<family>`).
@@ -109,6 +109,12 @@ export function scopeOf(row: CatalogRow, asked: string | null | undefined, optio
     return required(scopeOrder(row, options)[0], `${row.id}: its ${routeId} route offers no scope`);
 }
 
+// The scope an install pick will have, for the apps answered: what the walk asks its root and key name for.
+export function pickScope(row: CatalogRow, inventory: Inventory, picks: Picks | null | undefined, routeId: string): string
+{
+    return scopeOf(row, picks?.scopes?.[row.id], { route: routeId, copyOf: installedOf(inventory, row.id), limits: scopeLimits(picks?.clients ?? ['claude']) });
+}
+
 // The scope a registration has that is no longer offered for its route (0.1.x put a stdio keyed route at project scope,
 // its key a ${VAR} from the shell): configure lists it last, as the scope it has now, and recommends another.
 const strandedScope = (row: CatalogRow, routeId: string, current: Partial<Current> | null | undefined) => (current && current.scope && !scopesFor(row, routeId).includes(current.scope) ? current.scope : null);
@@ -120,15 +126,21 @@ const STRANDED_TEXT = 'the scope it has now - it reads its key from the environm
 const CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? '' : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
 const hostedKeyed = (row: CatalogRow, routeId: string) => Boolean(row.routes && row.routes[routeId] && row.routes[routeId].helper && row.routes[routeId].runtime !== 'bridge');
 
-export function scopeQuestion(row: CatalogRow, { route, current = null, copyOf = [], context: context = null }: ToolOpts = {}): Question | null
+export function scopeQuestion(row: CatalogRow, { route, current = null, copyOf = [], limits }: ToolOpts = {}): Question | null
 {
     const routeId = route || (current && current.route) || row.recommendedRoute;
-    const order = scopeOrder(row, { route: routeId, current, copyOf, context: context });
+    const order = scopeOrder(row, { route: routeId, current, copyOf, limits });
     if (order.length < 2) return null;
+    const describe = (scope: string): string | undefined =>
+    {
+        if (isCursorOnly(limits?.clients)) return CURSOR_SCOPE_TEXT[scope];
+        if (scope === strandedScope(row, routeId, current)) return STRANDED_TEXT;
+        return `${scopeText(scope)}${scope === 'project' && hostedKeyed(row, routeId) ? CHILD_NO_KEY : ''}`;
+    };
     return {
         id: `${PREFIX.scope}${row.id}`, header: 'Scope', multiSelect: false,
         question: current ? `${row.label}: which scope? Another one moves '${current.name || row.label}' there; /alfred-tools:install adds a second copy instead.` : `${row.label}: which scope?`,
-        options: order.slice(0, MAX_OPTIONS).map((scope, i) => ({ label: `${SCOPE_LABEL[scope]}${i === 0 ? RECOMMENDED_SUFFIX : ''}`, description: scope === strandedScope(row, routeId, current) ? STRANDED_TEXT : `${scopeText(scope)}${scope === 'project' && hostedKeyed(row, routeId) ? CHILD_NO_KEY : ''}` })),
+        options: order.slice(0, MAX_OPTIONS).map((scope, i) => ({ label: `${SCOPE_LABEL[scope]}${i === 0 ? RECOMMENDED_SUFFIX : ''}`, description: required(describe(scope), `the scope '${scope}' has no description in the asks`) })),
     };
 }
 

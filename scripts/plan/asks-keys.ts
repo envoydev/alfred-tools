@@ -12,7 +12,7 @@ import { PREFIX, RECOMMENDED_SUFFIX } from './record-constants.ts';
 import { plainLabel } from './record-resolve.ts';
 import { required } from './required.ts';
 import type { Env, ServerEntry } from '../core/types.ts';
-import type { Machine } from '../entries/types.ts';
+import type { Current, Machine } from '../entries/types.ts';
 import type { CatalogRoute, CatalogRow } from '../catalog/types.ts';
 import type { AskCtx, Asked, HostedSettingsAnswer, KeyState, NameAt, ScopeLimits } from './types.ts';
 
@@ -212,6 +212,13 @@ export const isCursorOnly = (clients: string[] | null | undefined): boolean => c
 
 // A route that runs as a process on this machine with its key, if any, in its registration.
 export const isStdioRoute = (route: CatalogRoute | undefined, routeId: string): boolean => routeId !== 'remote' && route !== undefined && route.runtime !== 'bridge';
+
+// What scopesFor and scopeOf need of a pick: the apps answered, and what the server has now (`current`, in the apps
+// `has`) - none for an install. The plan and the walk build it here, so a question and the plan never disagree.
+export function scopeLimits(clients: string[], current: Partial<Current> | null = null, has: string[] = []): ScopeLimits
+{
+    return { clients, now: current?.scope ? { scope: current.scope, clients: has, keyed: Boolean(current.token) } : null };
+}
 
 // What a Cursor-only server is offered (spec D3): Cursor's two files are Project and Global. Local stays only for a
 // server already there, a keyed stdio route reaches Cursor at Global alone, and a server in both apps keeps its scope

@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import { resolveSkipTarget, rewindPick, skipPick } from '../scripts/plan/record.ts';
 import { rewindQuestion } from '../scripts/plan/asks-other.ts';
 import { sendsToOther } from './ask-texts.ts';
-import { advanceTo, inv, MAC, record, start } from './record-helpers.ts';
+import { advanceTo, installed, inv, MAC, record, start } from './record-helpers.ts';
 import type { State } from './record-helpers.ts';
 import type { Answers, Picks, RecordResult } from '../scripts/plan/types.ts';
 
@@ -227,4 +227,14 @@ test('a row id names the one configure target of that row, and is refused when s
     assert.deepStrictEqual(resolveSkipTarget({ rows: ['gitlab'] }, 'gitlab', rowOf), { pick: 'gitlab' });
     assert.deepStrictEqual(resolveSkipTarget(picks, 'sentry', rowOf), { refused: "'sentry' names 2 targets (mcp:s~user, mcp:s~local): skip one by its key" });
     assert.deepStrictEqual(resolveSkipTarget(picks, 'memory', rowOf), { refused: "'memory' is not a pick of this run" });
+});
+
+test('rewind drops the apps answer', () =>
+{
+    const registration = installed('gitlab', { scope: 'user' });
+    const key = `mcp:${registration.name}~user`;
+    const state = advanceTo(start(inv(MAC, { registrations: [registration] }), { targets: [key] }), 'done');
+    assert.deepStrictEqual(state.picks.apps, { [key]: ['claude'] });
+    const after = files(rewindPick(state.picks, state.answers, key));
+    assert.strictEqual(after.picks.apps?.[key], undefined);
 });

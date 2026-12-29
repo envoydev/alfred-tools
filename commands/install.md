@@ -117,16 +117,14 @@ second the settings question, then one tool's steps at a time. Until `next.id` i
 
 It records the answers and prints the next step; exit 2 names what to fix.
 
-The apps question is asked once a run, for every tool picked ('Claude Code and Cursor' is recommended when Cursor is
-found):
+The apps question is asked once a run, for every tool picked:
 
 ```ask clients
 Which apps should these servers be set up for?
 - 'Claude Code and Cursor (Recommended)' - each server is written to .mcp.json or your account and to Cursor's mcp.json
 - 'Claude Code only' - Cursor is left as it is
+- 'Cursor only' - each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files
 ```
-
-'Use the recommended settings' ends the walk at once, with every recommended answer.
 
 <!-- shared:typed-values -->
 
@@ -147,8 +145,7 @@ These labels are answered by a value typed next, one plain line each (see the Ru
 A bridge route (sentry's 'Bridge') asks one 'URL name' question per value its URL takes from `.mcps-secrets`, beside the
 key name. A URL value is a plain name the user writes in `.mcps-secrets`, never a key.
 
-macos-control also asks, in its keys step, 'Turn off the Shell tool' or 'Keep every tool', answered as printed (no typed
-value). The recommendation is Off, unless `~/.macos-mcp/config.toml` exists.
+macos-control's Shell question, in its keys step, takes no typed value.
 
 ## 5. Prerequisites
 

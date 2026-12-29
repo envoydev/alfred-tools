@@ -74,3 +74,11 @@ test('one list read for both families gives each Cursor-only server once', () =>
     assert.strictEqual(renderTable(inventory, catalog).split('c7 [remote, Cursor only]').length - 1, 1);
     assert.strictEqual(labelsOf(changeQuestions(inventory, catalog).calls).filter((label) => label.startsWith('c7 ')).length, 1);
 });
+
+test('the install pick says a server installed for every project is set up for Cursor only', () =>
+{
+    const inventory = inventoryFor(MAC, { pluginServers: [], lists: { project: null, global: listOf(listed({ scope: 'user' })) }, roots: usedRoots(null) });
+    assert.ok(labelsOf(pickQuestions(inventory, catalog)).includes('context7 (installed for every project as c7, for Cursor only)'));
+    const both = { ...inventory, registrations: [registrationOf('context7', 'user', ENTRY, 'context7', 'remote')] };
+    assert.ok(labelsOf(pickQuestions(both, catalog)).includes('context7 (installed for every project as context7; installed for every project as c7, for Cursor only)'));
+});

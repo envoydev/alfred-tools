@@ -183,6 +183,8 @@ function mapApps(run: Run, key: string | null, resolved: Resolved): Refusal | vo
         putTop(run, ['clients'], resolved.value);
         return;
     }
+    // beside the change: the next questions are built for the apps answered, an unchanged answer included
+    putPick(run, ['apps', key], resolved.value);
     putEntry(run, ['clients'], resolved.value, !sameSet(resolved.value, run.target?.current?.clients ?? []));
 }
 

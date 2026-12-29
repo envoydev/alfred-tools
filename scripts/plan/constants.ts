@@ -20,6 +20,13 @@ export const ROOT_TEXT: Record<Family, string> = {
     project: "Which folder holds this project's keys, key helper and tool data (project and local scope)?",
     global: 'Which folder holds the keys, key helper and tool data for every project (global scope)?',
 };
+// The scope question of a server set up for Cursor only (spec D3): Cursor's two files. One file serves Local and Project.
+export const CURSOR_SCOPE_TEXT: Record<string, string> = {
+    local: 'this project (.cursor/mcp.json in this folder, the one file Cursor has for Local and Project)',
+    project: ".cursor/mcp.json in this folder - Cursor's file for this project; it names this machine's paths, so a teammate's clone points at yours, and never holds a key",
+    user: "every project on this machine (Cursor's ~/.cursor/mcp.json)",
+};
+
 // A root folder in configure's pick (asks-tool.ts): its label, and what a move of it moves.
 export const ROOT_LABEL: Record<Family, string> = { project: 'Project root folder', global: 'Global root folder' };
 export const ROOT_MOVES: Record<Family, string> = { project: "this project's keys, key helper and tool data", global: 'the keys, key helper and tool data for every project' };
@@ -30,7 +37,7 @@ export const CHILD_FOLDER_REMEDY = 'start a session in the folder that holds `.m
 
 // The picks file's fields (files/shapes.ts): the lists of names, and the maps.
 export const PICKS_LISTS = ['rows', 'targets', 'done', 'clients', 'skipped'];
-export const PICKS_MAPS = ['routes', 'scopes', 'names', 'roots', 'existing', 'tokens', 'recorded'];
+export const PICKS_MAPS = ['routes', 'scopes', 'names', 'roots', 'existing', 'tokens', 'recorded', 'apps'];
 
 // The plan command's arguments (command.ts): the mode flags, the flags that take a value, the files a walk mode takes,
 // and the usage it prints with a refusal.

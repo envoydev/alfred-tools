@@ -2879,6 +2879,9 @@ function heldKey(entry, route) {
 }
 var isCursorOnly = (clients) => clients?.length === 1 && clients[0] === "cursor";
 var isStdioRoute = (route, routeId) => routeId !== "remote" && route !== void 0 && route.runtime !== "bridge";
+function scopeLimits(clients, current = null, has = []) {
+  return { clients, now: current?.scope ? { scope: current.scope, clients: has, keyed: Boolean(current.token) } : null };
+}
 function cursorScopes(route, stdio, now) {
   const optionalKey = stdio && route?.authMode === "optional-token";
   const keepsLocal = now?.scope === "local" && !(optionalKey && now.keyed);
@@ -2911,11 +2914,16 @@ var ROOT_TEXT = {
   project: "Which folder holds this project's keys, key helper and tool data (project and local scope)?",
   global: "Which folder holds the keys, key helper and tool data for every project (global scope)?"
 };
+var CURSOR_SCOPE_TEXT = {
+  local: "this project (.cursor/mcp.json in this folder, the one file Cursor has for Local and Project)",
+  project: ".cursor/mcp.json in this folder - Cursor's file for this project; it names this machine's paths, so a teammate's clone points at yours, and never holds a key",
+  user: "every project on this machine (Cursor's ~/.cursor/mcp.json)"
+};
 var ROOT_LABEL = { project: "Project root folder", global: "Global root folder" };
 var ROOT_MOVES = { project: "this project's keys, key helper and tool data", global: "the keys, key helper and tool data for every project" };
 var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
 var PICKS_LISTS = ["rows", "targets", "done", "clients", "skipped"];
-var PICKS_MAPS = ["routes", "scopes", "names", "roots", "existing", "tokens", "recorded"];
+var PICKS_MAPS = ["routes", "scopes", "names", "roots", "existing", "tokens", "recorded", "apps"];
 var MODE_FLAGS = { "--questions": "questions", "--record": "record", "--rewind": "rewind", "--skip": "skip" };
 var VALUE_FLAGS = { "--data": "data", "--connectors": "connectors", "--out": "out" };
 var WALK_FILES = 3;
@@ -2994,7 +3002,11 @@ function pickQuestions(inventory, catalog, existing = {}, connectors = null) {
       const user = have.filter((installed) => installed.scope === "user");
       const fromOf = (installed) => fromHere(inventory, required(installed.from, `${installed.name}: an inherited server is read with its folder`));
       const tags = inherited.map((installed) => `inherited from ${fromOf(installed)} as ${installed.name}, ${installed.approval}`);
-      if (user.length) tags.push(row.kind === "mcp" ? `installed for every project as ${user.map((installed) => installed.name).join(", ")}` : "installed for every project");
+      if (user.length && row.kind !== "mcp") tags.push("installed for every project");
+      for (const cursorOnly of row.kind === "mcp" ? [false, true] : []) {
+        const names = user.filter((installed) => Boolean(installed.cursorOnly) === cursorOnly).map((installed) => installed.name);
+        if (names.length) tags.push(`installed for every project as ${names.join(", ")}${cursorOnly ? ", for Cursor only" : ""}`);
+      }
       if (row.kind === "mcp") tags.push(...alsoProvided(inventory, row.id, connectors).map((provider) => provider.tag));
       const stays = [...user.length ? ["the one for every project"] : [], ...inherited.map((installed) => `the one inherited from ${fromOf(installed)}`)];
       const keep = `${stays.join(" and ")} ${stays.length > 1 ? "stay" : "stays"}${user.length ? "" : stays.length > 1 ? " in their folders" : " in its folder"}`;
@@ -3110,20 +3122,28 @@ function scopeOf(row, asked, options) {
   if (has && (!isCursorOnly(limits?.clients) || offered.includes(has))) return has;
   return required(scopeOrder(row, options)[0], `${row.id}: its ${routeId} route offers no scope`);
 }
+function pickScope(row, inventory, picks, routeId) {
+  return scopeOf(row, picks?.scopes?.[row.id], { route: routeId, copyOf: installedOf(inventory, row.id), limits: scopeLimits(picks?.clients ?? ["claude"]) });
+}
 var strandedScope = (row, routeId, current) => current && current.scope && !scopesFor(row, routeId).includes(current.scope) ? current.scope : null;
 var STRANDED_TEXT = "the scope it has now - it reads its key from the environment Claude Code starts with; a keyed local route is not offered here any more, as the committed .mcp.json carries no key";
 var CHILD_NO_KEY = PARENT_HELPER_IN_CHILD ? "" : `; a session started in a child folder connects without the key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`;
 var hostedKeyed = (row, routeId) => Boolean(row.routes && row.routes[routeId] && row.routes[routeId].helper && row.routes[routeId].runtime !== "bridge");
-function scopeQuestion(row, { route, current = null, copyOf = [], context = null } = {}) {
+function scopeQuestion(row, { route, current = null, copyOf = [], limits } = {}) {
   const routeId = route || current && current.route || row.recommendedRoute;
-  const order = scopeOrder(row, { route: routeId, current, copyOf, context });
+  const order = scopeOrder(row, { route: routeId, current, copyOf, limits });
   if (order.length < 2) return null;
+  const describe = (scope) => {
+    if (isCursorOnly(limits?.clients)) return CURSOR_SCOPE_TEXT[scope];
+    if (scope === strandedScope(row, routeId, current)) return STRANDED_TEXT;
+    return `${scopeText(scope)}${scope === "project" && hostedKeyed(row, routeId) ? CHILD_NO_KEY : ""}`;
+  };
   return {
     id: `${PREFIX2.scope}${row.id}`,
     header: "Scope",
     multiSelect: false,
     question: current ? `${row.label}: which scope? Another one moves '${current.name || row.label}' there; /alfred-tools:install adds a second copy instead.` : `${row.label}: which scope?`,
-    options: order.slice(0, MAX_OPTIONS).map((scope, i) => ({ label: `${SCOPE_LABEL[scope]}${i === 0 ? RECOMMENDED_SUFFIX : ""}`, description: scope === strandedScope(row, routeId, current) ? STRANDED_TEXT : `${scopeText(scope)}${scope === "project" && hostedKeyed(row, routeId) ? CHILD_NO_KEY : ""}` }))
+    options: order.slice(0, MAX_OPTIONS).map((scope, i) => ({ label: `${SCOPE_LABEL[scope]}${i === 0 ? RECOMMENDED_SUFFIX : ""}`, description: required(describe(scope), `the scope '${scope}' has no description in the asks`) }))
   };
 }
 var perProjectName = (rowName, project) => `${(project ? path15.basename(project).replace(NAME_UNSAFE_RUN, "-").replace(EDGE_DASHES, "") : "") || PROJECT_NAME_FALLBACK}-${rowName}`.slice(0, MAX_NAME_LENGTH);
@@ -3142,6 +3162,9 @@ function nameQuestion(row, inventory, { current = null, copyOf = [], context = n
 var DEFAULT_HOST_DESCRIPTION = "the hosted service";
 var REWIND_MAX_OPTIONS = 4;
 var REWIND_ANOTHER = "another";
+var BOTH_APPS = { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] };
+var CLAUDE_ONLY = { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] };
+var CURSOR_ONLY = { label: "Cursor only", description: "each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files", value: ["cursor"] };
 
 // scripts/plan/files/shapes.ts
 var isPicksFile = (value) => isRecord(value) && PICKS_LISTS.every((field) => value[field] === void 0 || isTextList(value[field])) && PICKS_MAPS.every((field) => value[field] === void 0 || isRecord(value[field])) && (value["walk"] === void 0 || typeof value["walk"] === "string");
@@ -3290,6 +3313,7 @@ function mapApps(run, key, resolved2) {
     putTop(run, ["clients"], resolved2.value);
     return;
   }
+  putPick(run, ["apps", key], resolved2.value);
   putEntry(run, ["clients"], resolved2.value, !sameSet(resolved2.value, run.target?.current?.clients ?? []));
 }
 function mapExclude(run, resolved2) {
@@ -3511,16 +3535,17 @@ function launcherForm(route, keyName, place, inner) {
 }
 
 // scripts/plan/asks-other.ts
-function toolAsk(row, inventory, { route, scope = null, name = null, current = null, context = null, copyOf = [] } = {}) {
+function toolAsk(row, inventory, { route, scope = null, name = null, current = null, context = null, copyOf = [], limits } = {}) {
   const routeId = route || current && current.route || row.recommendedRoute;
-  const scopeAsk = scopeQuestion(row, { route: routeId, current, copyOf, context });
+  const scopeAsk = scopeQuestion(row, { route: routeId, current, copyOf, limits });
+  const cursorOnly = isCursorOnly(limits?.clients);
   const nameAsk = nameQuestion(row, inventory, { current, copyOf, context });
   const located = Boolean(row.locations && context);
   const asked = [scopeAsk, nameAsk].filter((ask) => ask !== null);
   const questions = located ? [] : [...asked];
   let answers = {};
   let only = null;
-  const at2 = context ? scope || scopeOrder(row, { route: routeId, current, copyOf, context })[0] || current && current.scope : scope;
+  const at2 = context ? scope || scopeOrder(row, { route: routeId, current, copyOf, limits })[0] || current && current.scope : scope;
   if (located && context) {
     const locationAsk = locationQuestion(row, inventory, { scope: required(at2, `${row.id}: no scope to build its location question for`), name: nameFor(row, name, current, context), current, copyOf, context });
     if (locationAsk.question) questions.push(locationAsk.question);
@@ -3565,13 +3590,14 @@ function toolAsk(row, inventory, { route, scope = null, name = null, current = n
       options: host ? markFirst([{ label: `${LABEL.keep}${host}`, description: "the host it uses now" }, { label: param.default, description: DEFAULT_HOST_DESCRIPTION }]) : markFirst([{ label: param.default, description: DEFAULT_HOST_DESCRIPTION }, { label: LABEL.hostSelfManaged, description: "your own GitLab host name, asked next" }])
     });
   }
-  if (catalogRoute.authMode === "optional-token" && !(routeId !== "remote" && at2 === "project")) {
+  const runsKeyless = at2 === "project" && routeId !== "remote" || cursorOnly && at2 === "local" && isStdioRoute(catalogRoute, routeId);
+  if (catalogRoute.authMode === "optional-token" && !runsKeyless) {
     const keyState = keyStateOf(row, routeId, context, at2 || "user");
     const file = keyState && keyState.files[0];
     const hint = catalogRoute.helper && catalogRoute.helper.hint ? `; ${catalogRoute.helper.hint}` : "";
     const plainKeyed = Boolean(sameRoute && current && current.token && current.entry && launcherParts(current.entry) === null);
-    const useKey = catalogRoute.helper ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-headers.js reads it each time Claude Code connects${file ? `, from ${file} first` : ""} - never written into the registration${hint}` } : launcherRoute(catalogRoute, routeId, at2 || "user") && !plainKeyed ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-bridge.js reads it from ${file || ".mcps-secrets"} each time the server starts - the registration holds its name, never the key` } : { label: `${LABEL.useKey} from .mcps-secrets`, description: `the apply writes it into the registration from ${file || ".mcps-secrets"}, never printed` };
-    const noKey = catalogRoute.keyless === "oauth" ? { label: "Sign in with OAuth", description: "run /mcp once in a session to log in" } : { label: "No key - lower rate limits", description: "works anonymously" };
+    const useKey = catalogRoute.helper && cursorOnly ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-bridge.js reads it${file ? ` from ${file}` : ""} each time the server starts - Cursor's file holds its name, never the key${hint}` } : catalogRoute.helper ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-headers.js reads it each time Claude Code connects${file ? `, from ${file} first` : ""} - never written into the registration${hint}` } : launcherRoute(catalogRoute, routeId, at2 || "user") && !plainKeyed ? { label: `${LABEL.useKey} from .mcps-secrets`, description: `mcp-bridge.js reads it from ${file || ".mcps-secrets"} each time the server starts - the registration holds its name, never the key` } : { label: `${LABEL.useKey} from .mcps-secrets`, description: `the apply writes it into the registration from ${file || ".mcps-secrets"}, never printed` };
+    const noKey = catalogRoute.keyless === "oauth" ? { label: "Sign in with OAuth", description: cursorOnly ? "your browser opens to log in when Cursor first starts the server" : "run /mcp once in a session to log in" } : { label: "No key - lower rate limits", description: "works anonymously" };
     questions.push({
       id: `${PREFIX2.token}${row.id}`,
       header: "API key",
@@ -3629,12 +3655,10 @@ function cursorOfferQuestion(root2, serverCount, signIns = []) {
 function serversIn2(serverCount, root2) {
   return serverCount === 1 ? `1 server in ${root2} is` : `${serverCount} servers in ${root2} are`;
 }
-var CLIENTS = [
-  { label: "Claude Code and Cursor", description: "each server is written to .mcp.json or your account and to Cursor's mcp.json", value: ["claude", "cursor"] },
-  { label: "Claude Code only", description: "Cursor is left as it is", value: ["claude"] }
-];
-function clientsOptions(firstIsCursor) {
-  const options = markFirst(firstIsCursor ? CLIENTS : [...CLIENTS].reverse());
+function clientsOptions(cursorThere, has = null) {
+  const order = [...cursorThere ? [BOTH_APPS, CLAUDE_ONLY] : [CLAUDE_ONLY, BOTH_APPS], CURSOR_ONLY];
+  const now = has && order.find((choice) => choice.value.length === has.length && choice.value.every((app) => has.includes(app)));
+  const options = markFirst(now ? [now, ...order.filter((choice) => choice !== now)] : order);
   return { options: options.map(({ label, description }) => ({ label, description })), answers: Object.fromEntries(options.map((option) => [option.label, option.value])) };
 }
 function clientsQuestion(found) {
@@ -3642,7 +3666,8 @@ function clientsQuestion(found) {
   return { question: { id: WALK_QUESTION.clients, header: "Apps", multiSelect: false, question: "Which apps should these servers be set up for?", options }, answers };
 }
 function targetClientsQuestion(key, name, current) {
-  const { options, answers } = clientsOptions((current || []).includes("cursor"));
+  const has = current ?? ["claude"];
+  const { options, answers } = clientsOptions(has.includes("cursor"), has);
   return { question: { id: `${PREFIX2.clients}${key}`, header: "Apps", multiSelect: false, question: `Set up ${name} for which apps?`, options }, answers };
 }
 function rewindQuestion(picks, labelOf2) {
@@ -4648,7 +4673,7 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
   const routeId = pick.route || (current ? current.route : row.recommendedRoute);
   const route = routeId ? row.routes[routeId] : void 0;
   if (!routeId || !route) return refuse2(out, `${row.id}: no ${routeId} route (routes: ${Object.keys(row.routes).join(", ")})`);
-  const limits = { clients, now: current && target ? { scope: current.scope, clients: listedClients, keyed: Boolean(current.token) } : null };
+  const limits = scopeLimits(clients, current, listedClients);
   const scope = scopeOf(row, pick.scope, { route: routeId, current, limits });
   if (!ALL_SCOPES.includes(scope)) return refuse2(out, `${row.id}: unknown scope '${scope}'`);
   if (isCursorOnly(clients)) {
@@ -5808,17 +5833,15 @@ function needsRoot(row, routeId) {
   const route = row.routes && row.routes[routeId];
   return Boolean(row.locations) || Boolean(route && (route.tokenVar || route.helper));
 }
-function rootFamilies(inventory, picks, catalog, context) {
+function rootFamilies(inventory, picks, catalog) {
   const out = /* @__PURE__ */ new Set();
   const routes = picks && picks.routes || {};
-  const scopes = picks && picks.scopes || {};
   for (const id of picks && picks.rows || []) {
     const row = catalog.byId.get(id);
     if (!row) continue;
     const routeId = routes[id] || row.recommendedRoute;
     if (!needsRoot(row, routeId)) continue;
-    const scope = scopes[id] || scopeOrder(row, { route: routeId, context, copyOf: installedOf(inventory, id) })[0];
-    out.add(familyOf(scope));
+    out.add(familyOf(pickScope(row, inventory, picks, routeId)));
   }
   return FAMILIES.filter((family) => out.has(family));
 }
@@ -5835,7 +5858,7 @@ function rootQuestion(inventory, family, context) {
 }
 function rootsBlock(inventory, picks, catalog, context) {
   const out = { questions: [], answers: {} };
-  for (const family of rootFamilies(inventory, picks, catalog, context)) {
+  for (const family of rootFamilies(inventory, picks, catalog)) {
     const rootAsk = rootQuestion(inventory, family, { ...context, catalog });
     out.questions.push(rootAsk.question);
     out.answers[rootAsk.question.id] = rootAsk.answers;
@@ -5864,7 +5887,7 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
   for (const id of picks && picks.rows || []) {
     const row = catalog.byId.get(id);
     if (!row) continue;
-    out.tools[id] = { route: row.kind === "mcp" ? routeQuestion(row) : null, ...toolAsk(row, inventory, { route: routes[id], scope: scopes[id], name: names[id], context, catalog, copyOf: installedOf(inventory, id) }) };
+    out.tools[id] = { route: row.kind === "mcp" ? routeQuestion(row) : null, ...toolAsk(row, inventory, { route: routes[id], scope: scopes[id], name: names[id], context, catalog, copyOf: installedOf(inventory, id), limits: scopeLimits(picks?.clients ?? ["claude"]) }) };
   }
   const own = new Map(ownItems(inventory, catalog).map((ownItem) => [ownItem.key, ownItem]));
   for (const key of picks && picks.targets || []) {
@@ -5888,14 +5911,14 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
     }
     const registration = isRegistration(item) ? item : null;
     const current = registration ? currentOf(row, registration) : { scope: item.scope };
-    const listed = registration ? listedOf(inventory, registration) : null;
+    const has = registration ? appsOf(inventory, registration) : null;
     out.targets[key] = {
       row: row.id,
       kind: target.kind,
-      current: { name: isRegistration(item) ? item.name : item.id, scope: item.scope, route: current.route || null, ...registration ? { clients: listed ? listed.clients : ["claude"] } : {} },
+      current: { name: isRegistration(item) ? item.name : item.id, scope: item.scope, route: current.route || null, ...has ? { clients: has } : {} },
       route: registration ? routeQuestion(row, current.route) : null,
-      ...registration ? { clients: targetClientsQuestion(key, registration.name, listed ? listed.clients : ["claude"]) } : {},
-      ...toolAsk(row, inventory, { route: routes[key], scope: scopes[key], name: names[key], current, context, catalog })
+      ...registration && has ? { clients: targetClientsQuestion(key, registration.name, has) } : {},
+      ...toolAsk(row, inventory, { route: routes[key], scope: scopes[key], name: names[key], current, context, catalog, ...has ? { limits: scopeLimits(picks?.apps?.[key] ?? has, current, has) } : {} })
     };
   }
   out.roots = rootsBlock(inventory, picks, catalog, context);
@@ -5910,7 +5933,7 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
     if (!row || row.kind !== "mcp") continue;
     const routeId = routes[id] || row.recommendedRoute;
     if (!row.routes[routeId]) continue;
-    const scope = scopes[id] || required(scopeOrder(row, { route: routeId, context, copyOf: installedOf(inventory, id) })[0], `${id}: its ${routeId} route offers no scope`);
+    const scope = pickScope(row, inventory, picks, routeId);
     const keyNameAsk = keyNameQuestion(row, routeId, scope, context);
     if (keyNameAsk) out.keyNames[id] = keyNameAsk;
     const urlQuestions = urlNameQuestions(row, routeId, scope, context);
@@ -5930,7 +5953,8 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
     const routeId = routes[key] || current.route;
     const route = routeId ? row.routes[routeId] : void 0;
     if (!routeId || !route) continue;
-    const scope = scopes[key] || current.scope;
+    const has = appsOf(inventory, registration);
+    const scope = scopeOf(row, scopes[key], { route: routeId, current, limits: scopeLimits(picks?.apps?.[key] ?? has, current, has) });
     const same = routeId === current.route;
     const launch = same ? launcherParts(registration.entry) : null;
     let name = launch ? launch.keyName : same && route.helper ? current.keyName : null;
@@ -6027,8 +6051,7 @@ function nextQuestion(inventory, picks, catalog, options = {}, built = null) {
       const routeId = (picks.routes || {})[id] || row.recommendedRoute;
       const rootStep = () => {
         if (!needsRoot(row, routeId)) return;
-        const scope = (picks.scopes || {})[id] || scopeOrder(row, { route: routeId, context: null, copyOf: installedOf(inventory, id) })[0];
-        const family = familyOf(scope);
+        const family = familyOf(pickScope(row, inventory, picks, routeId));
         if (asked.has(family)) return;
         asked.add(family);
         const rootAsks = builtQuestions.roots;
@@ -6055,12 +6078,14 @@ function nextQuestion(inventory, picks, catalog, options = {}, built = null) {
       const fallback = resolveRoots(inventory, picks.roots, { project: inventory.project, platform: inventory.os, home: options.home || homeDir(process.env), catalog }).roots[family];
       const folder = root2 ? root2.path : fallback;
       if (folder === null || folder === void 0) throw new Error(`${key}: no ${family} root is in use or resolved for its list`);
-      const ownAsk = ownStep({ key, name: current.name, scope: current.scope }, folder);
-      add(`${key}:own`, key, [ownAsk.question], { [ownAsk.question.id]: ownAsk.answers });
-      if ((picks.existing || {})[key] === "own") continue;
+      if (!isCursorOnly(current.clients)) {
+        const ownAsk = ownStep({ key, name: current.name, scope: current.scope }, folder);
+        add(`${key}:own`, key, [ownAsk.question], { [ownAsk.question.id]: ownAsk.answers });
+        if ((picks.existing || {})[key] === "own") continue;
+      }
+      if (toolBlock.clients) add(`${key}:clients`, key, [toolBlock.clients.question], { [toolBlock.clients.question.id]: toolBlock.clients.answers });
     }
     toolSteps(toolBlock, key, null);
-    if (toolBlock.clients) add(`${key}:clients`, key, [toolBlock.clients.question], { [toolBlock.clients.question.id]: toolBlock.clients.answers });
   }
   return steps.find((step) => !done.has(step.id)) || { id: "done" };
 }
