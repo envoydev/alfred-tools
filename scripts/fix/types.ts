@@ -236,3 +236,12 @@ export interface NameWanting
     place: NamePlace;
     mode: 'move' | 'bridge' | 'plain';
 }
+
+// A list entry's move to a new form: the entry's new form, null when it needs no move.
+export type EntryMove = (entry: ServerEntry) => ServerEntry | null;
+// A list server with its forms moved, and the form Cursor runs.
+export interface MovedServer
+{
+    server: ListServer;
+    runs: ServerEntry;
+}

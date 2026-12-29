@@ -1988,7 +1988,7 @@ function cursorWrite(step, context) {
   const servers = read.doc ? read.doc.mcpServers : {};
   const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
   if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(", ")} ${misshapen.length > 1 ? "are" : "is"} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? "them" : "it"} there; left as it is` };
-  const notes = fillStdioKeys(managed, context, read.doc ? serversIn2(read.doc) : {});
+  const notes = fillStdioKeys(managed, context, read.doc ? serversIn2(read.doc) : {}, step.only);
   const before = step.before || [];
   const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
   const only = step.only;
@@ -2023,11 +2023,12 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context, held) {
+function fillStdioKeys(managed, context, held, only) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
     const { row: rowId, route: routeId } = managedServer;
+    if (only && !only.includes(name)) continue;
     if (managedServer.scope !== "user" || !managedServer.key || !managedServer.list || rowId === null || !routeId) continue;
     const row = catalog.byId.get(rowId);
     const route = row ? row.routes[routeId] : void 0;

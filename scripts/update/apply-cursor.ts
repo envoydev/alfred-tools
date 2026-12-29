@@ -3,8 +3,7 @@ import * as inventory from '../inventory/inventory.ts';
 import { apply } from '../apply/run.ts';
 import { pinnedVersion } from '../inventory/fingerprint.ts';
 import { serverKey } from '../mcps-list/mcps-list.ts';
-import { afterWrite, memberSteps, settleOf, workspaceRecordOf } from '../plan/cursor-steps.ts';
-import * as account from '../core/account.ts';
+import { memberStepsOf } from '../plan/member-steps.ts';
 import * as keys from '../keys/keys.ts';
 import { forCursor, readCursor } from '../cursor/cursor-mcp.ts';
 import * as roots from '../roots/roots.ts';
@@ -12,7 +11,7 @@ import { NOTE_PREFIX } from './constants.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import { copyState } from './offers-pins.ts';
 import type { Log } from '../apply/types.ts';
-import type { CursorWritePlanStep, ListWriteStep, PlanStep } from '../plan/types.ts';
+import type { ListWriteStep, PlanStep } from '../plan/types.ts';
 import type { ApplyCtx, CursorCopy, CursorPinOffer, CursorSyncOffer, UpdateCtx } from './types.ts';
 
 // A pin offer on the list as it stands at its turn: an earlier step of the run (an upgrade, another offer) may have
@@ -55,11 +54,12 @@ export function updateCursorPin(context: ApplyCtx, checked: CursorPinOffer, tmp:
     const scopes = offer.family === 'global' ? roots.SCOPES.global : roots.SCOPES.project;
     const familyList = current.inventory.lists ? current.inventory.lists[offer.family] : null;
     const before = ((familyList && familyList.servers) || []).filter((server) => (server.clients || []).includes('cursor')).map((server) => server.name);
+    const listWrite: ListWriteStep = { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` };
     const steps: PlanStep[] = [
-        { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
+        listWrite,
         { op: 'cursor-write', file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], only: [offer.name], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` },
     ];
-    const members = memberStepsOf(current, offer, steps);
+    const members = memberStepsOf(current, offer, listWrite);
     const report = apply({ project: context.project, steps: [...steps, ...members.steps] }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
     if (report.failed) return false;
     for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
@@ -74,33 +74,12 @@ export function updateCursorPin(context: ApplyCtx, checked: CursorPinOffer, tmp:
     return [offer.file, ...members.readBack].map(readBack).every(Boolean);
 }
 
-// The cursor-write steps of the workspace members below the project, for a project-scope offer: the same steps a plan builds
-// when the project's scope changes for Cursor (cursor-steps.ts memberSteps), from the lists as they stand before this write.
-// A member is written only when its Cursor file is there and already holds the server, as the root's own copy must (the
-// offer's rule, offers-pins.ts): a file removed by hand is not made again. `readBack` is the member files that now hold the
-// offer's pin: those whose copy of the server comes from the offer's list, and was not left as changed by hand.
-function memberStepsOf(context: UpdateCtx, offer: Pick<CursorPinOffer, 'name' | 'scope' | 'family' | 'list'>, steps: PlanStep[]): { steps: CursorWritePlanStep[]; notes: string[]; readBack: string[] }
-{
-    const out = { steps: [], notes: [], errors: [] };
-    const record = offer.family === 'project' && offer.scope === 'project' ? workspaceRecordOf(context.inventory, context) : null;
-    const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
-    const write = steps.find((step): step is ListWriteStep => step.op === 'list-write');
-    if (!record || !record.root || !familyList || !write) return { steps: [], notes: [], readBack: [] };
-    const listContext = { platform: context.inventory.os, project: context.project, home: account.homeDir(context.env), env: context.env, catalog: context.catalog, uses: [] };
-    const beforeServers = familyList.servers || [];
-    const built = memberSteps(context.inventory, listContext, out, { record, target: offer.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: offer.family, settle: settleOf(out, {}) });
-    const holdsServer = (file: string): boolean => { const read = readCursor(file); return read.state === 'ok' && Object.hasOwn(read.servers, offer.name); };
-    const written = built.steps.filter((step) => holdsServer(step.file));
-    const readBack = written.filter((step) => !(step.skip || []).includes(offer.name) && built.managed.get(step.file)?.get(offer.name)?.list === offer.list).map((step) => step.file);
-    return { steps: written, notes: [...out.notes, ...out.errors], readBack };
-}
-
 // A workspace member's Cursor copy brought up to the list's, through the same member path as a pin move (memberStepsOf): the
 // list is not written, only that member's file; read back. A copy changed by hand since the check is left and named.
 export function updateCursorSync(context: ApplyCtx, offer: CursorSyncOffer, tmp: string, log: Log): boolean
 {
     const write: ListWriteStep = { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: offer.server, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: ${offer.name} as listed` };
-    const members = memberStepsOf(context, offer, [write]);
+    const members = memberStepsOf(context, offer, write);
     const mine = members.steps.filter((step) => step.file === offer.file);
     for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
     if (!mine.length || !members.readBack.includes(offer.file)) { log(`CHECK  ${offer.label}: ${offer.file} is no longer behind the list as it was checked - left as it is`); return false; }

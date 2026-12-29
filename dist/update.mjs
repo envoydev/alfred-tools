@@ -2949,7 +2949,7 @@ function cursorWrite(step, context) {
   const servers = read2.doc ? read2.doc.mcpServers : {};
   const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
   if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(", ")} ${misshapen.length > 1 ? "are" : "is"} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? "them" : "it"} there; left as it is` };
-  const notes = fillStdioKeys(managed, context, read2.doc ? serversIn2(read2.doc) : {});
+  const notes = fillStdioKeys(managed, context, read2.doc ? serversIn2(read2.doc) : {}, step.only);
   const before = step.before || [];
   const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
   const only = step.only;
@@ -2984,11 +2984,12 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context, held) {
+function fillStdioKeys(managed, context, held, only) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
     const { row: rowId, route: routeId } = managedServer;
+    if (only && !only.includes(name)) continue;
     if (managedServer.scope !== "user" || !managedServer.key || !managedServer.list || rowId === null || !routeId) continue;
     const row = catalog.byId.get(rowId);
     const route = row ? row.routes[routeId] : void 0;
@@ -8351,25 +8352,64 @@ function context7AlwaysLoadDetect(context) {
 }
 var context7AlwaysLoadFix = (entry) => ({ ...entry, [ALWAYS_LOAD_KEY]: false });
 
+// scripts/plan/member-steps.ts
+function memberStepsOf(source, server, write) {
+  const { inventory, env, catalog } = source;
+  const out = { steps: [], notes: [], errors: [] };
+  const record = server.family === "project" && server.scope === "project" ? workspaceRecordOf(inventory, { project: inventory.project, env }) : null;
+  const familyList = inventory.lists ? inventory.lists[server.family] : null;
+  if (!record || !record.root || !familyList) return { steps: [], notes: [], readBack: [] };
+  const listContext = { platform: inventory.os, project: inventory.project, home: homeDir(env), env, catalog, uses: [] };
+  const beforeServers = familyList.servers || [];
+  const built = memberSteps(inventory, listContext, out, { record, target: server.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: server.family, settle: settleOf(out, {}) });
+  const holdsServer = (file) => {
+    const read2 = readCursor(file);
+    return read2.state === "ok" && Object.hasOwn(read2.servers, server.name);
+  };
+  const written = built.steps.filter((step) => holdsServer(step.file)).map((step) => ({ ...step, only: [server.name] }));
+  const readBack = written.filter((step) => !(step.skip || []).includes(server.name) && built.managed.get(step.file)?.get(server.name)?.list === server.list).map((step) => step.file);
+  return { steps: written, notes: [...out.notes, ...out.errors], readBack };
+}
+
+// scripts/fix/moved-forms.ts
+function movedForm(form, move) {
+  const moved = move(form);
+  if (moved) return moved;
+  const bridge = bridgeParts(form);
+  const url = bridge ? move({ type: "http", url: bridge.template })?.url : void 0;
+  return bridge && url !== void 0 ? { ...form, args: (form.args ?? []).map((argument) => argument === bridge.template ? url : argument) } : null;
+}
+function movedServer(server, move) {
+  const { cursorEntry, ...held } = server;
+  const entry = movedForm(server.entry, move);
+  const cursor = cursorEntry ? movedForm(cursorEntry, move) : null;
+  if (!entry && !cursor) return null;
+  const claude = entry ?? server.entry;
+  const runs = cursor ?? cursorEntry;
+  if (runs === void 0) return { server: { ...held, entry: claude }, runs: claude };
+  if (signInParts(runs)) return { server: { ...held, entry: runs }, runs };
+  return { server: { ...held, entry: claude, cursorEntry: runs }, runs };
+}
+
 // scripts/fix/list-entry-move.ts
-function listEntryMoveSteps(finding2, context, move, reason) {
+function listEntryMoveSteps(finding2, context, move, reason, notes) {
   const list = fieldOf(finding2, "list");
   const read2 = readList(list);
   const server = read2 && !read2.state ? read2.servers.find((candidate) => candidate.name === finding2.name && candidate.scope === finding2.scope) : void 0;
   if (!server) throw new Error(`${finding2.name}: not in ${list} any more - nothing written`);
-  const entry = move(server.entry);
-  if (!entry) throw new Error(`${finding2.name}: ${list} no longer holds the form ${finding2.id} moves - nothing written`);
-  const family = fieldOf(finding2, "family");
+  const moved = movedServer(server, move);
+  if (!moved) throw new Error(`${finding2.name}: ${list} no longer holds the form ${finding2.id} moves - nothing written`);
+  const family = fieldOf(finding2, "family") === "global" ? "global" : "project";
   const place = { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} };
   const cursorFile = fileFor(family, place);
   const why = refusal(readCursor(cursorFile));
   if (why) throw new RestoreBlocked(`${finding2.name} (${server.scope}): ${cursorFile} ${why} - then run fix again`);
   const said = `${finding2.name} (${server.scope}): ${reason}`;
-  const moved = { ...server, entry };
-  delete moved.cursorEntry;
-  const write = { op: "list-write", file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${said}` };
+  const write = { op: "list-write", file: list, family, upserts: [{ server: moved.server, after: null, cursorFile, was: server }], drops: [], own: null, why: `${list}: ${said}` };
   const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${said}` };
-  return [write, cursorWrite2];
+  const members = memberStepsOf({ inventory: context.inventory, env: context.env ?? {}, catalog: context.catalog }, { name: server.name, scope: server.scope, family, list }, write);
+  notes.push(...members.notes);
+  return { steps: [write, cursorWrite2, ...members.steps], runs: moved.runs };
 }
 
 // scripts/roots/name-ready.ts
@@ -8516,12 +8556,8 @@ function rootSteps(context, scope, uses, notes) {
   return fileSteps(context.inventory, fileContext, { notes });
 }
 function bridgedMoveSteps(finding2, context, move, reason, notes) {
-  let moved = null;
-  const steps = listEntryMoveSteps(finding2, context, (entry) => {
-    moved = move(entry);
-    return moved;
-  }, reason);
-  const uses = moved === null ? null : bridgeUsesOf({ command: "" }, moved, context.platform);
+  const { steps, runs } = listEntryMoveSteps(finding2, context, move, reason, notes);
+  const uses = bridgeUsesOf({ command: "" }, runs, context.platform);
   if (!uses) return steps;
   const files = rootSteps(context, fieldOf(finding2, "scope"), { bridge: true, keyFile: uses.keyFile }, notes);
   return [...files.before, ...steps, ...files.after];
@@ -9566,11 +9602,12 @@ function updateCursorPin(context, checked, tmp, log) {
   const scopes = offer.family === "global" ? SCOPES.global : SCOPES.project;
   const familyList = current.inventory.lists ? current.inventory.lists[offer.family] : null;
   const before = (familyList && familyList.servers || []).filter((server) => (server.clients || []).includes("cursor")).map((server) => server.name);
+  const listWrite2 = { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` };
   const steps = [
-    { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
+    listWrite2,
     { op: "cursor-write", file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], only: [offer.name], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` }
   ];
-  const members = memberStepsOf(current, offer, steps);
+  const members = memberStepsOf(current, offer, listWrite2);
   const report = apply({ project: context.project, steps: [...steps, ...members.steps] }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
   if (report.failed) return false;
   for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
@@ -9583,26 +9620,9 @@ function updateCursorPin(context, checked, tmp, log) {
   };
   return [offer.file, ...members.readBack].map(readBack).every(Boolean);
 }
-function memberStepsOf(context, offer, steps) {
-  const out = { steps: [], notes: [], errors: [] };
-  const record = offer.family === "project" && offer.scope === "project" ? workspaceRecordOf(context.inventory, context) : null;
-  const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
-  const write = steps.find((step) => step.op === "list-write");
-  if (!record || !record.root || !familyList || !write) return { steps: [], notes: [], readBack: [] };
-  const listContext = { platform: context.inventory.os, project: context.project, home: homeDir(context.env), env: context.env, catalog: context.catalog, uses: [] };
-  const beforeServers = familyList.servers || [];
-  const built = memberSteps(context.inventory, listContext, out, { record, target: offer.list, listFile: familyList.file, beforeServers, afterServers: afterWrite(beforeServers, write), upserts: write.upserts, family: offer.family, settle: settleOf(out, {}) });
-  const holdsServer = (file) => {
-    const read2 = readCursor(file);
-    return read2.state === "ok" && Object.hasOwn(read2.servers, offer.name);
-  };
-  const written = built.steps.filter((step) => holdsServer(step.file));
-  const readBack = written.filter((step) => !(step.skip || []).includes(offer.name) && built.managed.get(step.file)?.get(offer.name)?.list === offer.list).map((step) => step.file);
-  return { steps: written, notes: [...out.notes, ...out.errors], readBack };
-}
 function updateCursorSync(context, offer, tmp, log) {
   const write = { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: offer.server, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: ${offer.name} as listed` };
-  const members = memberStepsOf(context, offer, [write]);
+  const members = memberStepsOf(context, offer, write);
   const mine = members.steps.filter((step) => step.file === offer.file);
   for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
   if (!mine.length || !members.readBack.includes(offer.file)) {

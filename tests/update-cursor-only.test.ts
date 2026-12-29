@@ -31,9 +31,9 @@ const registryOf = (name: string, from: string) => fakeRegistry({ [`${name === M
 const restartLines = (text: string) => text.split('\n').filter((line) => /restart/i.test(line));
 
 // A Cursor-only install, applied: nothing of it is in Claude Code.
-function install(w: World, row: string, pick: PickAnswer): void
+function install(w: World, row: string, pick: PickAnswer, clients: string[] = ['cursor']): void
 {
-    const planned = planReal(w, { picks: { [row]: pick }, clients: ['cursor'] });
+    const planned = planReal(w, { picks: { [row]: pick }, clients });
     const { report, text } = applyIn(w, planned);
     assert.strictEqual(report.failed, null, text);
 }
@@ -155,4 +155,17 @@ test('a key only Cursor\'s file holds survives another Cursor-only install at Gl
     assert.strictEqual(inCursor(w, 'global')['sentry']?.env?.['SENTRY_AUTH_TOKEN'], '');
     assert.match(outcome.detail, /written empty/);
     assert.ok(!outcome.detail.includes(secret));
+}));
+
+test('a pin move names no key of a server it does not write', inWorld(async (w) =>
+{
+    // sentry is in both apps with no key anywhere: a write of its Cursor copy says it is written empty
+    install(w, 'sentry', { route: 'local', scope: 'user' }, ['claude', 'cursor']);
+    install(w, 'memory', { scope: 'user' });
+    const plain = (value: string): ServerEntry => ({ command: 'npx', args: ['-y', `${SENTRY}@0.0.1`], env: { SENTRY_AUTH_TOKEN: value } });
+    writeJson(listOf(w, 'global'), { version: 1, own: [], servers: listed(w).map((server) => ({ ...server, entry: server.name === 'memory' ? pinned(MEMORY, '0.0.1')(server.entry) : plain(kept.MARKER) })) });
+    writeJson(cursorFileOf(w, 'global'), { mcpServers: { sentry: plain(''), memory: pinned(MEMORY, '0.0.1')(present(inCursor(w, 'global')['memory'], 'the copy')) } });
+    const applied = await run(w, ['--apply', 'cursor-pin:memory~user'], { registry: registryOf(MEMORY, '0.0.1') });
+    assert.strictEqual(applied.code, 0, applied.text);
+    assert.doesNotMatch(applied.text, /for 'sentry'|written empty/);
 }));

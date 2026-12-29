@@ -202,9 +202,8 @@ function rootSteps(context: FixCtx, scope: string, uses: { bridge: boolean; keyF
 // written before it. `move` gives the entry's new form, null where it needs none.
 export function bridgedMoveSteps(finding: Finding, context: FixCtx, move: (entry: ServerEntry) => ServerEntry | null, reason: string, notes: string[]): PlanStep[]
 {
-    let moved: ServerEntry | null = null;
-    const steps = listEntryMoveSteps(finding, context, (entry) => { moved = move(entry); return moved; }, reason);
-    const uses = moved === null ? null : bridgeUsesOf({ command: '' }, moved, context.platform);
+    const { steps, runs } = listEntryMoveSteps(finding, context, move, reason, notes);
+    const uses = bridgeUsesOf({ command: '' }, runs, context.platform);
     if (!uses) return steps;
     const files = rootSteps(context, common.fieldOf(finding, 'scope'), { bridge: true, keyFile: uses.keyFile }, notes);
     return [...files.before, ...steps, ...files.after];

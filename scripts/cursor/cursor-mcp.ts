@@ -156,7 +156,7 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     // a managed name the file holds in a shape Cursor does not read is named, never overwritten or read on
     const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
     if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(', ')} ${misshapen.length > 1 ? 'are' : 'is'} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? 'them' : 'it'} there; left as it is` };
-    const notes = fillStdioKeys(managed, context, read.doc ? serversIn(read.doc) : {});
+    const notes = fillStdioKeys(managed, context, read.doc ? serversIn(read.doc) : {}, step.only);
     const before = step.before || [];
     const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
     // `only`: the names this write may change (fix's client-drift); every other managed name keeps the file's value
@@ -206,14 +206,17 @@ export function stdioKeyed(entry: ServerEntry, row: CatalogRow | null | undefine
 // kept.MARKER. When the key files lack it - a 0.2.x/0.3.x key kept in the registration, the old key files read for
 // names only - the value comes from Claude Code's registration as read, beside which Cursor's copy sits (D6). With
 // neither, a server set up for Cursor only keeps the value Cursor's file (`held`) already has for the same row's server:
-// its key can be there alone. With none there either, the name is written empty, with fillStep's note. Changes `managed` in place. -> [note]
-function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined, held: ServerMap): string[]
+// its key can be there alone. With none there either, the name is written empty, with fillStep's note. `only`: the names
+// the write may change; a key of any other server is neither filled nor noted, since that copy is left as it is. Changes
+// `managed` in place. -> [note]
+function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined, held: ServerMap, only: string[] | undefined): string[]
 {
     const catalog = (context && context.catalog) || load();
     const notes: string[] = [];
     for (const [name, managedServer] of managed)
     {
         const { row: rowId, route: routeId } = managedServer;
+        if (only && !only.includes(name)) continue;
         if (managedServer.scope !== 'user' || !managedServer.key || !managedServer.list || rowId === null || !routeId) continue;
         const row = catalog.byId.get(rowId);
         const route = row ? row.routes[routeId] : undefined;

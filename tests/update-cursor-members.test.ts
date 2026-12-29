@@ -17,6 +17,7 @@ import type { World } from './types.ts';
 const NPM_REMOTE = 'mcp-remote';
 const registryWith = (...versions: [string, number][]) => fakeRegistry({ [`npm:${NPM_REMOTE}`]: versions.map(([version, days]) => ({ version, time: ago(days) })) });
 const OLD_CUTOFF = '2026-09-01T23:59:59Z';
+const NO_NEWER = () => registryWith(['0.16.0', 90]);
 
 function install(w: World, answers: Answers)
 {
@@ -119,6 +120,33 @@ test('update\'s pin move leaves another server\'s copy changed by hand in a memb
     finally { w.clean(); }
 });
 
+test('update\'s pin move leaves another server\'s copy that is only behind in a member\'s file, and its own sync moves it', async () =>
+{
+    const w = world();
+    try
+    {
+        const { rootFile, members } = workspaceWithContext7(w);
+        const [memberA] = members;
+        assert.ok(memberA);
+        install(w, { clients: ['claude', 'cursor'], picks: { sentry: { route: 'remote', scope: 'project', token: true } } });
+        const doc = readCursor(memberA.file);
+        const sentry = serverOf(doc.mcpServers, 'sentry');
+        sentry.args = (sentry.args ?? []).map((argument) => (argument.startsWith(`${NPM_REMOTE}@`) ? `${NPM_REMOTE}@0.16.0` : argument));
+        envOf(sentry)['npm_config_before'] = OLD_CUTOFF;
+        writeJson(memberA.file, doc);
+        const sentryPin = () => pinnedVersion(serverOf(readCursor(memberA.file).mcpServers, 'sentry'), NPM_REMOTE);
+        const installed = pinnedVersion(serverOf(readCursor(rootFile).mcpServers, 'sentry'), NPM_REMOTE);
+        const applied = await run(w, ['--apply', 'cursor-pin:context7~project', '--no-refresh'], { registry: registryWith(['0.16.0', 90], ['0.18.0', 8]) });
+        assert.strictEqual(applied.code, 0, applied.text);
+        assert.strictEqual(pinOf(memberA.file), '0.18.0');
+        assert.strictEqual(sentryPin(), '0.16.0', 'sentry was not picked');
+        const synced = await run(w, ['--apply', `cursor-sync:sentry~project:${memberA.folder}`, '--no-refresh'], { registry: NO_NEWER() });
+        assert.strictEqual(synced.code, 0, synced.text);
+        assert.strictEqual(sentryPin(), installed, 'its own sync brings it up');
+    }
+    finally { w.clean(); }
+});
+
 test('a note line is printed once in an update run, however many steps raise it', async () =>
 {
     const w = world();
@@ -183,7 +211,6 @@ test('update reads back a member whose own list holds the same name as its own, 
 
 // a member that lags the list - list and root on one pin, a member on an older one - is offered
 // its own sync with no newer release to move to
-const NO_NEWER = () => registryWith(['0.16.0', 90]);
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
 test('update offers a lagging workspace member its sync with no newer release, writes it and reads it back; others are left', async () =>
