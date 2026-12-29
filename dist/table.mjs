@@ -738,10 +738,13 @@ var serverKey = (server) => `mcp:${server.name}~${server.scope}`;
 var isUsable = (list) => Boolean(list && !list.note && !list.old);
 function cursorOnlyServers(inventory) {
   const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
-  return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
+  const found = Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
     const clients = server.clients ?? [];
     return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
   }));
+  const firstOfEach = /* @__PURE__ */ new Map();
+  for (const item of found) if (!firstOfEach.has(serverKey(item.server))) firstOfEach.set(serverKey(item.server), item);
+  return [...firstOfEach.values()];
 }
 function managedServers(inventory) {
   const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{

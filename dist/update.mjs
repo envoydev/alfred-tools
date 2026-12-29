@@ -2460,10 +2460,13 @@ function ownOf({ entries, keep, live: live2 }) {
 var isUsable = (list) => Boolean(list && !list.note && !list.old);
 function cursorOnlyServers(inventory) {
   const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
-  return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
+  const found = Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
     const clients = server.clients ?? [];
     return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
   }));
+  const firstOfEach = /* @__PURE__ */ new Map();
+  for (const item of found) if (!firstOfEach.has(serverKey(item.server))) firstOfEach.set(serverKey(item.server), item);
+  return [...firstOfEach.values()];
 }
 function managedServers(inventory) {
   const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
@@ -9515,6 +9518,7 @@ function planChange(key, pick, inventory, context, catalog, out) {
   if (registration.retiredRow && !registration.own) return refuse(out, `change: '${registration.name}' runs ${registration.retiredRow}, which the catalog retired - /alfred-tools:fix removes it; it is not changed here`);
   if (!registration.rowId) return refuse(out, `change: '${registration.name}' is your own (it matches no catalog row) - left alone`);
   if (registration.alfredRetired) return refuse(out, `change: '${registration.name}' is alfred-code's (retired) - left alone`);
+  if (registration.cursorOnly && !catalog.byId.has(registration.rowId)) return refuse(out, `change: '${registration.name}' is in Cursor's list under a tool the catalog no longer has - left alone`);
   const row = required(catalog.byId.get(registration.rowId), `change: '${registration.name}' names the catalog row '${registration.rowId}', which the catalog lacks`);
   const { row: _row, ...answers } = pick;
   return planMcp(row, { ...answers, target: { name: registration.name, scope: registration.scope } }, inventory, context, catalog, out);

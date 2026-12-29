@@ -7,7 +7,8 @@ import { renderTable } from '../scripts/inventory/table.ts';
 import { removeQuestions } from '../scripts/plan/asks-other.ts';
 import { changeQuestions } from '../scripts/plan/asks-tool.ts';
 import { pickQuestions } from '../scripts/plan/asks-picks.ts';
-import { MAC, PROJECT_LIST_FILE, inventoryFor, registrationOf, usedRoots } from './plan-helpers.ts';
+import { plan } from '../scripts/plan/plan.ts';
+import { MAC, PROJECT_LIST_FILE, changeOf, inventoryFor, planOptions, registrationOf, usedRoots } from './plan-helpers.ts';
 import type { InvList, Inventory } from '../scripts/inventory/types.ts';
 import type { ListServer } from '../scripts/mcps-list/types.ts';
 import type { Question } from '../scripts/plan/types.ts';
@@ -60,4 +61,16 @@ test('a listed server whose catalog row is gone is offered nowhere', () =>
     assert.ok(!/\bc7\b/.test(renderTable(inventory, catalog)));
     for (const calls of [changeQuestions(inventory, catalog).calls, removeQuestions(inventory, catalog)])
         assert.ok(!labelsOf(calls).some((label) => /\bc7\b/.test(label)));
+    const planned = plan(inventory, changeOf({ name: 'c7', scope: 'project' }, { scope: 'user' }), planOptions('/Users/me'));
+    assert.deepStrictEqual(planned.errors, ["change: 'c7' is in Cursor's list under a tool the catalog no longer has - left alone"]);
+    assert.deepStrictEqual(planned.steps, []);
+});
+
+test('one list read for both families gives each Cursor-only server once', () =>
+{
+    const list = listOf(listed());
+    const inventory = inventoryWith(list, { lists: { project: list, global: list } });
+    assert.strictEqual(managedServers(inventory).length, 1);
+    assert.strictEqual(renderTable(inventory, catalog).split('c7 [remote, Cursor only]').length - 1, 1);
+    assert.strictEqual(labelsOf(changeQuestions(inventory, catalog).calls).filter((label) => label.startsWith('c7 ')).length, 1);
 });

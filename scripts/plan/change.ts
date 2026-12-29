@@ -35,6 +35,8 @@ export function planChange(key: string, pick: PickAnswer, inventory: Inventory, 
     if (registration.retiredRow && !registration.own) return refuse(out, `change: '${registration.name}' runs ${registration.retiredRow}, which the catalog retired - /alfred-tools:fix removes it; it is not changed here`);
     if (!registration.rowId) return refuse(out, `change: '${registration.name}' is your own (it matches no catalog row) - left alone`);
     if (registration.alfredRetired) return refuse(out, `change: '${registration.name}' is alfred-code's (retired) - left alone`);
+    // a list can outlive its row; a registration's row id comes from the catalog's own match, so a missing one there is a fault
+    if (registration.cursorOnly && !catalog.byId.has(registration.rowId)) return refuse(out, `change: '${registration.name}' is in Cursor's list under a tool the catalog no longer has - left alone`);
     const row = required(catalog.byId.get(registration.rowId), `change: '${registration.name}' names the catalog row '${registration.rowId}', which the catalog lacks`);
     const { row: _row, ...answers } = pick;
     return planMcp(row, { ...answers, target: { name: registration.name, scope: registration.scope } }, inventory, context, catalog, out);

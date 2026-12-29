@@ -8,15 +8,19 @@ import type { InvList, Inventory, InvRegistration } from './types.ts';
 // a list that was read: not one with a note, and not a 0.4.x record standing in for it
 const isUsable = (list: InvList | null | undefined): list is InvList => Boolean(list && !list.note && !list.old);
 
-// The list entries kept for Cursor alone, in every usable list, with the list's file.
+// The list entries kept for Cursor alone, in every usable list, with the list's file. Each server is given once: both
+// families read the same list where their roots are one folder, as in the home folder.
 export function cursorOnlyServers(inventory: Pick<Inventory, 'registrations' | 'lists'>): { server: ListServer; file: string }[]
 {
     const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
-    return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) =>
+    const found = Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) =>
     {
         const clients = server.clients ?? [];
         return clients.includes('cursor') && !clients.includes('claude') && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
     }));
+    const firstOfEach = new Map<string, { server: ListServer; file: string }>();
+    for (const item of found) if (!firstOfEach.has(serverKey(item.server))) firstOfEach.set(serverKey(item.server), item);
+    return [...firstOfEach.values()];
 }
 
 // Every server the plugin can act on: Claude Code's registrations, then the Cursor-only ones as registrations. A listed
