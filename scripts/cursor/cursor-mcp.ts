@@ -23,6 +23,7 @@ import { catalogMatch, matchesFingerprint } from '../inventory/fingerprint.ts';
 import { familyOf } from '../entries/locations.ts';
 import { FAMILIES, FILES } from '../roots/roots.ts';
 import { withHeldKey } from './kept-key.ts';
+import { fillKeptValues, unfilledNote } from './kept-fill.ts';
 import { CLAUDE_ONLY_KEYS, CURSOR_APP, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
 import type { Env, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
@@ -143,7 +144,8 @@ export function compose(doc: CursorDoc | null, managed: Map<string, Managed>, { 
 
 const textOf = (doc: unknown, lineEnd: string): string => `${JSON.stringify(doc, null, 2)}\n`.replace(/\n/g, lineEnd);
 
-// The cursor-write step: the managed set from its lists, composed into the file, written, read back. A name the file
+// The cursor-write step: the managed set from its lists, composed into the file, written, read back. A value the list
+// masks is taken back first (kept-fill.ts), and a server still short of one is not written. A name the file
 // holds as the user's own (not in `before`) is replaced only when `replace` names it.
 export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | undefined): CursorOutcome
 {
@@ -156,21 +158,37 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     // a managed name the file holds in a shape Cursor does not read is named, never overwritten or read on
     const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
     if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(', ')} ${misshapen.length > 1 ? 'are' : 'is'} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? 'them' : 'it'} there; left as it is` };
-    const notes = fillStdioKeys(managed, context, read.doc ? serversIn(read.doc) : {}, step.only);
+    const held = read.doc ? serversIn(read.doc) : {};
+    const catalog = context?.catalog || load();
     const before = step.before || [];
-    const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
+    const notes = fillStdioKeys(managed, context, held, step.only);
+    const registrationOf = (name: string, scope: string) => (context?.env ? account.readRegistration(name, scope, context.project || process.cwd(), context.env) : undefined);
+    const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
+    // an entry the file already holds as planned is no one else's: the same plan applied again writes it again
+    const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
     // `only`: the names this write may change (fix's client-drift); every other managed name keeps the file's value
     const only = step.only;
     const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
-    const skip = [...new Set([...(step.skip || []), ...theirs, ...others])];
+    const marked = unfilled.map(({ name }) => name);
+    const skip = [...new Set([...(step.skip || []), ...theirs, ...others, ...marked])];
+    notes.push(...unfilled.filter(({ name }) => !step.skip?.includes(name) && !theirs.includes(name)).map((entry) => unfilledNote(entry, step.file)));
     // Claude Code's copy of each goes after this write, so one that would not be written stops it before anything is
-    const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name));
-    if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(', ')} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again` };
+    // a skipped name Cursor holds as planned but for its key values is not missed
+    const asPlanned = (name: string): boolean =>
+    {
+        const planned = managed.get(name);
+        const own = held[name];
+        if (!planned || !Object.hasOwn(held, name) || !own || marked.includes(name)) return false;
+        const row = planned.row === null ? undefined : catalog.byId.get(planned.row);
+        return deepEqual(kept.maskCredentials(own, row), kept.maskCredentials(planned.entry, row));
+    };
+    const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || (skip.includes(name) && !asPlanned(name)));
+    const said = notes.length ? `; ${notes.join('; ')}` : '';
+    if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(', ')} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again${said}` };
     const order = (context && context.catalog && context.catalog.order) || [];
     const doc = compose(read.doc, managed, { before, skip, order });
     const text = textOf(doc, read.lineEnd);
-    const said = notes.length ? `; ${notes.join('; ')}` : '';
-    if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
+        if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
     fs.mkdirSync(path.dirname(step.file), { recursive: true });
     // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
     let mode: number | undefined;
@@ -180,8 +198,9 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     const written = back.state === 'ok' ? back.doc.mcpServers : null;
     const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
     if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(', ')} did not read back as written` };
-    const kept = theirs.length ? ` - ${theirs.join(', ')} left as your own` : '';
-    return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? '' : 's'} from the list)${kept}${said}`, cursor: changeOf(servers, written) };
+    const count = [...managed.keys()].filter((name) => !theirs.includes(name) && !marked.includes(name)).length;
+    const ownKept = theirs.length ? ` - ${theirs.join(', ')} left as your own` : '';
+    return { ok: true, detail: `wrote ${step.file} (${count} server${count === 1 ? '' : 's'} from the list)${ownKept}${said}`, cursor: changeOf(servers, written) };
 }
 
 // What a write did: Cursor asks to approve an entry that is new or differs, and nothing for one taken out.
@@ -227,7 +246,8 @@ function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null 
         {
             const registration = context && context.env ? account.readRegistration(name, 'user', context.project || process.cwd(), context.env) : undefined;
             const back = registration ? kept.restore(managedServer.entry, registration, row) : null;
-            const restored = back && back.entry !== undefined ? back.entry : null;
+            // a value the registration lacks besides the key is filled after this, so the key alone decides
+            const restored = back ? back.entry ?? back.partial : null;
             const filled = restored ? keys.tokenFields(restored, route).map((field) => keys.valueAt(restored, field.at)) : [];
             if (restored && filled.length && filled.every((value) => typeof value === 'string' && value.trim() && !value.includes(kept.MARKER))) { managed.set(name, { ...managedServer, entry: restored }); continue; }
             const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : undefined;

@@ -45,6 +45,23 @@ export interface ListSource
     folder?: string | undefined; // the workspace folder above that the list belongs to
 }
 
+// Where a masked value is taken back from: the file's entries, the names it held for the list, and Claude Code's
+// registrations.
+export interface KeptSources
+{
+    catalog: Catalog;
+    held: ServerMap;
+    before: string[];
+    registrationOf: (name: string, scope: string) => ServerEntry | undefined;
+}
+
+// A server whose entry still holds the marker: the fields that do, by path.
+export interface Unfilled
+{
+    name: string;
+    fields: string[];
+}
+
 // The cursor-write step.
 export interface CursorWriteStep
 {

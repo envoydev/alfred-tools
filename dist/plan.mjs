@@ -4266,6 +4266,13 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
   }
   return { steps, had, managed };
 }
+function sharedListNames(file, { list, servers, family }, { before, after }, context) {
+  const scopes = FAMILIES.filter((other) => other !== family).flatMap((other) => SCOPES[other]);
+  const others = managedSet([{ file: list, scopes, servers }]);
+  const taken = new Map([...others].filter(([name]) => after.has(name) && !before.has(name)));
+  const edited = heldCopies(file, taken, taken, context, { notes: [] });
+  return [...taken.keys()].filter((name) => !edited.includes(name));
+}
 function cursorSteps(inventory, context, out, answers = {}) {
   const pathApi = pathFor(context.platform);
   const named = answers.cursorNames || {};
@@ -4326,7 +4333,8 @@ function cursorSteps(inventory, context, out, answers = {}) {
       out.notes.push(...handoverNotes(file, handed));
       const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
       const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
-      steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
+      const shared = sharedListNames(file, { list: target, servers: beforeServers, family }, { before, after }, context);
+      steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys(), ...shared], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
       if (family === "project" && workspaceRecord && workspaceRecord.notes) {
         for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
       }

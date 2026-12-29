@@ -836,7 +836,7 @@ function restore(entry, source, row) {
   const sourceArgs = source && Array.isArray(source.args) ? source.args : [];
   const used = /* @__PURE__ */ new Set();
   let error = null;
-  const fill2 = (node, path44) => {
+  const fill3 = (node, path44) => {
     if (typeof node === "string") {
       if (!node.includes(MARKER)) return node;
       if (path44.length === 2 && path44[0] === "args") {
@@ -859,15 +859,19 @@ function restore(entry, source, row) {
   };
   const fillChildren = (node, path44) => {
     if (Array.isArray(node)) node.forEach((item, i) => {
-      node[i] = fill2(item, [...path44, i]);
+      node[i] = fill3(item, [...path44, i]);
     });
-    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill2(value, [...path44, key]);
+    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill3(value, [...path44, key]);
   };
   const out = structuredClone(entry);
   fillChildren(out, []);
-  return error ? { error } : { entry: out };
+  return error ? { error, partial: out } : { entry: out };
 }
 var holdsKept = (node) => JSON.stringify(node === void 0 ? null : node).includes(MARKER);
+function markerPaths(node, path44 = []) {
+  if (typeof node === "string") return node.includes(MARKER) ? [path44.join(".")] : [];
+  return node && typeof node === "object" ? Object.keys(node).flatMap((key) => markerPaths(childAt(node, key), [...path44, key])) : [];
+}
 function credentialPaths(entry, row) {
   const masked2 = maskCredentials(entry, row);
   const out = [];
@@ -2843,6 +2847,37 @@ function withHeldKey(entry, held, route) {
   return out;
 }
 
+// scripts/cursor/kept-fill.ts
+function ofRow(entry, rowId, sources) {
+  if (rowId === null) return true;
+  const bridge = bridgeParts(entry);
+  const match = catalogMatch(entry, sources.catalog) ?? (bridge ? catalogMatch({ type: "http", url: bridge.template }, sources.catalog) : null);
+  return match?.rowId === rowId;
+}
+function fill(entry, source, row) {
+  const back = restore(entry, source, row);
+  return back.error === void 0 ? back.entry : back.partial;
+}
+function fillKeptValues(managed, sources, only) {
+  const unfilled = [];
+  const leaving = sources.before.filter((name) => !managed.has(name));
+  for (const [name, server] of managed) {
+    if (!holdsKept(server.entry) || only && !only.includes(name)) continue;
+    const row = server.row === null ? void 0 : sources.catalog.byId.get(server.row);
+    let entry = server.entry;
+    for (const at2 of [name, ...leaving]) {
+      const copy = Object.hasOwn(sources.held, at2) ? sources.held[at2] : void 0;
+      if (copy && holdsKept(entry) && ofRow(copy, server.row, sources)) entry = fill(entry, copy, row);
+    }
+    const registration = holdsKept(entry) ? sources.registrationOf(name, server.scope) : void 0;
+    if (registration && ofRow(registration, server.row, sources)) entry = fill(entry, registration, row);
+    managed.set(name, { ...server, entry });
+    if (holdsKept(entry)) unfilled.push({ name, fields: markerPaths(entry) });
+  }
+  return unfilled;
+}
+var unfilledNote = ({ name, fields }, file) => `'${name}': ${fields.join(", ")} holds a value the list does not keep, and neither ${file} nor Claude Code's registration has it - that entry is not written; add it to Cursor's entry by hand, or remove the server and install it again`;
+
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
@@ -2949,18 +2984,31 @@ function cursorWrite(step, context) {
   const servers = read2.doc ? read2.doc.mcpServers : {};
   const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
   if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(", ")} ${misshapen.length > 1 ? "are" : "is"} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? "them" : "it"} there; left as it is` };
-  const notes = fillStdioKeys(managed, context, read2.doc ? serversIn2(read2.doc) : {}, step.only);
+  const held = read2.doc ? serversIn2(read2.doc) : {};
+  const catalog = context?.catalog || load();
   const before = step.before || [];
-  const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
+  const notes = fillStdioKeys(managed, context, held, step.only);
+  const registrationOf = (name, scope) => context?.env ? readRegistration(name, scope, context.project || process.cwd(), context.env) : void 0;
+  const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
+  const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
   const only = step.only;
   const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
-  const skip = [.../* @__PURE__ */ new Set([...step.skip || [], ...theirs, ...others])];
-  const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name));
-  if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(", ")} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again` };
+  const marked = unfilled.map(({ name }) => name);
+  const skip = [.../* @__PURE__ */ new Set([...step.skip || [], ...theirs, ...others, ...marked])];
+  notes.push(...unfilled.filter(({ name }) => !step.skip?.includes(name) && !theirs.includes(name)).map((entry) => unfilledNote(entry, step.file)));
+  const asPlanned = (name) => {
+    const planned = managed.get(name);
+    const own = held[name];
+    if (!planned || !Object.hasOwn(held, name) || !own || marked.includes(name)) return false;
+    const row = planned.row === null ? void 0 : catalog.byId.get(planned.row);
+    return deepEqual(maskCredentials(own, row), maskCredentials(planned.entry, row));
+  };
+  const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name) && !asPlanned(name));
+  const said = notes.length ? `; ${notes.join("; ")}` : "";
+  if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(", ")} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again${said}` };
   const order = context && context.catalog && context.catalog.order || [];
   const doc = compose(read2.doc, managed, { before, skip, order });
   const text = textOf(doc, read2.lineEnd);
-  const said = notes.length ? `; ${notes.join("; ")}` : "";
   if (read2.state === "ok" && read2.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
   fs12.mkdirSync(path16.dirname(step.file), { recursive: true });
   let mode;
@@ -2973,8 +3021,9 @@ function cursorWrite(step, context) {
   const written = back.state === "ok" ? back.doc.mcpServers : null;
   const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
   if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(", ")} did not read back as written` };
-  const kept = theirs.length ? ` - ${theirs.join(", ")} left as your own` : "";
-  return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? "" : "s"} from the list)${kept}${said}`, cursor: changeOf(servers, written) };
+  const count = [...managed.keys()].filter((name) => !theirs.includes(name) && !marked.includes(name)).length;
+  const ownKept = theirs.length ? ` - ${theirs.join(", ")} left as your own` : "";
+  return { ok: true, detail: `wrote ${step.file} (${count} server${count === 1 ? "" : "s"} from the list)${ownKept}${said}`, cursor: changeOf(servers, written) };
 }
 function changeOf(before, after) {
   const asks = Object.entries(after ?? {}).some(([name, entry]) => !Object.hasOwn(before, name) || !deepEqual(before[name], entry));
@@ -2999,7 +3048,7 @@ function fillStdioKeys(managed, context, held, only) {
     if (!found) {
       const registration = context && context.env ? readRegistration(name, "user", context.project || process.cwd(), context.env) : void 0;
       const back = registration ? restore(managedServer.entry, registration, row) : null;
-      const restored = back && back.entry !== void 0 ? back.entry : null;
+      const restored = back ? back.entry ?? back.partial : null;
       const filled = restored ? tokenFields(restored, route).map((field) => valueAt(restored, field.at)) : [];
       if (restored && filled.length && filled.every((value) => typeof value === "string" && value.trim() && !value.includes(MARKER))) {
         managed.set(name, { ...managedServer, entry: restored });
@@ -3944,6 +3993,13 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
   }
   return { steps, had, managed };
 }
+function sharedListNames(file, { list, servers, family }, { before, after }, context) {
+  const scopes = FAMILIES.filter((other) => other !== family).flatMap((other) => SCOPES[other]);
+  const others = managedSet([{ file: list, scopes, servers }]);
+  const taken = new Map([...others].filter(([name]) => after.has(name) && !before.has(name)));
+  const edited = heldCopies(file, taken, taken, context, { notes: [] });
+  return [...taken.keys()].filter((name) => !edited.includes(name));
+}
 function cursorSteps(inventory, context, out, answers = {}) {
   const pathApi = pathFor(context.platform);
   const named = answers.cursorNames || {};
@@ -4004,7 +4060,8 @@ function cursorSteps(inventory, context, out, answers = {}) {
       out.notes.push(...handoverNotes(file, handed));
       const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
       const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
-      steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
+      const shared = sharedListNames(file, { list: target, servers: beforeServers, family }, { before, after }, context);
+      steps.push({ op: "cursor-write", file, family, lists: listsOf, before: [...before.keys(), ...shared], skip: hold, replace, reapprove, ...leaves.length ? { leaves } : {}, why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
       if (family === "project" && workspaceRecord && workspaceRecord.notes) {
         for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
       }
@@ -5225,13 +5282,13 @@ function fillStep(step, context) {
   const to = step.op === "mcp-move" ? step.to : { name: step.name, scope: step.scope };
   const where2 = `'${to.name}' (${to.scope})`;
   const { name, files } = key;
-  const fill2 = (value) => ({ ...step, entry: fillKeys(step.entry, row, routeId, to.scope, { [tokenVar]: value }) });
+  const fill3 = (value) => ({ ...step, entry: fillKeys(step.entry, row, routeId, to.scope, { [tokenVar]: value }) });
   const found = valueIn(files, name);
-  if (found) return { step: fill2(found.value), note: `${name} for ${where2} from ${found.file}` };
+  if (found) return { step: fill3(found.value), note: `${name} for ${where2} from ${found.file}` };
   const old = "old" in step ? step.old : void 0;
   const held = old ? tokenFields(old, route).map((field) => valueAt(old, field.at)).find((candidate) => typeof candidate === "string" && candidate !== "" && !PLACEHOLDER.test(candidate) && !candidate.includes(MARKER)) : void 0;
-  if (typeof held === "string") return { step: fill2(held), note: `${name} for ${where2} is in none of ${files.join(", ")} - the key it holds is kept; fill ${name} in ${files[0]} to replace it` };
-  return { step: fill2(""), note: `${name} for ${where2} is in none of ${files.join(", ")} - written empty: fill ${name} in ${files[0]}, then run /alfred-tools:configure and keep ${name} as the key's name - it writes the key in` };
+  if (typeof held === "string") return { step: fill3(held), note: `${name} for ${where2} is in none of ${files.join(", ")} - the key it holds is kept; fill ${name} in ${files[0]} to replace it` };
+  return { step: fill3(""), note: `${name} for ${where2} is in none of ${files.join(", ")} - written empty: fill ${name} in ${files[0]}, then run /alfred-tools:configure and keep ${name} as the key's name - it writes the key in` };
 }
 
 // scripts/apply/file-steps.ts
@@ -6705,7 +6762,7 @@ var CMD_SHAPE = '{CMD_PATH} /d /s /c ""{RUNTIME_PATH}" "{WRAPPER_PATH}""';
 var LAUNCHER_POSIX_RE = /^'((?:[^']|'\\'')+)'( --env-file \/dev\/null)? '((?:[^']|'\\'')+)'$/;
 var LAUNCHER_GITBASH = 'exec "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/claude-hud/statusline.cmd"';
 var unquote = (word) => word.split("'\\''").join("'");
-function fill(template, vars) {
+function fill2(template, vars) {
   const values = new Map(Object.entries(vars));
   return template.replace(PLACEHOLDER_PATTERN, (match, placeholder) => values.get(placeholder) ?? match);
 }
@@ -6751,12 +6808,12 @@ function expected({ platform, configDir: configDir2, runtime, env, exists: exist
   const hudDir = path31.join(configDir2, "plugins", HUD_NAME);
   if (platform !== "win32" || bash) {
     const node = platform === "win32" ? runtime.replace(/\\/g, "/") : runtime;
-    return { shell: "bash", command: fill(SORT_V, { RUNTIME_PATH: node, SOURCE: NODE_SOURCE }), launcher: null, hudDir };
+    return { shell: "bash", command: fill2(SORT_V, { RUNTIME_PATH: node, SOURCE: NODE_SOURCE }), launcher: null, hudDir };
   }
   const wrapper = path31.win32.join(configDir2, "plugins", HUD_NAME, LAUNCHER_FILE);
   return {
     shell: "cmd",
-    command: fill(CMD_SHAPE, { CMD_PATH: cmdPath(env, exists2), RUNTIME_PATH: runtime, WRAPPER_PATH: wrapper }),
+    command: fill2(CMD_SHAPE, { CMD_PATH: cmdPath(env, exists2), RUNTIME_PATH: runtime, WRAPPER_PATH: wrapper }),
     launcher: { file: path31.join(hudDir, LAUNCHER_FILE), wrapper },
     hudDir
   };

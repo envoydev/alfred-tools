@@ -18,7 +18,7 @@ import type { PathApi, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Machine } from '../entries/types.ts';
 import type { Inventory } from '../inventory/types.ts';
-import type { Workspace } from '../roots/types.ts';
+import type { Family, Workspace } from '../roots/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { CursorRead, ListSource, Managed } from '../cursor/types.ts';
 import type { Answers, CursorPlaceCtx, MemberInput, MemberPlan, SettleTaken, CursorWritePlanStep, ListCtx, ListUpsert, ListWriteStep, PlannedServer, PlanOut, RegistrationStep, Taken } from './types.ts';
@@ -201,6 +201,17 @@ export function memberSteps(inventory: Inventory, context: ListCtx, out: PlanOut
     return { steps, had, managed };
 }
 
+// Project and Global in the home folder are one list and one Cursor file: a name the other family's scopes put there,
+// still as listed, is the list's own when this family takes it over, not the user's.
+function sharedListNames(file: string, { list, servers, family }: { list: string; servers: ListServer[]; family: Family }, { before, after }: { before: Map<string, Managed>; after: Map<string, Managed> }, context: ListCtx): string[]
+{
+    const scopes = roots.FAMILIES.filter((other) => other !== family).flatMap((other) => roots.SCOPES[other]);
+    const others = cursorMcp.managedSet([{ file: list, scopes, servers }]);
+    const taken = new Map([...others].filter(([name]) => after.has(name) && !before.has(name)));
+    const edited = heldCopies(file, taken, taken, context, { notes: [] });
+    return [...taken.keys()].filter((name) => !edited.includes(name));
+}
+
 // The cursor-write steps of a plan (spec D2): one per Cursor file whose managed set the plan's list-write steps change,
 // `before` from the lists as they stand. A name Cursor's file already holds as the user's is written only on an answer
 // (answers.cursorNames['<name>@<file>']: 'replace' | 'keep'); with none it is a plan error, and `out.taken` names it. A file Cursor's writer
@@ -280,7 +291,8 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
             out.notes.push(...handoverNotes(file, handed));
             const hold = heldCopies(file, notHandedOver(before, handed), after, context, out);
             const reapprove = changedCopies(file, before, after, hold, upserts, context, out);
-            steps.push({ op: 'cursor-write', file, family, lists: listsOf, before: [...before.keys()], skip: hold, replace, reapprove, ...(leaves.length ? { leaves } : {}), why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
+            const shared = sharedListNames(file, { list: target, servers: beforeServers, family }, { before, after }, context);
+            steps.push({ op: 'cursor-write', file, family, lists: listsOf, before: [...before.keys(), ...shared], skip: hold, replace, reapprove, ...(leaves.length ? { leaves } : {}), why: `${file}: Cursor's servers from ${target}, the user's own kept as they are` });
             // why a workspace record was read as none, said once (D4a)
             if (family === 'project' && workspaceRecord && workspaceRecord.notes) for (const note of workspaceRecord.notes) if (!out.notes.includes(note)) out.notes.push(note);
         }
