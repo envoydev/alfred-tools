@@ -161,7 +161,7 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     const held = read.doc ? serversIn(read.doc) : {};
     const catalog = context?.catalog || load();
     const before = step.before || [];
-    const notes = fillStdioKeys(managed, context, held, step.only);
+    const notes = fillStdioKeys(managed, context, held, { before, only: step.only });
     const registrationOf = (name: string, scope: string) => (context?.env ? account.readRegistration(name, scope, context.project || process.cwd(), context.env) : undefined);
     const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
     // an entry the file already holds as planned is no one else's: the same plan applied again writes it again
@@ -228,7 +228,7 @@ export function stdioKeyed(entry: ServerEntry, row: CatalogRow | null | undefine
 // its key can be there alone. With none there either, the name is written empty, with fillStep's note. `only`: the names
 // the write may change; a key of any other server is neither filled nor noted, since that copy is left as it is. Changes
 // `managed` in place. -> [note]
-function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined, held: ServerMap, only: string[] | undefined): string[]
+function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined, held: ServerMap, { before, only }: { before: string[]; only: string[] | undefined }): string[]
 {
     const catalog = (context && context.catalog) || load();
     const notes: string[] = [];
@@ -250,8 +250,9 @@ function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null 
             const restored = back ? back.entry ?? back.partial : null;
             const filled = restored ? keys.tokenFields(restored, route).map((field) => keys.valueAt(restored, field.at)) : [];
             if (restored && filled.length && filled.every((value) => typeof value === 'string' && value.trim() && !value.includes(kept.MARKER))) { managed.set(name, { ...managedServer, entry: restored }); continue; }
-            const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : undefined;
-            const same = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+            // a renamed server's copy is under the old name, which this write takes out
+            const copies = managedServer.cursorOnly ? [name, ...before.filter((other) => !managed.has(other))].flatMap((at) => { const copy = Object.hasOwn(held, at) ? held[at] : undefined; return copy && cursorMatch(copy, catalog)?.rowId === rowId ? [copy] : []; }) : [];
+            const same = copies.length && copies[0] ? withHeldKey(managedServer.entry, copies[0], route) : null;
             if (same) { managed.set(name, { ...managedServer, entry: same }); continue; }
         }
         managed.set(name, { ...managedServer, entry: keys.fillKeys(managedServer.entry, row, routeId, 'user', { [route.tokenVar]: found ? found.value : '' }) });

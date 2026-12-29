@@ -116,6 +116,8 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
     out.steps = [...ignores, ...moves, ...files.before.filter((step) => step.op !== 'root-ignore'), ...out.steps, ...retire, ...files.after];
     // Cursor's files from the lists, after the list-write steps they read (spec D2)
     const cursor = cursorSteps(listInv, { ...context, catalog }, out, answers);
+    // a removal is not done while a workspace member's file still runs the server
+    if (out.held) { out.errors.push(...out.held); delete out.held; }
     // Claude Code's copy goes only for a server one of these writes puts into Cursor's file
     const uncovered = out.errors.length ? [] : cursorOnlyCheck(listInv, context, out.steps, cursor);
     if (uncovered.length)

@@ -178,12 +178,20 @@ export function memberSteps(inventory: Inventory, context: ListCtx, out: PlanOut
     for (const member of workspace.membersBelow(record, context.project))
     {
         const memberFile = cursorMcp.fileFor('project', { ...context, project: member.folder });
-        const memberRefusal = cursorMcp.refusal(cursorMcp.readCursor(memberFile));
-        if (memberRefusal) { out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`); continue; }
         const listedByFolder = new Map([[context.project, { file: listFile, servers: beforeServers }]]);
         const beforeSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources;
         const memberBefore = cursorMcp.managedSet(beforeSources);
         const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: new Map([[context.project, { file: target, servers: afterServers }]]) });
+        const memberRefusal = cursorMcp.refusal(cursorMcp.readCursor(memberFile));
+        if (memberRefusal)
+        {
+            // a name the plan takes off Cursor would stay running there, and the run would say it is gone
+            const stays = cursorMcp.managedSet(memberSources.sources);
+            const gone = [...memberBefore.keys()].filter((name) => !stays.has(name));
+            if (gone.length) (out.held ??= []).push(`${gone.join(', ')}: ${memberFile} ${memberRefusal} - correct the file, then run this again`);
+            out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
+            continue;
+        }
         const memberReplace: string[] = [];
         const memberSkip: string[] = [];
         const memberFresh = upserts.filter((upsert) => forCursor(upsert.server) && upsert.server.scope === 'project' && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));

@@ -2987,7 +2987,7 @@ function cursorWrite(step, context) {
   const held = read2.doc ? serversIn2(read2.doc) : {};
   const catalog = context?.catalog || load();
   const before = step.before || [];
-  const notes = fillStdioKeys(managed, context, held, step.only);
+  const notes = fillStdioKeys(managed, context, held, { before, only: step.only });
   const registrationOf = (name, scope) => context?.env ? readRegistration(name, scope, context.project || process.cwd(), context.env) : void 0;
   const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
   const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
@@ -3033,7 +3033,7 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context, held, only) {
+function fillStdioKeys(managed, context, held, { before, only }) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
@@ -3054,8 +3054,11 @@ function fillStdioKeys(managed, context, held, only) {
         managed.set(name, { ...managedServer, entry: restored });
         continue;
       }
-      const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : void 0;
-      const same2 = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+      const copies = managedServer.cursorOnly ? [name, ...before.filter((other) => !managed.has(other))].flatMap((at2) => {
+        const copy = Object.hasOwn(held, at2) ? held[at2] : void 0;
+        return copy && cursorMatch(copy, catalog)?.rowId === rowId ? [copy] : [];
+      }) : [];
+      const same2 = copies.length && copies[0] ? withHeldKey(managedServer.entry, copies[0], route) : null;
       if (same2) {
         managed.set(name, { ...managedServer, entry: same2 });
         continue;
@@ -3815,7 +3818,10 @@ function listSteps(inventory, context, out, regSteps = []) {
     const listPlan = target ? plans.get(target) : void 0;
     if (!target || !listPlan || familyList && (!familyList.old || familyList.note)) continue;
     for (const server of importUnlisted(inventory, family, context.catalog || load(), { answers, roots: context.roots || {}, platform: context.platform }))
-      if (!taken.has(serverKey(server))) listPlan.upserts.push({ server, after: null, cursorFile: null });
+      if (!taken.has(serverKey(server))) {
+        listPlan.upserts.push({ server, after: null, cursorFile: null });
+        (context.imported ??= /* @__PURE__ */ new Set()).add(serverKey(server));
+      }
     if (familyList && familyList.old) retire.push({ op: "retire-record", file: familyList.old, why: `${familyList.old}: the 0.4.x record - its entries are in ${targets[family]} now, so it is moved aside as ${FILES.record}.0.4.bak` });
   }
   const steps = [];
@@ -3969,15 +3975,18 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
   const managed = /* @__PURE__ */ new Map();
   for (const member of membersBelow(record, context.project)) {
     const memberFile = fileFor("project", { ...context, project: member.folder });
-    const memberRefusal = refusal(readCursor(memberFile));
-    if (memberRefusal) {
-      out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
-      continue;
-    }
     const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: listFile, servers: beforeServers }]]);
     const beforeSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources;
     const memberBefore = managedSet(beforeSources);
     const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
+    const memberRefusal = refusal(readCursor(memberFile));
+    if (memberRefusal) {
+      const stays = managedSet(memberSources.sources);
+      const gone = [...memberBefore.keys()].filter((name) => !stays.has(name));
+      if (gone.length) (out.held ??= []).push(`${gone.join(", ")}: ${memberFile} ${memberRefusal} - correct the file, then run this again`);
+      out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
+      continue;
+    }
     const memberReplace = [];
     const memberSkip = [];
     const memberFresh = upserts.filter((upsert) => forCursor4(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
@@ -9711,7 +9720,7 @@ function sharedFamilies(changes, inventory, context, steps) {
   const file = listFileFor("project", inventory, context);
   if (!file || file !== listFileFor("global", inventory, context)) return [];
   const writes = [...steps, ...context.closing ?? []].filter((step) => step.op === "list-write");
-  const keys = writes.flatMap((write) => [...write.upserts.map((upsert) => serverKey(upsert.server)), ...write.drops.map((drop) => drop.key)]);
+  const keys = writes.flatMap((write) => [...write.upserts.map((upsert) => serverKey(upsert.server)).filter((key) => !context.imported?.has(key)), ...write.drops.map((drop) => drop.key)]);
   const familyOfKey = (key) => familyOf(keyParts(key).scope);
   const both = changes.some((change) => keys.some((key) => key !== change.key && key !== change.from && familyOfKey(key) !== familyOfKey(change.key)));
   return both ? [`Project and Global share ${file} in this folder, and one plan cannot write both - change one server at a time`] : [];
@@ -10149,6 +10158,33 @@ function serenaConfigInitStep(entry, context) {
   return { op: "serena-config-init", file, home, why: `serena: ${file} with its project folders under ${home}/projects, before serena first starts` };
 }
 
+// scripts/plan/pick/cursor-lost.ts
+function maskedValueProblem(base, written, wasCursorOnly, context) {
+  const { row, current, scope, name, clients } = base;
+  if (!wasCursorOnly || !current)
+    return `${name}: its entry holds its key, which only Claude Code's registration has - /alfred-tools:fix (key-to-launcher) moves it into .mcps-secrets first, or remove it and install it again`;
+  const stays = isCursorOnly(clients);
+  if (stays && familyOf(current.scope) === familyOf(scope)) {
+    const copy = cursorEntryOf(current.name, current.scope, context);
+    const back = copy ? restore(written, copy, row).entry : void 0;
+    if (back && !holdsKept(back)) return null;
+  }
+  const lost = stays ? "this change would drop it" : "Claude Code's entry cannot be given it";
+  const remedy = stdioKeyed(written, row, base.routeId) ? "put the key in .mcps-secrets and run /alfred-tools:fix (key-to-launcher), which moves it there, or remove it and install it again" : "remove it and install it again, then add the key to Cursor's entry";
+  return `${name}: its entry in Cursor's file holds a key the list does not keep, and ${lost} - ${remedy}`;
+}
+function emptyKeyProblem(base, entry, context) {
+  const { row, scope, name, routeId } = base;
+  const route = routeId === null ? void 0 : row.routes[routeId];
+  if (scope !== "user" || !route?.tokenVar || launcherParts(entry)) return null;
+  const empty = tokenFields(entry, route).map((field) => valueAt(entry, field.at)).some((value) => typeof value === "string" && (!value.trim() || PLACEHOLDER.test(value)));
+  if (!empty) return null;
+  const files = stdioChain({ scope, projectRoot: context.roots?.project, globalRoot: context.roots?.global, platform: context.platform });
+  const { key } = fromRegistration({ name, scope, route: routeId, entry }, row, ["cursor"], files);
+  if (!key || !valueIn(files, key)) return null;
+  return `${name}: its key field is empty while ${key} is filled in the key file - /alfred-tools:fix (key-to-launcher) moves it first, then run this again`;
+}
+
 // scripts/plan/pick/cursor-only.ts
 function refusedCursorFile(name, scope, context) {
   const file = fileFor(familyOf(scope), context);
@@ -10217,8 +10253,11 @@ function cursorOnlyProblem(base, entry, inventory, context, catalog) {
   if (endsCursorOnly || wasCursorOnly) {
     const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
     const cursorForm = entry.headersHelper ? bridgeFormOf(entry, catalog, prior) : null;
-    if ([entry, cursorForm].some((form) => form !== null && holdsKept(maskCredentials(form, row))))
-      return { error: `${name}: its entry holds its key, which only Claude Code's registration has - /alfred-tools:fix (key-to-launcher) moves it into .mcps-secrets first, or remove it and install it again` };
+    const masked2 = [entry, cursorForm].some((form) => form !== null && holdsKept(maskCredentials(form, row)));
+    const lost = masked2 ? maskedValueProblem(base, cursorForm ?? entry, wasCursorOnly, context) : null;
+    const half = lost === null && endsCursorOnly && !wasCursorOnly && current ? emptyKeyProblem(base, entry, context) : null;
+    const problem = lost ?? half;
+    if (problem) return { error: problem };
   }
   if (has && nameShared(base, inventory, context))
     return { error: `${name}: another server set up for Cursor has the name '${name}' here, and Cursor's file holds one entry per name - give this one another name` };
@@ -10594,6 +10633,10 @@ function plan(inventory, answers, options = {}) {
   const retire = retireContextSteps({ inventory, platform: context.platform, home: context.home, catalog }, rewritesOf(out.steps));
   out.steps = [...ignores, ...moves, ...files.before.filter((step) => step.op !== "root-ignore"), ...out.steps, ...retire, ...files.after];
   const cursor = cursorSteps(listInv, { ...context, catalog }, out, answers);
+  if (out.held) {
+    out.errors.push(...out.held);
+    delete out.held;
+  }
   const uncovered = out.errors.length ? [] : cursorOnlyCheck(listInv, context, out.steps, cursor);
   if (uncovered.length) {
     out.errors.push(...uncovered);

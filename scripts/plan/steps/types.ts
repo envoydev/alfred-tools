@@ -315,6 +315,7 @@ export interface Plan
     outside?: string[]; // stored - do not rename
     apps?: string[]; // stored - do not rename
     taken?: Taken[]; // stored - do not rename
+    held?: string[]; // PlanOut's: made errors before the plan is returned
     cursorNames?: Asked[]; // stored - do not rename
     noop?: boolean; // stored - do not rename
 }

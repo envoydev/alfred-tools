@@ -113,6 +113,7 @@ export interface ListCtx extends Machine
     clientsFor?: Map<string, string[]> | undefined;
     formFor?: Map<string, string | null> | undefined;
     clientsOnly?: ClientsOnly[] | null | undefined;
+    imported?: Set<string> | undefined; // the keys listSteps imported, which no change of the plan names
     cursorOnlyChanges?: CursorOnlyChange[] | undefined;
     replaced?: Map<string, string> | undefined; // the new key of a Cursor-only server that Claude Code gains -> its old key
     closing?: PlanStep[] | undefined; // the steps that run after Cursor's files are written
@@ -145,6 +146,7 @@ export interface PlanOut
     notes: string[];
     errors: string[];
     taken?: Taken[] | undefined;
+    held?: string[] | undefined; // names a member's refused file keeps running: plan() makes each an error
 }
 // What a repair's tail is given: where it runs, the catalog, and the notes it adds to (fix.ts and update.ts).
 export interface RepairCtx

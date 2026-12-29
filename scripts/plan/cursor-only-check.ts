@@ -14,7 +14,8 @@ function sharedFamilies(changes: CursorOnlyChange[], inventory: Inventory, conte
     const file = listFileFor('project', inventory, context);
     if (!file || file !== listFileFor('global', inventory, context)) return [];
     const writes = [...steps, ...(context.closing ?? [])].filter((step): step is ListWriteStep => step.op === 'list-write');
-    const keys = writes.flatMap((write) => [...write.upserts.map((upsert) => lists.serverKey(upsert.server)), ...write.drops.map((drop) => drop.key)]);
+    // a registration the first list takes in is written as Claude Code holds it, whichever family's write carries it
+    const keys = writes.flatMap((write) => [...write.upserts.map((upsert) => lists.serverKey(upsert.server)).filter((key) => !context.imported?.has(key)), ...write.drops.map((drop) => drop.key)]);
     const familyOfKey = (key: string) => familyOf(keyParts(key).scope);
     // a change's own old key is the same server
     const both = changes.some((change) => keys.some((key) => key !== change.key && key !== change.from && familyOfKey(key) !== familyOfKey(change.key)));

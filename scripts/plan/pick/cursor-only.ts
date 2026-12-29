@@ -15,6 +15,7 @@ import { isCursorOnly } from '../asks-keys.ts';
 import { SCOPE_FAMILY } from '../constants.ts';
 import { listedOf } from './target.ts';
 import { required } from '../required.ts';
+import { emptyKeyProblem, maskedValueProblem } from './cursor-lost.ts';
 import type { ServerEntry } from '../../core/types.ts';
 import type { FetchStep } from '../../entries/types.ts';
 import type { Catalog } from '../../catalog/types.ts';
@@ -115,8 +116,12 @@ export function cursorOnlyProblem(base: PickBase, entry: ServerEntry, inventory:
     {
         const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
         const cursorForm = entry.headersHelper ? cursorMcp.bridgeFormOf(entry, catalog, prior) : null;
-        if ([entry, cursorForm].some((form) => form !== null && kept.holdsKept(kept.maskCredentials(form, row))))
-            return { error: `${name}: its entry holds its key, which only Claude Code's registration has - /alfred-tools:fix (key-to-launcher) moves it into .mcps-secrets first, or remove it and install it again` };
+        const masked = [entry, cursorForm].some((form) => form !== null && kept.holdsKept(kept.maskCredentials(form, row)));
+        const lost = masked ? maskedValueProblem(base, cursorForm ?? entry, wasCursorOnly, context) : null;
+        // a server leaving Claude Code is the one whose remove waits for Cursor's copy to be as planned
+        const half = lost === null && endsCursorOnly && !wasCursorOnly && current ? emptyKeyProblem(base, entry, context) : null;
+        const problem = lost ?? half;
+        if (problem) return { error: problem };
     }
     if (has && nameShared(base, inventory, context))
         return { error: `${name}: another server set up for Cursor has the name '${name}' here, and Cursor's file holds one entry per name - give this one another name` };

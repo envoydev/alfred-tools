@@ -279,7 +279,11 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         const listPlan = target ? plans.get(target) : undefined;
         if (!target || !listPlan || (familyList && (!familyList.old || familyList.note))) continue;
         for (const server of importUnlisted(inventory, family, context.catalog || catalogLib.load(), { answers, roots: context.roots || {}, platform: context.platform }))
-            if (!taken.has(lists.serverKey(server))) listPlan.upserts.push({ server, after: null, cursorFile: null });
+            if (!taken.has(lists.serverKey(server)))
+            {
+                listPlan.upserts.push({ server, after: null, cursorFile: null });
+                (context.imported ??= new Set()).add(lists.serverKey(server));
+            }
         if (familyList && familyList.old) retire.push({ op: 'retire-record', file: familyList.old, why: `${familyList.old}: the 0.4.x record - its entries are in ${targets[family]} now, so it is moved aside as ${roots.FILES.record}.0.4.bak` });
     }
 

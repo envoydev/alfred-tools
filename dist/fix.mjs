@@ -2635,7 +2635,7 @@ function cursorWrite(step, context) {
   const held = read2.doc ? serversIn2(read2.doc) : {};
   const catalog = context?.catalog || load();
   const before = step.before || [];
-  const notes = fillStdioKeys(managed, context, held, step.only);
+  const notes = fillStdioKeys(managed, context, held, { before, only: step.only });
   const registrationOf = (name, scope) => context?.env ? readRegistration(name, scope, context.project || process.cwd(), context.env) : void 0;
   const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
   const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
@@ -2681,7 +2681,7 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context, held, only) {
+function fillStdioKeys(managed, context, held, { before, only }) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
@@ -2702,8 +2702,11 @@ function fillStdioKeys(managed, context, held, only) {
         managed.set(name, { ...managedServer, entry: restored });
         continue;
       }
-      const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : void 0;
-      const same2 = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+      const copies = managedServer.cursorOnly ? [name, ...before.filter((other) => !managed.has(other))].flatMap((at2) => {
+        const copy = Object.hasOwn(held, at2) ? held[at2] : void 0;
+        return copy && cursorMatch(copy, catalog)?.rowId === rowId ? [copy] : [];
+      }) : [];
+      const same2 = copies.length && copies[0] ? withHeldKey(managedServer.entry, copies[0], route) : null;
       if (same2) {
         managed.set(name, { ...managedServer, entry: same2 });
         continue;
@@ -5803,7 +5806,10 @@ function listSteps(inventory, context, out, regSteps = []) {
     const listPlan = target ? plans.get(target) : void 0;
     if (!target || !listPlan || familyList && (!familyList.old || familyList.note)) continue;
     for (const server of importUnlisted(inventory, family, context.catalog || load(), { answers, roots: context.roots || {}, platform: context.platform }))
-      if (!taken.has(serverKey(server))) listPlan.upserts.push({ server, after: null, cursorFile: null });
+      if (!taken.has(serverKey(server))) {
+        listPlan.upserts.push({ server, after: null, cursorFile: null });
+        (context.imported ??= /* @__PURE__ */ new Set()).add(serverKey(server));
+      }
     if (familyList && familyList.old) retire.push({ op: "retire-record", file: familyList.old, why: `${familyList.old}: the 0.4.x record - its entries are in ${targets[family]} now, so it is moved aside as ${FILES.record}.0.4.bak` });
   }
   const steps = [];
@@ -6047,15 +6053,18 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
   const managed = /* @__PURE__ */ new Map();
   for (const member of membersBelow(record, context.project)) {
     const memberFile = fileFor("project", { ...context, project: member.folder });
-    const memberRefusal = refusal(readCursor(memberFile));
-    if (memberRefusal) {
-      out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
-      continue;
-    }
     const listedByFolder = /* @__PURE__ */ new Map([[context.project, { file: listFile, servers: beforeServers }]]);
     const beforeSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: listedByFolder }).sources;
     const memberBefore = managedSet(beforeSources);
     const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
+    const memberRefusal = refusal(readCursor(memberFile));
+    if (memberRefusal) {
+      const stays = managedSet(memberSources.sources);
+      const gone = [...memberBefore.keys()].filter((name) => !stays.has(name));
+      if (gone.length) (out.held ??= []).push(`${gone.join(", ")}: ${memberFile} ${memberRefusal} - correct the file, then run this again`);
+      out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
+      continue;
+    }
     const memberReplace = [];
     const memberSkip = [];
     const memberFresh = upserts.filter((upsert) => forCursor4(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));

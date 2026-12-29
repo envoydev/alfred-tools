@@ -2026,7 +2026,7 @@ function cursorWrite(step, context) {
   const held = read.doc ? serversIn2(read.doc) : {};
   const catalog = context?.catalog || load();
   const before = step.before || [];
-  const notes = fillStdioKeys(managed, context, held, step.only);
+  const notes = fillStdioKeys(managed, context, held, { before, only: step.only });
   const registrationOf = (name, scope) => context?.env ? readRegistration(name, scope, context.project || process.cwd(), context.env) : void 0;
   const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
   const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
@@ -2072,7 +2072,7 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context, held, only) {
+function fillStdioKeys(managed, context, held, { before, only }) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
@@ -2093,8 +2093,11 @@ function fillStdioKeys(managed, context, held, only) {
         managed.set(name, { ...managedServer, entry: restored });
         continue;
       }
-      const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : void 0;
-      const same = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+      const copies = managedServer.cursorOnly ? [name, ...before.filter((other) => !managed.has(other))].flatMap((at2) => {
+        const copy = Object.hasOwn(held, at2) ? held[at2] : void 0;
+        return copy && cursorMatch(copy, catalog)?.rowId === rowId ? [copy] : [];
+      }) : [];
+      const same = copies.length && copies[0] ? withHeldKey(managedServer.entry, copies[0], route) : null;
       if (same) {
         managed.set(name, { ...managedServer, entry: same });
         continue;
