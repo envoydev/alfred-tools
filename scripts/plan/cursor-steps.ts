@@ -5,6 +5,8 @@ import * as catalogLib from '../catalog/catalog.ts';
 import * as roots from '../roots/roots.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
+import { cursorScopes } from './cursor-scopes.ts';
+import { stillHeld, withRemedy, writtenFiles } from './member-cursor.ts';
 import * as workspace from '../roots/workspace.ts';
 import { isAbsent } from '../roots/workspace.ts';
 import * as kept from '../core/kept.ts';
@@ -134,7 +136,7 @@ function sourcesOf(inventory: Inventory, context: ListCtx, folder: string, ances
 {
     const sources: ListSource[] = [];
     const mine = own !== undefined ? own : folderList(inventory, folder, context);
-    if (mine && mine.file) sources.push({ file: mine.file, scopes: roots.SCOPES.project, servers: mine.servers || [] });
+    if (mine && mine.file) sources.push({ file: mine.file, scopes: cursorScopes('project', { ...context, project: folder }), servers: mine.servers || [] });
     for (const up of ancestors)
     {
         const ancestorList = listed && listed.has(up) ? listed.get(up) : folderList(inventory, up, context);
@@ -187,8 +189,8 @@ export function memberSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         {
             // a name the plan takes off Cursor would stay running there, and the run would say it is gone
             const stays = cursorMcp.managedSet(memberSources.sources);
-            const gone = [...memberBefore.keys()].filter((name) => !stays.has(name));
-            if (gone.length) (out.held ??= []).push(`${gone.join(', ')}: ${memberFile} ${memberRefusal} - correct the file, then run this again`);
+            const gone = stillHeld(memberFile, [...memberBefore.keys()].filter((name) => !stays.has(name)), writtenFiles(record, context, memberFile));
+            if (gone.length) (out.held ??= []).push(`${gone.join(', ')}: ${memberFile} ${withRemedy(memberRefusal)}`);
             out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
             continue;
         }
@@ -251,7 +253,7 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         const current = inventory.lists && inventory.lists[family] && !inventory.lists[family].note && !inventory.lists[family].old ? inventory.lists[family] : null;
         const target = context.roots && context.roots[family] ? pathApi.join(context.roots[family], roots.FILES.list) : current ? current.file : null;
         if (!target) continue;
-        const scopes = roots.SCOPES[family];
+        const scopes = cursorScopes(family, context);
         const beforeServers = current ? current.servers || [] : [];
         const above: string[] = family === 'project' && workspaceHere ? workspaceHere.record.ancestors : [];
         const base = current && current.file === target ? beforeServers : (foundList(inventory, target, pathApi)?.servers || []);

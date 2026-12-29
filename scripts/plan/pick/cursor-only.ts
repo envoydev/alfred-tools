@@ -15,7 +15,7 @@ import { isCursorOnly } from '../asks-keys.ts';
 import { SCOPE_FAMILY } from '../constants.ts';
 import { listedOf } from './target.ts';
 import { required } from '../required.ts';
-import { emptyKeyProblem, maskedValueProblem } from './cursor-lost.ts';
+import { emptyKeyProblem, maskedValueProblem, movedValueProblem } from './cursor-lost.ts';
 import type { ServerEntry } from '../../core/types.ts';
 import type { FetchStep } from '../../entries/types.ts';
 import type { Catalog } from '../../catalog/types.ts';
@@ -112,12 +112,15 @@ export function cursorOnlyProblem(base: PickBase, entry: ServerEntry, inventory:
         const blocked = file ? lists.unwritable(lists.readList(file)) : null;
         if (blocked) return { error: `${name}: ${blocked.why} - ${blocked.remedy}` };
     }
-    if (endsCursorOnly || wasCursorOnly)
+    // a server that stays in both apps and takes another Cursor file
+    const moves = had && has && current !== null && cursorMcp.fileFor(familyOf(current.scope), context) !== cursorMcp.fileFor(familyOf(scope), context);
+    if (endsCursorOnly || wasCursorOnly || moves)
     {
         const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
         const cursorForm = entry.headersHelper ? cursorMcp.bridgeFormOf(entry, catalog, prior) : null;
         const masked = [entry, cursorForm].some((form) => form !== null && kept.holdsKept(kept.maskCredentials(form, row)));
-        const lost = masked ? maskedValueProblem(base, cursorForm ?? entry, wasCursorOnly, context) : null;
+        const written = cursorForm ?? entry;
+        const lost = !masked ? null : endsCursorOnly || wasCursorOnly ? maskedValueProblem(base, written, wasCursorOnly, context) : movedValueProblem(base, written);
         // a server leaving Claude Code is the one whose remove waits for Cursor's copy to be as planned
         const half = lost === null && endsCursorOnly && !wasCursorOnly && current ? emptyKeyProblem(base, entry, context) : null;
         const problem = lost ?? half;

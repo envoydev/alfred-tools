@@ -45,7 +45,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_mcp_headers = __commonJS({
   "scripts/copied/mcp-headers.js"(exports, module) {
     "use strict";
-    var fs20 = __require("node:fs");
+    var fs21 = __require("node:fs");
     var os3 = __require("node:os");
     var path19 = __require("node:path");
     var crypto = __require("node:crypto");
@@ -65,7 +65,7 @@ var require_mcp_headers = __commonJS({
     function readDotenv2(file) {
       let buf;
       try {
-        buf = fs20.readFileSync(file);
+        buf = fs21.readFileSync(file);
       } catch {
         return null;
       }
@@ -156,7 +156,7 @@ var require_mcp_headers = __commonJS({
 var require_mcp_bridge = __commonJS({
   "scripts/copied/mcp-bridge.js"(exports, module) {
     "use strict";
-    var fs20 = __require("node:fs");
+    var fs21 = __require("node:fs");
     var os3 = __require("node:os");
     var path19 = __require("node:path");
     var { spawn } = __require("node:child_process");
@@ -361,7 +361,7 @@ var require_mcp_bridge = __commonJS({
       const files = runChain(dir, parsed.globalRoot ? path19.resolve(parsed.globalRoot) : null);
       const found = h.valueIn(parsed.keyName, files);
       if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
-      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs20.existsSync) : { command: parsed.command, args: parsed.args };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs21.existsSync) : { command: parsed.command, args: parsed.args };
       return {
         ...start,
         childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
@@ -398,7 +398,7 @@ var require_mcp_bridge = __commonJS({
       if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
       const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
       const tail = [...parsed.args, CLIENT_FLAG, metadata];
-      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs20.existsSync) : { command: parsed.command, args: tail };
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs21.existsSync) : { command: parsed.command, args: tail };
       return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
     }
     var fail = (text, code = EXIT.failed) => {
@@ -809,6 +809,10 @@ function restore(entry, source, row) {
   return error ? { error, partial: out } : { entry: out };
 }
 var holdsKept = (node) => JSON.stringify(node === void 0 ? null : node).includes(MARKER);
+function markerPaths(node, path19 = []) {
+  if (typeof node === "string") return node.includes(MARKER) ? [path19.join(".")] : [];
+  return node && typeof node === "object" ? Object.keys(node).flatMap((key) => markerPaths(childAt(node, key), [...path19, key])) : [];
+}
 function credentialPaths(entry, row) {
   const masked = maskCredentials(entry, row);
   const out = [];
@@ -3827,7 +3831,36 @@ function withOrderStep(steps, project, own = []) {
 }
 
 // scripts/plan/cursor-steps.ts
+import fs15 from "node:fs";
+
+// scripts/plan/cursor-scopes.ts
+var cursorScopes2 = (family, context) => fileFor("project", context) === fileFor("global", context) ? [...SCOPES.project, ...SCOPES.global] : SCOPES[family];
+
+// scripts/plan/member-cursor.ts
 import fs14 from "node:fs";
+var realOf2 = (file) => {
+  try {
+    return fs14.realpathSync(file);
+  } catch {
+    return null;
+  }
+};
+function writtenFiles(record, context, memberFile) {
+  const members = membersBelow(record, context.project).map((member) => fileFor("project", { ...context, project: member.folder })).filter((file) => file !== memberFile && !refusal(readCursor(file)));
+  return [fileFor("project", context), ...members];
+}
+function stillHeld(memberFile, names, written) {
+  const target = realOf2(memberFile);
+  if (target !== null && written.some((file) => realOf2(file) === target)) return [];
+  let text;
+  try {
+    text = fs14.readFileSync(memberFile, "utf8");
+  } catch {
+    return names;
+  }
+  return names.filter((name) => text.includes(JSON.stringify(name)));
+}
+var withRemedy = (refusal2) => refusal2.includes(" - ") ? refusal2 : `${refusal2} - correct the file, then run this again`;
 
 // scripts/plan/behind-copy.ts
 function pinOf2(argument) {
@@ -4224,7 +4257,7 @@ function takenNames(inventory, context, upserts) {
 }
 function hasGit(dir, pathApi) {
   try {
-    fs14.statSync(pathApi.join(dir, ".git"));
+    fs15.statSync(pathApi.join(dir, ".git"));
     return true;
   } catch (caught) {
     if (isAbsent(errorCode(caught))) return false;
@@ -4241,7 +4274,7 @@ function outsideItsRepo(project, pathApi, notes) {
         if (pathApi.dirname(dir) === dir) break;
       }
     reading = project;
-    return fs14.readdirSync(project, { withFileTypes: true }).some((dirent) => {
+    return fs15.readdirSync(project, { withFileTypes: true }).some((dirent) => {
       if (!dirent.isDirectory()) return false;
       reading = pathApi.join(project, dirent.name);
       return hasGit(reading, pathApi);
@@ -4263,7 +4296,7 @@ function folderList(inventory, folder, context) {
 function sourcesOf(inventory, context, folder, ancestors, { own, listed } = {}) {
   const sources = [];
   const mine = own !== void 0 ? own : folderList(inventory, folder, context);
-  if (mine && mine.file) sources.push({ file: mine.file, scopes: SCOPES.project, servers: mine.servers || [] });
+  if (mine && mine.file) sources.push({ file: mine.file, scopes: cursorScopes2("project", { ...context, project: folder }), servers: mine.servers || [] });
   for (const up of ancestors) {
     const ancestorList = listed && listed.has(up) ? listed.get(up) : folderList(inventory, up, context);
     if (ancestorList && ancestorList.file) sources.push({ file: ancestorList.file, scopes: ["project"], servers: ancestorList.servers || [], folder: up });
@@ -4296,8 +4329,8 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
     const memberRefusal = refusal(readCursor(memberFile));
     if (memberRefusal) {
       const stays = managedSet(memberSources.sources);
-      const gone = [...memberBefore.keys()].filter((name) => !stays.has(name));
-      if (gone.length) (out.held ??= []).push(`${gone.join(", ")}: ${memberFile} ${memberRefusal} - correct the file, then run this again`);
+      const gone = stillHeld(memberFile, [...memberBefore.keys()].filter((name) => !stays.has(name)), writtenFiles(record, context, memberFile));
+      if (gone.length) (out.held ??= []).push(`${gone.join(", ")}: ${memberFile} ${withRemedy(memberRefusal)}`);
       out.notes.push(`Cursor: ${memberFile} ${memberRefusal} - not written; ${context.project}'s servers do not reach it`);
       continue;
     }
@@ -4344,7 +4377,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
     const current = inventory.lists && inventory.lists[family] && !inventory.lists[family].note && !inventory.lists[family].old ? inventory.lists[family] : null;
     const target = context.roots && context.roots[family] ? pathApi.join(context.roots[family], FILES.list) : current ? current.file : null;
     if (!target) continue;
-    const scopes = SCOPES[family];
+    const scopes = cursorScopes2(family, context);
     const beforeServers = current ? current.servers || [] : [];
     const above = family === "project" && workspaceHere ? workspaceHere.record.ancestors : [];
     const base = current && current.file === target ? beforeServers : foundList(inventory, target, pathApi)?.servers || [];
@@ -4412,7 +4445,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
       let rootReal = null;
       if (top)
         try {
-          rootReal = fs14.realpathSync(workspaceHere.root);
+          rootReal = fs15.realpathSync(workspaceHere.root);
         } catch (caught) {
           const code = errorCode(caught);
           if (!isAbsent(code)) out.notes.push(`could not resolve ${workspaceHere.root} (${code ?? errorMessage(caught)}) - the check whether ${context.project} is a folder of its git repo was skipped`);
@@ -4518,7 +4551,7 @@ function changedOutside(inventory, catalog) {
 }
 
 // scripts/plan/effects.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 
 // scripts/plan/settings-guards.ts
 import path16 from "node:path";
@@ -4708,7 +4741,7 @@ function startTimeoutStepsWith(reads, steps, context, out) {
 // scripts/plan/effects.ts
 function readTextFile(file) {
   try {
-    return { text: fs15.readFileSync(file, "utf8"), unreadable: false };
+    return { text: fs16.readFileSync(file, "utf8"), unreadable: false };
   } catch (caught) {
     return { text: null, unreadable: errorCode(caught) !== "ENOENT" };
   }
@@ -4716,28 +4749,28 @@ function readTextFile(file) {
 var dirProbe = {
   names: (dir) => {
     try {
-      return fs15.readdirSync(dir);
+      return fs16.readdirSync(dir);
     } catch {
       return null;
     }
   },
   realPath: (dir) => {
     try {
-      return fs15.realpathSync(dir);
+      return fs16.realpathSync(dir);
     } catch {
       return null;
     }
   },
   isFile: (file) => {
     try {
-      return fs15.statSync(file).isFile();
+      return fs16.statSync(file).isFile();
     } catch {
       return false;
     }
   },
   text: (file) => {
     try {
-      return fs15.readFileSync(file, "utf8");
+      return fs16.readFileSync(file, "utf8");
     } catch {
       return null;
     }
@@ -5192,7 +5225,7 @@ function planNote(entry, context = {}) {
 }
 
 // scripts/apply/file-steps.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import path17 from "node:path";
 var import_mcp_headers3 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge4 = __toESM(require_mcp_bridge(), 1);
@@ -5200,7 +5233,7 @@ var PLUGIN_FILES = /* @__PURE__ */ new Set([GITIGNORE_FILE, PACKAGE_JSON, ...Obj
 function pluginWritten(root2, name) {
   if (PLUGIN_FILES.has(name)) return true;
   try {
-    return fs16.readFileSync(path17.join(root2, name, GITIGNORE_FILE), "utf8").trim() === "*";
+    return fs17.readFileSync(path17.join(root2, name, GITIGNORE_FILE), "utf8").trim() === "*";
   } catch {
     return false;
   }
@@ -5208,7 +5241,7 @@ function pluginWritten(root2, name) {
 function rootIgnoreLines(root2) {
   let names = [];
   try {
-    names = fs16.readdirSync(root2);
+    names = fs17.readdirSync(root2);
   } catch {
   }
   const mine = names.every((name) => pluginWritten(root2, name));
@@ -5216,7 +5249,7 @@ function rootIgnoreLines(root2) {
   const file = path17.join(root2, GITIGNORE_FILE);
   let text = null;
   try {
-    text = fs16.readFileSync(file, "utf8");
+    text = fs17.readFileSync(file, "utf8");
   } catch {
   }
   const have = new Set((text || "").split(/\r?\n/).map((line) => line.trim()));
@@ -5328,11 +5361,22 @@ function serenaConfigInitStep(entry, context) {
   return { op: "serena-config-init", file, home, why: `serena: ${file} with its project folders under ${home}/projects, before serena first starts` };
 }
 
+// scripts/cursor/route-key.ts
+function onlyRouteKey(entry, row, routeId) {
+  const route = row && routeId ? row.routes[routeId] : null;
+  if (!row || !route?.tokenVar) return false;
+  const own = new Set(tokenFields(entry, route).map((field) => field.at.join(".")));
+  const masked = markerPaths(maskCredentials(entry, row));
+  return masked.length > 0 && masked.every((at2) => own.has(at2));
+}
+
 // scripts/plan/pick/cursor-lost.ts
 function maskedValueProblem(base, written, wasCursorOnly, context) {
   const { row, current, scope, name, clients } = base;
-  if (!wasCursorOnly || !current)
-    return `${name}: its entry holds its key, which only Claude Code's registration has - /alfred-tools:fix (key-to-launcher) moves it into .mcps-secrets first, or remove it and install it again`;
+  if (!wasCursorOnly || !current) {
+    const remedy2 = onlyRouteKey(written, row, base.routeId) ? "/alfred-tools:fix (key-to-launcher) moves it into .mcps-secrets first, or remove it and install it again" : "remove it and install it again, then add the key to Cursor's entry";
+    return `${name}: its entry holds its key, which only Claude Code's registration has - ${remedy2}`;
+  }
   const stays = isCursorOnly(clients);
   if (stays && familyOf(current.scope) === familyOf(scope)) {
     const copy = cursorEntryOf(current.name, current.scope, context);
@@ -5340,8 +5384,13 @@ function maskedValueProblem(base, written, wasCursorOnly, context) {
     if (back && !holdsKept(back)) return null;
   }
   const lost = stays ? "this change would drop it" : "Claude Code's entry cannot be given it";
-  const remedy = stdioKeyed(written, row, base.routeId) ? "put the key in .mcps-secrets and run /alfred-tools:fix (key-to-launcher), which moves it there, or remove it and install it again" : "remove it and install it again, then add the key to Cursor's entry";
+  const remedy = onlyRouteKey(written, row, base.routeId) ? "put the key in .mcps-secrets and run /alfred-tools:fix (key-to-launcher), which moves it there, or remove it and install it again" : "remove it and install it again, then add the key to Cursor's entry";
   return `${name}: its entry in Cursor's file holds a key the list does not keep, and ${lost} - ${remedy}`;
+}
+function movedValueProblem(base, written) {
+  const { row, current, name } = base;
+  if (current?.entry && restore(written, current.entry, row).error === void 0) return null;
+  return `${name}: its entry in Cursor's file holds a key the list does not keep, and this move would drop it - remove it and install it again at the new scope, then add the key to Cursor's entry`;
 }
 function emptyKeyProblem(base, entry, context) {
   const { row, scope, name, routeId } = base;
@@ -5420,11 +5469,13 @@ function cursorOnlyProblem(base, entry, inventory, context, catalog) {
     const blocked = file ? unwritable(readList(file)) : null;
     if (blocked) return { error: `${name}: ${blocked.why} - ${blocked.remedy}` };
   }
-  if (endsCursorOnly || wasCursorOnly) {
+  const moves = had && has && current !== null && fileFor(familyOf(current.scope), context) !== fileFor(familyOf(scope), context);
+  if (endsCursorOnly || wasCursorOnly || moves) {
     const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
     const cursorForm = entry.headersHelper ? bridgeFormOf(entry, catalog, prior) : null;
     const masked = [entry, cursorForm].some((form) => form !== null && holdsKept(maskCredentials(form, row)));
-    const lost = masked ? maskedValueProblem(base, cursorForm ?? entry, wasCursorOnly, context) : null;
+    const written = cursorForm ?? entry;
+    const lost = !masked ? null : endsCursorOnly || wasCursorOnly ? maskedValueProblem(base, written, wasCursorOnly, context) : movedValueProblem(base, written);
     const half = lost === null && endsCursorOnly && !wasCursorOnly && current ? emptyKeyProblem(base, entry, context) : null;
     const problem = lost ?? half;
     if (problem) return { error: problem };
@@ -5777,7 +5828,7 @@ function planRemove(removeAnswer, inventory, context, catalog, out) {
 }
 
 // scripts/fix/rename.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 
 // scripts/fix/constants.ts
 var NAME_MODE = { move: "move", bridge: "bridge", plain: "plain" };
@@ -5811,7 +5862,7 @@ var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules}
 // scripts/fix/rename.ts
 var isDir2 = (dir) => {
   try {
-    return fs17.lstatSync(dir).isDirectory();
+    return fs18.lstatSync(dir).isDirectory();
   } catch {
     return false;
   }
@@ -5822,7 +5873,7 @@ function movedAt(machine) {
   for (const base of [.../* @__PURE__ */ new Set([machine.project, machine.home])]) {
     const from = pathApi.join(base, FORMER_ROOT_NAME);
     const to = pathApi.join(base, ROOT_NAME);
-    if (isDir2(to) && (!fs17.existsSync(from) || !holdsRootFiles(from))) out.push({ from, to });
+    if (isDir2(to) && (!fs18.existsSync(from) || !holdsRootFiles(from))) out.push({ from, to });
   }
   return out;
 }
@@ -6081,11 +6132,11 @@ function globalWords(text) {
 }
 
 // scripts/plan/record-modes.ts
-import fs19 from "node:fs";
+import fs20 from "node:fs";
 import path18 from "node:path";
 
 // scripts/plan/asks-all.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 
 // scripts/plan/asks-roots.ts
 function needsRoot(row, routeId) {
@@ -6136,7 +6187,7 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
     tools: {},
     targets: {}
   };
-  const context = { project: inventory.project, platform: inventory.os, arch: inventory.arch, home: home || homeDir(process.env), env, keyHome: home, exists: (filePath) => fs18.existsSync(filePath) };
+  const context = { project: inventory.project, platform: inventory.os, arch: inventory.arch, home: home || homeDir(process.env), env, keyHome: home, exists: (filePath) => fs19.existsSync(filePath) };
   context.roots = resolveRoots(inventory, picks && picks.roots, { ...context, catalog }).roots;
   context.knownRoots = knownRoots(inventory, context.roots, { ...context, catalog });
   out.change = changeQuestions(inventory, catalog, context);
@@ -6384,9 +6435,9 @@ function sitInOneTempFolder(files) {
 function readObject(file, optional = false) {
   let text;
   try {
-    text = fs19.readFileSync(file, "utf8");
+    text = fs20.readFileSync(file, "utf8");
   } catch {
-    return optional && !fs19.existsSync(file) ? { value: {} } : { refused: `${file}: ${REFUSAL.notJson}` };
+    return optional && !fs20.existsSync(file) ? { value: {} } : { refused: `${file}: ${REFUSAL.notJson}` };
   }
   let value;
   try {

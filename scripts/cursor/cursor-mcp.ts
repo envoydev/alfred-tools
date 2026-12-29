@@ -188,7 +188,7 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     const order = (context && context.catalog && context.catalog.order) || [];
     const doc = compose(read.doc, managed, { before, skip, order });
     const text = textOf(doc, read.lineEnd);
-        if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
+    if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
     fs.mkdirSync(path.dirname(step.file), { recursive: true });
     // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
     let mode: number | undefined;

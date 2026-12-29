@@ -11,6 +11,7 @@ import { serverKey } from '../mcps-list/mcps-list.ts';
 import { pinnedVersion } from '../inventory/fingerprint.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import * as kept from '../core/kept.ts';
+import { onlyRouteKey } from '../cursor/route-key.ts';
 import * as keys from '../keys/keys.ts';
 import { errorMessage } from '../core/guards.ts';
 import type { CatalogPackage, CatalogRoute, Release } from '../catalog/types.ts';
@@ -126,7 +127,12 @@ async function oneFormPinOffers(context: UpdateCtx, out: UpdateCheck): Promise<v
             if (!pin) continue;
             if ('skipped' in pin) { out.skipped.push(`${at}: ${pin.skipped}`); continue; }
             const { packageSpec, from } = pin;
-            if (kept.holdsKept(server.entry)) { out.skipped.push(`${at}: its entry holds a key the list does not keep - not checked; /alfred-tools:fix (key-to-launcher) moves the key to .mcps-secrets`); continue; }
+            if (kept.holdsKept(server.entry))
+            {
+                const remedy = onlyRouteKey(server.entry, row, server.route) ? '/alfred-tools:fix (key-to-launcher) moves the key to .mcps-secrets' : 'to move its pin, remove it and install it again, then add the key to Cursor\'s entry';
+                out.skipped.push(`${at}: its entry holds a key the list does not keep - not checked; ${remedy}`);
+                continue;
+            }
             const copy = copyOf(context, family, server, forCursor(server.entry));
             if ('skipped' in copy) { out.skipped.push(`${at}: ${copy.skipped}`); continue; }
             const lookup = `${packageSpec.registry}:${packageSpec.name}`;

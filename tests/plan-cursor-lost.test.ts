@@ -16,7 +16,7 @@ import { installPlain } from './update-helpers.ts';
 import { present, writeJson } from './helpers.ts';
 import { applyFixes } from '../scripts/fix/fix.ts';
 import { runFixCommand } from '../scripts/fix/command.ts';
-import type { Plan } from '../scripts/plan/types.ts';
+import type { Answers, Plan } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
 const CURSOR = ['cursor'];
@@ -63,14 +63,19 @@ test('a plain github with an empty key field and no key in the key files changes
 // ---- a value only Cursor's file holds (M1) -----------------------------------------------------------------------------
 
 const FIELD = 'MY_TOKEN';
-function cursorOnlyMemory(w: World): string
+// a secret of the user's own added in Cursor's file, and fix's drift answered with 'keep the change in Cursor'
+function keptInCursor(w: World, value: string): void
 {
-    const value = randomBytes(12).toString('hex');
-    applied(w, planReal(w, { picks: { memory: { name: 'mem', scope: 'project' } }, clients: CURSOR }));
     const copy = present(inCursor(w, 'project')['mem'], 'the copy');
     writeJson(cursorFileOf(w, 'project'), { mcpServers: { mem: { ...copy, env: { ...copy.env, [FIELD]: value } } } });
     const lines: string[] = [];
     assert.strictEqual(runFixCommand(['--apply', 'client-drift', '--input', 'drift:cursor:mem~project=keep', '--project', w.project], { env: w.env, out: (line) => lines.push(line), machine: noMachine() }), 0, lines.join('\n'));
+}
+function cursorOnlyMemory(w: World): string
+{
+    const value = randomBytes(12).toString('hex');
+    applied(w, planReal(w, { picks: { memory: { name: 'mem', scope: 'project' } }, clients: CURSOR }));
+    keptInCursor(w, value);
     return value;
 }
 
@@ -93,6 +98,21 @@ for (const [label, answers] of [['to another scope', { scope: 'user' }], ['to bo
         assert.doesNotMatch(planned.errors.join('\n'), /only Claude Code's registration|key-to-launcher/);
         assert.ok(!JSON.stringify(planned).includes(value));
     }));
+
+test('a server in both apps with a secret of the user\'s own is not moved to Cursor only, and the remedy named is the one that works', inWorld((w) =>
+{
+    const pick = { picks: { memory: { name: 'mem', scope: 'project' } }, clients: BOTH };
+    applied(w, planReal(w, pick));
+    const value = randomBytes(12).toString('hex');
+    keptInCursor(w, value);
+    const planned = planReal(w, change('mem~project', { clients: CURSOR }), { errors: true });
+    refused(planned, /mem: .*remove it and install it again, then add the key to Cursor's entry/);
+    assert.doesNotMatch(planned.errors.join('\n'), /key-to-launcher/);
+    applied(w, planReal(w, { remove: [{ kind: 'mcp', name: 'mem', scope: 'project', clients: BOTH }] }));
+    applied(w, planReal(w, { ...pick, clients: CURSOR }));
+    keptInCursor(w, value);
+    assert.strictEqual(inCursor(w, 'project')['mem']?.env?.[FIELD], value);
+}));
 
 // plain github at Global kept for Cursor alone, its key in Cursor's file and in no key file
 function cursorOnlyGithub(w: World): string
@@ -119,16 +139,23 @@ test('a Cursor-only plain keyed server renamed keeps the key only its own copy h
 
 // ---- a workspace member's refused Cursor file (I4) ---------------------------------------------------------------------
 
-function member(w: World): string
+function member(w: World, before?: (file: string) => void): string
 {
     const child = path.join(w.project, 'child');
     writeJson(path.join(w.project, '.alfred', 'workspace.json'), { role: 'root', children: ['child'] });
     writeJson(path.join(child, '.alfred', 'workspace.json'), { parent: '..' });
-    applied(w, planReal(w, { picks: { memory: { name: 'm', scope: 'project' } }, clients: BOTH }));
     const file = path.join(child, '.cursor', 'mcp.json');
-    fs.writeFileSync(file, `// a comment\n${fs.readFileSync(file, 'utf8')}`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    before?.(file);
+    applied(w, planReal(w, { picks: { memory: { name: 'm', scope: 'project' } }, clients: BOTH }));
+    if (!before) fs.writeFileSync(file, `// a comment\n${fs.readFileSync(file, 'utf8')}`);
     return file;
 }
+const TAKES_OFF: Record<'removal' | 'rename' | 'Claude Code only', Answers> = {
+    removal: { remove: [{ kind: 'mcp', name: 'm', scope: 'project', clients: BOTH }] },
+    rename: change('m~project', { name: 'm2' }),
+    'Claude Code only': change('m~project', { clients: ['claude'] }),
+};
 
 for (const [label, apps] of [['from Cursor', CURSOR], ['from both apps', BOTH]] as const)
     test(`a removal ${label} is refused while a member's Cursor file cannot be written`, inWorld((w) =>
@@ -137,6 +164,36 @@ for (const [label, apps] of [['from Cursor', CURSOR], ['from both apps', BOTH]] 
         const planned = planReal(w, { remove: [{ kind: 'mcp', name: 'm', scope: 'project', clients: [...apps] }] }, { errors: true });
         assert.ok(planned.errors.some((error) => error.includes(file)), planned.errors.join('\n'));
     }));
+
+// the member's file never held the server, so no change leaves it running there
+const NEVER_HELD: [string, (file: string) => void][] = [
+    ['had a comment before the install', (file) => fs.writeFileSync(file, '// mine\n{ "mcpServers": {} }\n')],
+    ['is a link to the root\'s file', (file) => fs.symlinkSync(path.join('..', '..', '.cursor', 'mcp.json'), file)],
+];
+for (const [what, before] of NEVER_HELD)
+    for (const [label, answers] of Object.entries(TAKES_OFF))
+        test(`a ${label} goes on where a member's Cursor file ${what}`, inWorld((w) =>
+        {
+            const file = member(w, before);
+            const planned = planReal(w, answers, { errors: true });
+            assert.deepStrictEqual(planned.errors, []);
+            assert.ok(planned.notes.some((note) => note.includes(file) && note.includes('not written')), planned.notes.join('\n'));
+        }));
+
+test('a member\'s Cursor file that cannot be read refuses a removal', inWorld((w) =>
+{
+    const file = member(w, (at) => fs.mkdirSync(at));
+    const planned = planReal(w, TAKES_OFF.removal, { errors: true });
+    assert.ok(planned.errors.some((error) => error.includes(file) && /cannot be read.*correct the file/.test(error)), planned.errors.join('\n'));
+}));
+
+test('the refusal on a member\'s file with a comment gives its remedy once', inWorld((w) =>
+{
+    member(w);
+    const error = planReal(w, TAKES_OFF.removal, { errors: true }).errors.join('\n');
+    assert.match(error, /remove them, then run the command again/);
+    assert.doesNotMatch(error, /correct the file/);
+}));
 
 test('a change that takes no name off Cursor keeps the note on a member\'s refused file', inWorld((w) =>
 {

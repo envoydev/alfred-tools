@@ -81,6 +81,18 @@ test('a Cursor-only entry with a masked key gets no pin offer', inWorld(async (w
     assert.strictEqual(fs.readFileSync(cursorFileOf(w, 'global'), 'utf8'), before);
 }));
 
+test('a Cursor-only entry with a secret of the user\'s own is not sent to key-to-launcher', inWorld(async (w) =>
+{
+    install(w, 'memory', { scope: 'project' });
+    const secret = ['fake', 'own', 'value'].join('-');
+    const own = (value: string) => (entry: ServerEntry): ServerEntry => ({ ...pinned(MEMORY, '0.0.1')(entry), env: { ...entry.env, MY_TOKEN: value } });
+    rewrite(w, 'project', own(kept.MARKER), own(secret));
+    const checked = await run(w, ['--check', '--no-refresh'], { registry: registryOf(MEMORY, '0.0.1') });
+    assert.doesNotMatch(checked.text, /cursor-pin|key-to-launcher/);
+    assert.match(checked.text, /memory \(project\): .*remove it and install it again, then add the key to Cursor's entry/);
+    assert.ok(!checked.text.includes(secret));
+}));
+
 test('a renamed key variable moves with the pin', inWorld(async (w) =>
 {
     install(w, 'sentry', { route: 'local', scope: 'user' });
