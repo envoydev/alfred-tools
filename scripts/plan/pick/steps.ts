@@ -14,19 +14,24 @@ import { existsOf } from '../../core/machine.ts';
 import { useRoots } from '../root-files.ts';
 import { serenaConfigInitStep } from '../serena-init.ts';
 import { leaveUnchanged } from './stop.ts';
+import { cursorOnlyChange } from './cursor-only.ts';
+import { isCursorOnly } from '../asks-keys.ts';
 import type { ServerEntry } from '../../core/types.ts';
 import type { PickBase, PickCursor, PickEntry, PickKeyUse, Plan, PlanCtx, RootUses, Stop } from '../types.ts';
 
 // Undefined, or the stop when nothing but the unchanged line is planned (planMcp's return).
 export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, keyUse: PickKeyUse, entry: ServerEntry, keyName: string | undefined, context: PlanCtx, out: Plan): Stop | undefined
 {
-    const { row, route, current, listedClients, routeId, scope, name } = base;
+    const { row, route, target, current, listedClients, routeId, scope, name } = base;
     const { fresh, rootStr, ensure, dataAbs } = built;
     const { form, clients, signInRoot } = cursor;
     const { bridge, launcher, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
     // a launch the cache may not hold yet is fetched once it is written (entries/names.ts fetchStep says why); a change that
     // keeps the package, such as a location or a name, fetches nothing
-    const fetch = fetchStep(name, entry, row.id, current && current.entry);
+    const endsCursorOnly = isCursorOnly(clients);
+    // a Cursor-only server Claude Code gains is added, as a fresh one is
+    const gained = Boolean(target?.cursorOnly) && !endsCursorOnly;
+    const fetch = fetchStep(name, entry, row.id, gained ? undefined : current && current.entry);
     const contextFile = entry.args?.[contextArgAt(entry)];
     // a sign-in started through the bridge's client-name mode needs the bridge and its helper in the root, and the key's name there
     const named = clientNameParts(entry);
@@ -40,13 +45,37 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     const withFilled = bridge || launcher ? { filled: Boolean(bridgeFilled) } : {};
     // serena's base modes (D7): the edit runs after its first start, so the plan says what it does first
     const serenaLine = () => { const noteLine = row.id === 'serena' ? serenaConfig.planNote(entry, context) : null; if (noteLine && !out.notes.includes(noteLine)) out.notes.push(noteLine); };
-    if (!current)
+    const oldDataLine = () =>
+    {
+        if (row.locations && current && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), 'local', context).value !== ensure)
+            out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
+    };
+    const moved = current !== null && (current.name !== name || current.scope !== scope);
+    const edited = current !== null && !deepEqual(entry, current.entry);
+    // Cursor alone: the change is recorded for the list steps, and no claude call is planned here
+    if (endsCursorOnly)
+    {
+        if (target?.cursorOnly && !moved && !edited && !fresh && !staleKey) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
+        serenaLine();
+        useRoots(context, scope, uses);
+        signInUse();
+        oldDataLine();
+        const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
+        if (configInit) out.steps.push(configInit);
+        if (ensure && (!current || rootStr !== current.rootStr)) out.steps.push({ op: 'ensure-dir', path: ensure, why: `${row.id}: data folder, with a .gitignore holding * so the project's own .gitignore is never edited` });
+        context.cursorOnlyChanges?.push(cursorOnlyChange(base, entry, cursor, context));
+        if (fetch) out.steps.push(fetch);
+        return undefined;
+    }
+    if (gained && current && moved) context.replaced?.set(keyOf('mcp', name, scope), keyOf('mcp', current.name, current.scope));
+    if (!current || gained)
     {
         serenaLine();
         if (reconnect) out.reconnect.push(reconnect);
         useRoots(context, scope, uses);
         signInUse();
         record();
+        oldDataLine();
         const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
         if (configInit) out.steps.push(configInit);
         if (ensure) out.steps.push({ op: 'ensure-dir', path: ensure, why: `${row.id}: data folder, with a .gitignore holding * so the project's own .gitignore is never edited` });
@@ -54,8 +83,6 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
         if (fetch) out.steps.push(fetch);
         return undefined;
     }
-    const moved = current.name !== name || current.scope !== scope;
-    const edited = !deepEqual(entry, current.entry);
     if (!moved && !edited && !fresh && !staleKey)
     {
         // the apps alone changed (D3): the list entry and Cursor's file, no claude call; a two-form entry's bridge is
@@ -71,8 +98,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     useRoots(context, scope, uses);
     signInUse();
     record();
-    if (row.locations && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), 'local', context).value !== ensure)
-        out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
+    oldDataLine();
     const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
     if (configInit) out.steps.push(configInit);
     if (ensure && (!current.rootStr || rootStr !== current.rootStr)) out.steps.push({ op: 'ensure-dir', path: ensure, why: `${row.id}: new data folder` });

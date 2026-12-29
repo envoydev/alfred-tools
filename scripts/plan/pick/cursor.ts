@@ -14,11 +14,13 @@ import { ALFRED_DATA } from '../../core/constants.ts';
 import * as roots from '../../roots/roots.ts';
 import * as cursorMcp from '../../cursor/cursor-mcp.ts';
 import { required } from '../required.ts';
+import { refuse } from './stop.ts';
 import type { ServerEntry } from '../../core/types.ts';
 import type { Catalog } from '../../catalog/types.ts';
-import type { PickAnswers, PickBase, PickCursor, Plan, PlanCtx } from '../types.ts';
+import type { PickAnswers, PickBase, PickCursor, Plan, PlanCtx, Stop } from '../types.ts';
 
-export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEntry, context: PlanCtx, catalog: Catalog, out: Plan): PickCursor
+// Cursor's form, or the stop where Cursor is all the pick has and it cannot be given it (spec D5).
+export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEntry, context: PlanCtx, catalog: Catalog, out: Plan): PickCursor | Stop
 {
     const { row, current, routeId, route, scope, name } = base;
     const { params, wantToken } = answers;
@@ -36,6 +38,7 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
         const exists = existsOf(context);
         if (clients.includes('cursor') && root && (exists(root) || pathApi.basename(root) === ALFRED_DATA) && roots.gitIgnores(pathApi.join(signInHomeOf(root, context.platform), roots.FILES.signIns, roots.SIGN_IN_PROBE)) === false)
         {
+            if (!clients.includes('claude')) return refuse(out, `${name}: git would commit ${pathApi.join(signInHomeOf(root, context.platform), roots.FILES.signIns)} - /alfred-tools:fix (root-ignore) covers it, then run this again`);
             out.notes.push(`${root}: git would commit ${roots.FILES.signInHome}/${roots.FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);
             clients = clients.filter((client) => client !== 'cursor');
         }
@@ -46,6 +49,7 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
         const waiting = Boolean(clients.includes('cursor') && root && current && httpUrl && needsUserName(httpUrl) && !isCurrentSignIn(current.entry) && !ready.nameIsUsable(nameFiles));
         if (waiting && !was)
         {
+            if (!clients.includes('claude')) return refuse(out, `${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} first, then run this again`);
             out.notes.push(`${name}: set up for Claude Code only for now - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then configure adds Cursor`);
             clients = clients.filter((client) => client !== 'cursor');
         }
@@ -66,7 +70,7 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
             form = 'signin';
             signInRoot = root;
             const folder = pathApi.join(signInHomeOf(root, context.platform), roots.FILES.signIns);
-            if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
+            if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves ${clients.includes('claude') ? 'both apps' : 'Cursor'}, and registers ${signInLabelOf(url)}`);
             if (needsUserName(url) && !ready.nameIsUsable(nameFiles))
                 out.notes.push(`${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} - the sign-in registers under it, read each time the server starts, and it does not start until the name is there`);
         }
@@ -81,6 +85,7 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
         const other = cursorMcp.otherHeaders(entry);
         if (other.length)
         {
+            if (!clients.includes('claude')) return refuse(out, `${name}: its ${other.join(', ')} header${other.length > 1 ? 's have' : ' has'} no bridge equivalent - keep Claude Code, or remove the header`);
             out.notes.push(`${name}: set up for Claude Code only - its ${other.join(', ')} header${other.length > 1 ? 's have' : ' has'} no bridge equivalent`);
             clients = clients.filter((client) => client !== 'cursor');
         }
@@ -90,6 +95,7 @@ export function pickCursor(base: PickBase, answers: PickAnswers, built: ServerEn
     // .cursor/mcp.json may be committed, and project scope is closed to a stdio key already
     if (scope === 'local' && clients.includes('cursor') && (cursorMcp.stdioKeyed(entry, row, routeId) || launcherParts(entry) !== null))
     {
+        if (!clients.includes('claude')) return refuse(out, `${name}: a keyed local route reaches Cursor at Global scope only - pick Global scope`);
         out.notes.push('Cursor: not written - Cursor has no private per-project file, and .cursor/mcp.json may be committed; install at user scope for Cursor');
         clients = clients.filter((client) => client !== 'cursor');
     }

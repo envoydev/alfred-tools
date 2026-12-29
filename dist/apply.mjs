@@ -2950,7 +2950,8 @@ function retireShipped(step) {
 function failureLists(plan, report, context, log = () => {
 }) {
   const out = [];
-  for (const step of plan.steps.filter((planStep) => planStep.op === "list-write")) {
+  const unmoved = new Set(plan.steps.flatMap((planStep, i) => planStep.op === "move-root-file" && !report.applied.some((applied) => applied.i === i + 1) ? [planStep.to] : []));
+  for (const step of plan.steps.filter((planStep) => planStep.op === "list-write" && !unmoved.has(planStep.file))) {
     let result;
     try {
       result = listWrite(step, { ...context, report }, { failure: true });

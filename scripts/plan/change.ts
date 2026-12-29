@@ -10,6 +10,7 @@ import { heldKey } from './asks-keys.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
 import * as existing from '../inventory/existing.ts';
+import { managedServers } from '../inventory/cursor-only.ts';
 import { keyOf, targetOf } from '../inventory/inventory.ts';
 import { isManaged } from '../inventory/fingerprint.ts';
 import { planMcp } from './pick.ts';
@@ -48,6 +49,8 @@ export function planChange(key: string, pick: PickAnswer, inventory: Inventory, 
 export function planRootChange(answers: Answers, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): void
 {
     const pathApi = pathFor(context.platform);
+    // a Cursor-only server moves with its family's root as a registration does, with no claude call
+    const managed = managedServers(inventory);
     for (const answered of answers.rootChange || [])
     {
         const family = roots.FAMILIES.find((candidate) => candidate === answered);
@@ -65,11 +68,11 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         const scopes = family === 'global' ? SCOPES.global : SCOPES.project;
         // serena's context moves only for a serena that keeps it in the root (an alfred-code home); one on an editable home gets
         // a fresh copy in its new home, and the root's old copy is retired by the plan (plan/retire-context.ts)
-        const keepsRootContext = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
+        const keepsRootContext = managed.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
             && contextArgAt(registration.entry) >= 0 && !(registration.entry.env && registration.entry.env.SERENA_HOME && serenaConfig.editableHome(registration.entry.env.SERENA_HOME, { platform: context.platform }).ok));
         // macos-mcp's exclude file (D4) moves while a managed registration of the family names the old root's copy
         const excludeOld = pathApi.join(used.path, roots.FILES.macosExclude);
-        const namesExclude = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
+        const namesExclude = managed.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
             && (registration.entry.args || [])[excludeArgAt(registration.entry, catalog.byId.get(registration.rowId)?.routes[registration.route || '']?.excludeFile, context)] === excludeOld);
         for (const fileName of [roots.FILES.list, roots.FILES.serenaContext, roots.FILES.signIns, roots.FILES.signInHome, roots.FILES.namedSignInHome, roots.FILES.macosExclude])
         {
@@ -83,7 +86,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         const secretsNew = pathApi.join(next, roots.FILES.secrets);
         let keyed = false;
         context.uses.push({ family, root: next });
-        for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && scopes.includes(candidate.scope)))
+        for (const registration of managed.filter((candidate) => candidate.rowId && isManaged(candidate) && scopes.includes(candidate.scope)))
         {
             const row = registration.rowId ? catalog.byId.get(registration.rowId) : undefined;
             // a target changed in this run is planned there, into the new root as well
@@ -113,7 +116,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         if (family === 'global')
         {
             const standardOld = roots.standardRoots('global', context).some((standardRoot) => standardRoot.root === used.path);
-            for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === 'local'))
+            for (const registration of managed.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === 'local'))
             {
                 const launch = launcherParts(registration.entry);
                 const helperRoot = standardOld ? null : helperParts(registration.entry && registration.entry.headersHelper)?.root;

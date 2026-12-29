@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { keyOf, fromHere } from '../inventory/inventory.ts';
 import { pinOf } from '../inventory/table.ts';
-import { ROUTE_WORD, RECOMMENDED_SUFFIX, recommendedScope, scopesFor, SCOPE_ORDER, PARENT_HELPER_IN_CHILD, SCOPE_LABEL, scopeText, capitalized } from './asks-keys.ts';
+import { ROUTE_WORD, RECOMMENDED_SUFFIX, recommendedScope, scopesFor, SCOPE_ORDER, PARENT_HELPER_IN_CHILD, SCOPE_LABEL, scopeText, capitalized, isCursorOnly } from './asks-keys.ts';
 import { installedItems, rootInUse, packed } from './asks-picks.ts';
 import * as existingServers from '../inventory/existing.ts';
 import * as roots from '../roots/roots.ts';
@@ -12,7 +12,7 @@ import { required } from './required.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Current } from '../entries/types.ts';
 import type { Installed, Inventory } from '../inventory/types.ts';
-import type { AskCtx, Question, ToolOpts } from './types.ts';
+import type { AskCtx, Question, ScopeLimits, ToolOpts } from './types.ts';
 
 // The configure pick: one option per installed registration, then the servers left on their own, then one per root
 // folder in use (spec D7, R3). `keys` maps each label to the key the answers use (`mcp:<name>~<scope>`, `root:<family>`).
@@ -68,9 +68,10 @@ export { scopesFor };
 
 // The scopes offered, the recommended one first. `current` is the registration configure changes; for an install,
 // `copyOf` lists this row's registrations at other scopes (the copy for every project), whose scopes are not offered again.
-export function scopeOrder(row: CatalogRow, { route, current = null, copyOf = [] }: ToolOpts = {}): string[]
+export function scopeOrder(row: CatalogRow, { route, current = null, copyOf = [], limits }: ToolOpts = {}): string[]
 {
     const routeId = route || (current && current.route) || row.recommendedRoute;
+    if (isCursorOnly(limits?.clients)) return cursorOrder(row, routeId, copyOf, limits);
     const all = scopesFor(row, routeId);
     const stranded = strandedScope(row, routeId, current);
     // a registration read with no scope recommends none: the offered scopes in their order
@@ -79,6 +80,33 @@ export function scopeOrder(row: CatalogRow, { route, current = null, copyOf = []
     const scopes = free.length ? free : all;
     const order = [...(recommended === undefined ? [] : [recommended]), ...SCOPE_ORDER.filter((scope) => scope !== recommended)].filter((scope) => scopes.includes(scope));
     return stranded ? [...order, stranded] : order;
+}
+
+// The order for Cursor only: the scope the server has first, Global where it had Local and Local is not offered; no
+// stranded scope is added.
+function cursorOrder(row: CatalogRow, routeId: string, copyOf: Installed[], limits: ScopeLimits | undefined): string[]
+{
+    const all = scopesFor(row, routeId, limits);
+    const now = limits?.now?.scope;
+    const global = now === 'local' && all.includes('user') ? 'user' : recommendedScope(row, routeId, limits);
+    const first = now !== undefined && all.includes(now) ? now : global;
+    const free = all.filter((scope) => !copyOf.some((copy) => copy.scope === scope));
+    return [first, ...SCOPE_ORDER.filter((scope) => scope !== first)].filter((scope) => (free.length ? free : all).includes(scope));
+}
+
+// The scope a pick will have: the one asked, else the only one offered, else what the server has when it is offered,
+// else the first of scopeOrder. Without Cursor only, a server keeps the scope it has, offered or not.
+export function scopeOf(row: CatalogRow, asked: string | null | undefined, options: ToolOpts): string
+{
+    if (asked) return asked;
+    const { route, current = null, limits } = options;
+    const routeId = route || (current && current.route) || row.recommendedRoute;
+    const offered = scopesFor(row, routeId, limits);
+    const [only] = offered;
+    if (offered.length === 1 && only !== undefined) return only;
+    const has = limits?.now?.scope ?? current?.scope;
+    if (has && (!isCursorOnly(limits?.clients) || offered.includes(has))) return has;
+    return required(scopeOrder(row, options)[0], `${row.id}: its ${routeId} route offers no scope`);
 }
 
 // The scope a registration has that is no longer offered for its route (0.1.x put a stdio keyed route at project scope,

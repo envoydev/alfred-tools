@@ -772,6 +772,7 @@ function maskCredentials(entry, row) {
 }
 var childAt = (node, segment) => Array.isArray(node) ? node[Number(segment)] : isRecord(node) ? node[String(segment)] : void 0;
 var valueAt = (node, path19) => path19.reduce(childAt, node);
+var holdsKept = (node) => JSON.stringify(node === void 0 ? null : node).includes(MARKER);
 function credentialPaths(entry, row) {
   const masked = maskCredentials(entry, row);
   const out = [];
@@ -2088,6 +2089,12 @@ function managedServers(inventory) {
   }]);
   return [...inventory.registrations, ...cursorOnly];
 }
+function appsOf(inventory, target) {
+  if (target.cursorOnly) return ["cursor"];
+  const list = target.scope === "inherited" ? null : inventory.lists?.[familyOf(target.scope)];
+  const listed = isUsable(list) ? list.servers.find((server) => serverKey(server) === serverKey(target)) : void 0;
+  return listed?.clients?.includes("cursor") ? ["claude", "cursor"] : ["claude"];
+}
 
 // scripts/inventory/existing.ts
 var HOSTED_ROWS = ["context7", "github", "gitlab", "atlassian", "sentry"];
@@ -2733,6 +2740,12 @@ function resolveAnswer(question, map, answer) {
   return resolved(label, index, value, found, checked.typed);
 }
 
+// scripts/plan/required.ts
+function required(value, missing) {
+  if (value === null || value === void 0) throw new Error(missing);
+  return value;
+}
+
 // scripts/plan/asks-keys.ts
 var ROUTE_WORD = { remote: "hosted", local: "local", bridge: "bridge" };
 var capitalized = (word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
@@ -2860,13 +2873,26 @@ function heldKey(entry, route) {
   const value = field ? valueAt(entry, field.at) : void 0;
   return typeof value === "string" && value !== "" && !PLACEHOLDER.test(value) ? value : null;
 }
-function scopesFor(row, routeId) {
-  const route = row.routes && row.routes[routeId];
-  const stdioKey = routeId !== "remote" && route && route.runtime !== "bridge" && route.authMode === "token";
-  return ALL_SCOPES.filter((scope) => scope !== "project" || !stdioKey);
+var isCursorOnly = (clients) => clients?.length === 1 && clients[0] === "cursor";
+var isStdioRoute = (route, routeId) => routeId !== "remote" && route !== void 0 && route.runtime !== "bridge";
+function cursorScopes(route, stdio, now) {
+  const optionalKey = stdio && route?.authMode === "optional-token";
+  const keepsLocal = now?.scope === "local" && !(optionalKey && now.keyed);
+  const own = stdio && route?.authMode === "token" ? ["user"] : ALL_SCOPES.filter((scope) => scope !== "local" || keepsLocal);
+  if (!now || !(now.clients.includes("claude") && now.clients.includes("cursor"))) return own;
+  const family = own.filter((scope) => familyOf(scope) === familyOf(now.scope));
+  return family.length ? family : own;
 }
-function recommendedScope(row, routeId) {
-  return scopesFor(row, routeId).includes("project") ? "project" : "local";
+function scopesFor(row, routeId, limits) {
+  const route = row.routes && row.routes[routeId];
+  const stdio = isStdioRoute(route, routeId);
+  if (isCursorOnly(limits?.clients)) return cursorScopes(route, stdio, limits?.now);
+  return ALL_SCOPES.filter((scope) => scope !== "project" || !(stdio && route?.authMode === "token"));
+}
+function recommendedScope(row, routeId, limits) {
+  const offered = scopesFor(row, routeId, limits);
+  if (offered.includes("project")) return "project";
+  return isCursorOnly(limits?.clients) ? required(offered[0], `${row.id}: its ${routeId} route offers no scope`) : "local";
 }
 
 // scripts/plan/constants.ts
@@ -2892,12 +2918,7 @@ var WALK_FILES = 3;
 var USAGE = "usage: plan.mjs <inventory.json> <answers.json> [--out plan.json] [--data <dir>]\n       plan.mjs --questions <inventory.json> [<picks.json>] [--data <dir>] [--connectors <Name>,<Name>]\n       plan.mjs --record <inventory.json> <picks.json> <answers.json> <step.json> [--data <dir>] [--connectors <Name>,<Name>]\n       plan.mjs --rewind <inventory.json> <picks.json> <answers.json> [<pick>] [--data <dir>] [--connectors <Name>,<Name>]\n       plan.mjs --skip <inventory.json> <picks.json> <answers.json> <pick> [--data <dir>]";
 var CUTOFF_ENV = "npm_config_before";
 var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
-
-// scripts/plan/required.ts
-function required(value, missing) {
-  if (value === null || value === void 0) throw new Error(missing);
-  return value;
-}
+var SCOPE_FAMILY = "in both apps now - moving it to Cursor only and to another scope are two changes: change the apps first, apply, then the scope or the route";
 
 // scripts/plan/asks-picks.ts
 function chunk(list, size) {
@@ -3055,8 +3076,9 @@ function routeQuestion(row, current = null) {
     options: order.map((routeId, i) => ({ label: `${capitalized(required(ROUTE_WORD[routeId], `the route '${routeId}' has no word in the asks`))}${i === 0 ? RECOMMENDED_SUFFIX : ""}`, description: required(text[routeId], `the route '${routeId}' has no description in the asks`) }))
   };
 }
-function scopeOrder(row, { route, current = null, copyOf = [] } = {}) {
+function scopeOrder(row, { route, current = null, copyOf = [], limits } = {}) {
   const routeId = route || current && current.route || row.recommendedRoute;
+  if (isCursorOnly(limits?.clients)) return cursorOrder(row, routeId, copyOf, limits);
   const all = scopesFor(row, routeId);
   const stranded = strandedScope(row, routeId, current);
   const recommended = current && !stranded ? current.scope : recommendedScope(row, routeId);
@@ -3064,6 +3086,25 @@ function scopeOrder(row, { route, current = null, copyOf = [] } = {}) {
   const scopes = free.length ? free : all;
   const order = [...recommended === void 0 ? [] : [recommended], ...SCOPE_ORDER.filter((scope) => scope !== recommended)].filter((scope) => scopes.includes(scope));
   return stranded ? [...order, stranded] : order;
+}
+function cursorOrder(row, routeId, copyOf, limits) {
+  const all = scopesFor(row, routeId, limits);
+  const now = limits?.now?.scope;
+  const global = now === "local" && all.includes("user") ? "user" : recommendedScope(row, routeId, limits);
+  const first = now !== void 0 && all.includes(now) ? now : global;
+  const free = all.filter((scope) => !copyOf.some((copy) => copy.scope === scope));
+  return [first, ...SCOPE_ORDER.filter((scope) => scope !== first)].filter((scope) => (free.length ? free : all).includes(scope));
+}
+function scopeOf(row, asked, options) {
+  if (asked) return asked;
+  const { route, current = null, limits } = options;
+  const routeId = route || current && current.route || row.recommendedRoute;
+  const offered = scopesFor(row, routeId, limits);
+  const [only] = offered;
+  if (offered.length === 1 && only !== void 0) return only;
+  const has = limits?.now?.scope ?? current?.scope;
+  if (has && (!isCursorOnly(limits?.clients) || offered.includes(has))) return has;
+  return required(scopeOrder(row, options)[0], `${row.id}: its ${routeId} route offers no scope`);
 }
 var strandedScope = (row, routeId, current) => current && current.scope && !scopesFor(row, routeId).includes(current.scope) ? current.scope : null;
 var STRANDED_TEXT = "the scope it has now - it reads its key from the environment Claude Code starts with; a keyed local route is not offered here any more, as the committed .mcp.json carries no key";
@@ -3720,6 +3761,94 @@ function isBehindCopy(copy, listed) {
   return copyCutoff < listedCutoff;
 }
 
+// scripts/plan/cursor-only-lists.ts
+function keyParts(key) {
+  const cut = key.lastIndexOf("~");
+  return { name: key.slice("mcp:".length, cut), scope: key.slice(cut + 1) };
+}
+function gainingFamilies(context) {
+  const moves = [
+    ...(context.cursorOnlyChanges ?? []).flatMap((change) => change.from && !change.leavesClaude ? [{ from: change.from, to: change.key }] : []),
+    ...[...context.replaced ?? []].map(([to, from]) => ({ from, to }))
+  ];
+  return [...new Set(moves.flatMap(({ from, to }) => familyOf(keyParts(from).scope) === familyOf(keyParts(to).scope) ? [] : [familyOf(keyParts(to).scope)]))];
+}
+function familyOrder(context) {
+  const [gaining] = gainingFamilies(context);
+  return gaining ? [gaining, ...FAMILIES.filter((family) => family !== gaining)] : [...FAMILIES];
+}
+var forCursor2 = (server) => server && (server.clients ?? []).includes("cursor") ? server : null;
+function cursorOnlyLists(changes, inventory, context, catalog) {
+  const pathApi = pathFor(context.platform);
+  const listOf = (family) => {
+    const list = inventory.lists?.[family];
+    return list && !list.note ? list : null;
+  };
+  const fileOf = (family) => {
+    const root2 = context.roots?.[family];
+    return root2 ? pathApi.join(root2, FILES.list) : listOf(family)?.file ?? null;
+  };
+  const plans = /* @__PURE__ */ new Map();
+  const closingPlans = /* @__PURE__ */ new Map();
+  const at2 = (into, file, family) => {
+    const known = into.get(file);
+    if (known) return known;
+    const made = { file, family, upserts: [], drops: [] };
+    into.set(file, made);
+    return made;
+  };
+  const removals = [];
+  for (const change of changes) {
+    const from = change.from ? keyParts(change.from) : null;
+    const fromFamily = from ? familyOf(from.scope) : null;
+    const fromList = fromFamily ? listOf(fromFamily) : null;
+    const prior = fromList?.servers.find((server2) => serverKey(server2) === change.from) ?? null;
+    const planned = change.server;
+    const to = keyParts(change.key);
+    const family = familyOf(to.scope);
+    const file = fileOf(family);
+    const dropsOld = prior !== null && fromList !== null && fromFamily !== null && (planned === null || change.from !== change.key || fromList.file !== file);
+    if (planned === null) {
+      if (dropsOld) at2(plans, fromList.file, fromFamily).drops.push({ key: required(change.from, change.key), after: null });
+      continue;
+    }
+    if (!file || planned.entry === null) continue;
+    const server = { ...planned };
+    if (server.form === "two") {
+      const copy = bridgeFormOf(planned.entry, catalog, prior?.cursorEntry ?? null);
+      if (copy) server.cursorEntry = copy;
+    }
+    const listed = change.from === change.key ? prior : listOf(family)?.servers.find((candidate) => serverKey(candidate) === change.key) ?? null;
+    const upsert = { server, after: null, cursorFile: null };
+    if (!change.leavesClaude) {
+      at2(plans, file, family).upserts.push({ ...upsert, was: forCursor2(listed) });
+      if (dropsOld) at2(plans, fromList.file, fromFamily).drops.push({ key: required(change.from, change.key), after: null });
+      continue;
+    }
+    const gone = required(from, `${change.key}: a server that leaves Claude Code has a key now`);
+    const goneKey = required(change.from, change.key);
+    const registration = required(inventory.registrations.find((candidate) => serverKey(candidate) === goneKey), `${goneKey}: its registration is read`);
+    const row = registration.rowId ? catalog.byId.get(registration.rowId) : void 0;
+    const keyFiles = stdioChain({ scope: gone.scope, projectRoot: context.roots?.project, globalRoot: context.roots?.global, platform: context.platform });
+    const claude = fromRegistration(registration, row, ["claude", "cursor"], keyFiles, prior?.key ?? null);
+    removals.push({ op: "mcp-remove", name: gone.name, scope: gone.scope, old: change.leavesClaude, row: registration.rowId, why: `remove Claude Code's '${gone.name}' at ${gone.scope} scope, now that Cursor has ${to.name}` });
+    if (change.from === change.key) {
+      at2(plans, file, family).upserts.push({ server: { ...claude, cursorEntry: server.cursorEntry ?? planned.entry }, after: null, cursorFile: null, was: forCursor2(listed) });
+      at2(closingPlans, file, family).upserts.push({ server, after: goneKey, cursorFile: null });
+      if (dropsOld) at2(closingPlans, fromList.file, fromFamily).drops.push({ key: goneKey, after: goneKey });
+      continue;
+    }
+    at2(plans, file, family).upserts.push({ ...upsert, was: forCursor2(listed) });
+    if (forCursor2(prior) && fromList && fromFamily)
+      at2(plans, fromList.file, fromFamily).upserts.push({ server: { ...claude, clients: ["claude"] }, after: null, cursorFile: null, was: prior });
+    const oldFile = fromList && prior ? fromList.file : fileOf(familyOf(gone.scope));
+    if (oldFile) at2(closingPlans, oldFile, familyOf(gone.scope)).drops.push({ key: goneKey, after: goneKey });
+  }
+  const closingWrites = [...closingPlans.values()].map(({ file, family, upserts, drops }) => ({ op: "list-write", file, family, upserts, drops, own: null, why: `${file}: the list once Claude Code's copy is removed` }));
+  context.closing = [...removals, ...closingWrites];
+  return [...plans.values()];
+}
+
 // scripts/plan/lists.ts
 var REG_OPS = ["mcp-add", "mcp-replace", "mcp-move", "mcp-remove"];
 function foundList(inventory, file, pathApi) {
@@ -3736,9 +3865,9 @@ function foundList(inventory, file, pathApi) {
 function adoptedClients(inventory, family) {
   const familyList = inventory.lists && inventory.lists[family];
   const listedServers = (familyList && !familyList.old && !familyList.note ? familyList.servers || [] : []).filter((server) => (server.clients || []).includes("claude"));
-  const forCursor3 = listedServers.filter((server) => (server.clients || []).includes("cursor")).length;
-  const all = listedServers.length > 0 && forCursor3 === listedServers.length;
-  return { clients: all ? ["claude", "cursor"] : ["claude"], mixed: forCursor3 > 0 && !all };
+  const forCursor4 = listedServers.filter((server) => (server.clients || []).includes("cursor")).length;
+  const all = listedServers.length > 0 && forCursor4 === listedServers.length;
+  return { clients: all ? ["claude", "cursor"] : ["claude"], mixed: forCursor4 > 0 && !all };
 }
 function importUnlisted(inventory, family, catalog, { answers = {}, roots: rootFolders = {}, platform } = {}) {
   const familyList = inventory.lists && inventory.lists[family];
@@ -3754,6 +3883,22 @@ function withoutEntry(server) {
   if (!server) return {};
   const { entry: _entry, ...rest } = server;
   return rest;
+}
+function carryWas(plans, found, regSteps) {
+  const upserts = [...plans.values()].flatMap((plan2) => plan2.upserts);
+  const removed = new Set(regSteps.flatMap((step) => step.op === "mcp-remove" ? [serverKey(step)] : []));
+  for (const [file, plan2] of plans) {
+    const listed = (key) => (found.get(file)?.list?.servers ?? []).find((server) => serverKey(server) === key && (server.clients ?? []).includes("cursor")) ?? null;
+    for (const upsert of plan2.upserts) {
+      const was = upsert.was === void 0 ? listed(serverKey(upsert.server)) : null;
+      if (was && (!was.clients.includes("claude") || !upsert.server.clients.includes("cursor"))) upsert.was = was;
+    }
+    for (const drop of plan2.drops) {
+      const was = listed(drop.key);
+      const successor = upserts.find((upsert) => drop.after !== null && serverKey(upsert.server) === drop.after);
+      if (was && (removed.has(drop.key) || !was.clients.includes("claude") || !successor?.server.clients.includes("cursor"))) drop.was = was;
+    }
+  }
 }
 var ownChanged = (foundEntry, next) => !foundEntry || foundEntry.state ? next.length > 0 : JSON.stringify(next) !== JSON.stringify(foundEntry.own);
 function listSteps(inventory, context, out, regSteps = []) {
@@ -3797,7 +3942,8 @@ function listSteps(inventory, context, out, regSteps = []) {
       continue;
     }
     const to = step.op === "mcp-move" ? step.to : { name: step.name, scope: step.scope };
-    const from = step.op === "mcp-move" ? step.from : to;
+    const replaced = step.op === "mcp-add" ? context.replaced?.get(after) : void 0;
+    const from = step.op === "mcp-move" ? step.from : replaced ? keyParts(replaced) : to;
     const family = familyOf(to.scope);
     const fromFam = familyOf(from.scope);
     const fromKey = serverKey(from);
@@ -3806,10 +3952,10 @@ function listSteps(inventory, context, out, regSteps = []) {
     if (currentList && prior && (currentList.file !== (targets[family] || currentList.file) || fromKey !== after)) at2(currentList.file, fromFam).drops.push({ key: fromKey, after });
     const file = targets[family] || current(family)?.file;
     if (!file) continue;
-    const was = withoutEntry(prior);
-    const clients = context.clientsFor && context.clientsFor.get(after) || was.clients || ["claude"];
+    const carried = withoutEntry(prior);
+    const clients = context.clientsFor && context.clientsFor.get(after) || carried.clients || ["claude"];
     const form = context.formFor ? context.formFor.get(after) : void 0;
-    const server = { ...was, name: to.name, scope: to.scope, row: step.row || was.row || null, route: step.route || was.route || null, clients, entry: null, key: was.key === void 0 ? null : was.key, ...form !== void 0 ? { form } : {} };
+    const server = { ...carried, name: to.name, scope: to.scope, row: step.row || carried.row || null, route: step.route || carried.route || null, clients, entry: null, key: carried.key === void 0 ? null : carried.key, ...form !== void 0 ? { form } : {} };
     const keyFiles = stdioChain({ scope: to.scope, projectRoot: context.roots && context.roots.project, globalRoot: context.roots && context.roots.global, platform: context.platform });
     at2(file, family).upserts.push({ server, after, cursorFile: null, ...keyFiles.length ? { keyFiles } : {} });
     if (!found.has(file)) found.set(file, { list: foundList(inventory, file, pathApi), family });
@@ -3835,6 +3981,13 @@ function listSteps(inventory, context, out, regSteps = []) {
     at2(file, family).upserts.push({ server, after: null, cursorFile: null });
     if (!found.has(file)) found.set(file, { list: foundList(inventory, file, pathApi), family });
   }
+  for (const { file, family, upserts, drops } of cursorOnlyLists(context.cursorOnlyChanges || [], inventory, context, context.catalog || load())) {
+    const listPlan = at2(file, family);
+    listPlan.upserts.push(...upserts);
+    listPlan.drops.push(...drops);
+    seen(file, family);
+  }
+  carryWas(plans, found, regSteps);
   if (context.recordLive) {
     const entries = /* @__PURE__ */ new Map();
     const keep = /* @__PURE__ */ new Map();
@@ -3878,7 +4031,7 @@ function listSteps(inventory, context, out, regSteps = []) {
       const key = recordKey(ownEntry);
       if (key !== null) answers[key] = ownEntry.choice;
     }
-  const taken = new Set([...regSteps.filter((step) => REG_OPS.includes(step.op)).flatMap((step) => [regKey(step), step.op === "mcp-move" && step.from ? serverKey(step.from) : null]), ...(context.clientsOnly || []).map((clientsChange) => clientsChange.key)].filter(Boolean));
+  const taken = new Set([...regSteps.filter((step) => REG_OPS.includes(step.op)).flatMap((step) => [regKey(step), step.op === "mcp-move" && step.from ? serverKey(step.from) : null]), ...(context.clientsOnly || []).map((clientsChange) => clientsChange.key), ...(context.cursorOnlyChanges || []).flatMap((change) => [change.key, change.from])].filter(Boolean));
   for (const family of FAMILIES) {
     const familyList = inventory.lists && inventory.lists[family];
     const target = targets[family];
@@ -3900,11 +4053,13 @@ function listSteps(inventory, context, out, regSteps = []) {
     if (target && !empty && root2) context.uses.push({ family: listPlan.family, root: root2 });
     steps.push({ op: "list-write", file, family: listPlan.family, upserts: listPlan.upserts, drops: listPlan.drops, own: listPlan.own, ...empty ? { empty: true } : {}, why: `${file}: the servers alfred-tools manages, and the ones you left on their own - configure, update and fix skip those. Remove an entry from its own list, or the file, to hand them back.` });
   }
+  const order = familyOrder(context);
+  if (gainingFamilies(context).length) steps.sort((first, second) => order.indexOf(first.family) - order.indexOf(second.family));
   return [...steps, ...retire];
 }
 
 // scripts/plan/cursor-steps.ts
-var forCursor2 = (server) => (server.clients || []).includes("cursor");
+var forCursor3 = (server) => (server.clients || []).includes("cursor");
 var serversOf = (read) => read.state === "ok" ? read.servers : null;
 function afterWrite(servers, step) {
   if (!step) return servers;
@@ -3924,14 +4079,14 @@ function takenNames(inventory, context, upserts) {
   };
   const out = [];
   for (const upsert of upserts || []) {
-    if (!forCursor2(upsert.server)) continue;
+    if (!forCursor3(upsert.server)) continue;
     const family = familyOf(upsert.server.scope);
     const file = upsert.cursorFile || fileFor(family, context);
     const have = serversOf(readOf(file));
     const there = have ? have[upsert.server.name] : void 0;
     if (!have || !Object.hasOwn(have, upsert.server.name) || there === void 0) continue;
     const familyList = inventory.lists && inventory.lists[family];
-    if (familyList && !familyList.note && (familyList.servers || []).some((server) => server.name === upsert.server.name && forCursor2(server))) continue;
+    if (familyList && !familyList.note && (familyList.servers || []).some((server) => server.name === upsert.server.name && forCursor3(server))) continue;
     if (out.some((taken) => taken.file === file && taken.name === upsert.server.name)) continue;
     out.push({ file, name: upsert.server.name, sameRow: matchesRow(there, upsert.server.row === null ? void 0 : catalog.byId.get(upsert.server.row)) });
   }
@@ -4013,7 +4168,7 @@ function memberSteps(inventory, context, out, { record, target, listFile, before
     const memberSources = sourcesOf(inventory, context, member.folder, member.ancestors, { listed: /* @__PURE__ */ new Map([[context.project, { file: target, servers: afterServers }]]) });
     const memberReplace = [];
     const memberSkip = [];
-    const memberFresh = upserts.filter((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
+    const memberFresh = upserts.filter((upsert) => forCursor3(upsert.server) && upsert.server.scope === "project" && !memberBefore.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: memberFile }));
     settle(takenNames(inventory, context, memberFresh), memberReplace, (takenEntry) => memberSkip.push(takenEntry.name));
     const memberAfter = managedSet(memberSources.sources);
     managed.set(memberFile, memberAfter);
@@ -4033,7 +4188,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
     upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== "cursor") };
   };
   const settle = settleOf(out, named);
-  for (const family of FAMILIES) {
+  for (const family of familyOrder(context)) {
     const writes = out.steps.filter((step) => step.op === "list-write" && step.family === family);
     if (!writes.length) continue;
     const current = inventory.lists && inventory.lists[family] && !inventory.lists[family].note && !inventory.lists[family].old ? inventory.lists[family] : null;
@@ -4045,25 +4200,26 @@ function cursorSteps(inventory, context, out, answers = {}) {
     const base = current && current.file === target ? beforeServers : foundList(inventory, target, pathApi)?.servers || [];
     const beforeSrc = sourcesOf(inventory, context, context.project, above, { own: { file: current && current.file, servers: beforeServers } });
     const before = managedSet(family === "project" ? beforeSrc.sources : [{ file: current ? current.file : target, scopes, servers: beforeServers }]);
-    const wasForCursor = new Set(beforeServers.filter(forCursor2).map(serverKey));
+    const wasForCursor = new Set(beforeServers.filter(forCursor3).map(serverKey));
     const upserts = writes.flatMap((write) => write.upserts || []);
     const file = fileFor(family, context);
     const why = refusal(readCursor(file));
     if (why) {
-      if (upserts.some((upsert) => forCursor2(upsert.server))) out.notes.push(`Cursor: ${file} ${why} - not written; Claude Code is`);
-      for (const upsert of upserts) if (forCursor2(upsert.server) && !wasForCursor.has(serverKey(upsert.server))) strip(upsert);
+      if (upserts.some((upsert) => forCursor3(upsert.server))) out.notes.push(`Cursor: ${file} ${why} - not written; Claude Code is`);
+      for (const upsert of upserts) if (forCursor3(upsert.server) && !wasForCursor.has(serverKey(upsert.server))) strip(upsert);
       continue;
     }
     const replace = [];
-    const fresh = upserts.filter((upsert) => forCursor2(upsert.server) && !before.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: file }));
+    const fresh = upserts.filter((upsert) => forCursor3(upsert.server) && !before.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: file }));
     settle(takenNames(inventory, context, fresh), replace, (takenEntry) => {
-      for (const upsert of upserts) if (upsert.server.name === takenEntry.name && forCursor2(upsert.server)) strip(upsert);
+      for (const upsert of upserts) if (upsert.server.name === takenEntry.name && forCursor3(upsert.server)) strip(upsert);
     });
-    for (const upsert of upserts) if (forCursor2(upsert.server)) upsert.cursorFile = file;
+    for (const upsert of upserts) if (forCursor3(upsert.server) || upsert.was !== void 0) upsert.cursorFile = file;
+    for (const drop of writes.flatMap((write) => write.drops || [])) if (drop.was) drop.cursorFile = file;
     const afterServers = afterWrite(base, writes.find((write) => write.file === target));
     const afterSrc = sourcesOf(inventory, context, context.project, above, { own: { file: target, servers: afterServers } });
     const after = managedSet(family === "project" ? afterSrc.sources : [{ file: target, scopes, servers: afterServers }]);
-    const touched = upserts.some((upsert) => forCursor2(upsert.server));
+    const touched = upserts.some((upsert) => forCursor3(upsert.server));
     if (sameKeys(before, after) && !touched) continue;
     const listsOf = family === "project" ? afterSrc.lists : [{ file: target, scopes }];
     const hold = heldCopies(file, before, after, context, out);
@@ -4074,7 +4230,7 @@ function cursorSteps(inventory, context, out, answers = {}) {
     }
     if (family !== "project") continue;
     const projectOnly = (servers) => managedSet([{ file: target, scopes: ["project"], servers }]);
-    const projectTouched = upserts.some((upsert) => forCursor2(upsert.server) && upsert.server.scope === "project");
+    const projectTouched = upserts.some((upsert) => forCursor3(upsert.server) && upsert.server.scope === "project");
     if (workspaceHere && (projectTouched || !sameKeys(projectOnly(beforeServers), projectOnly(afterServers))))
       steps.push(...memberSteps(inventory, context, out, { record: workspaceHere.record, target, listFile: current && current.file, beforeServers, afterServers, upserts, family, settle }).steps);
     if (!after.size) continue;
@@ -4133,7 +4289,7 @@ function changedCopies(file, before, after, hold, upserts, context, out) {
   for (const name of after.keys()) {
     const copy = Object.hasOwn(have, name) ? have[name] : void 0;
     if (!before.has(name) || hold.includes(name) || copy === void 0) continue;
-    const upsert = upserts.find((candidate) => candidate.server.name === name && forCursor2(candidate.server));
+    const upsert = upserts.find((candidate) => candidate.server.name === name && forCursor3(candidate.server));
     if (!upsert) continue;
     const row = upsert.server.row;
     let next = upsert.server.entry ? upsert.server.cursorEntry || upsert.server.entry : null;
@@ -4305,7 +4461,7 @@ function denyReadStep(file, rules) {
   return { op: "deny-read", file, rules, why: `${file}: keeps an AI session's Read tool out of ${rules.map((rule) => rule === READ_GUARD.signIns ? "the sign-in tokens" : "the key file").join(" and ")}` };
 }
 function denyReadStepsWith(read, steps, context, out) {
-  const writesSignIn = steps.some((step) => (step.op === "mcp-add" || step.op === "mcp-replace" || step.op === "mcp-move") && signInParts(step.entry));
+  const writesSignIn = steps.some((step) => (step.op === "mcp-add" || step.op === "mcp-replace" || step.op === "mcp-move") && signInParts(step.entry) || step.op === "list-write" && step.upserts.some(({ server }) => isCursorOnly(server.clients) && server.entry !== null && signInParts(server.entry)));
   const writesKeyName = steps.some((step) => step.op === "ensure-key-name");
   const want = [...writesSignIn ? [READ_GUARD.signIns] : [], ...writesKeyName ? [READ_GUARD.secrets] : []];
   if (!want.length) return [];
@@ -4436,20 +4592,34 @@ function listedOf(inventory, registration) {
   return familyList && !familyList.note && !familyList.old ? (familyList.servers || []).find((server) => server.name === registration.name && server.scope === registration.scope) || null : null;
 }
 var inheritedFrom = (inventory, registration) => fromHere(inventory, required(registration.from, `'${registration.name}': an inherited server is read with its folder`));
+function cursorScopeProblem(route, routeId, scope, pick, limits, offered) {
+  const now = limits.now;
+  const bothApps = now && now.clients.includes("claude") && now.clients.includes("cursor");
+  const keyed = isStdioRoute(route, routeId) && (route.authMode === "token" || route.authMode === "optional-token" && pick.token === true);
+  if (offered.includes(scope) && !(keyed && scope !== "user")) return null;
+  if (bothApps && familyOf(scope) !== familyOf(now.scope)) return SCOPE_FAMILY;
+  if (keyed) return "a keyed local route reaches Cursor at Global scope only - pick Global scope";
+  return "Cursor has no private per-project file - pick Project or Global scope";
+}
 function pickTarget(row, pick, inventory, context, catalog, out) {
   if (!row.os.includes(context.platform)) return refuse2(out, `${row.id}: not offered on ${context.platform}`);
-  const here = inventory.registrations.filter((registration) => registration.rowId === row.id && !registration.alfredRetired);
+  const managed = managedServers(inventory);
+  const here = managed.filter((registration) => registration.rowId === row.id && !registration.alfredRetired);
   const wanted = pick.target;
   const target = wanted ? here.find((registration) => registration.name === wanted.name && registration.scope === wanted.scope) ?? null : null;
   const current = target ? currentOf(row, target) : null;
-  const listedEntry = target ? listedOf(inventory, target) : null;
-  const listedClients = listedEntry ? listedEntry.clients || ["claude"] : ["claude"];
+  const listedClients = target ? appsOf(inventory, target) : ["claude"];
   const clients = pick.clients || listedClients;
   const routeId = pick.route || (current ? current.route : row.recommendedRoute);
   const route = routeId ? row.routes[routeId] : void 0;
   if (!routeId || !route) return refuse2(out, `${row.id}: no ${routeId} route (routes: ${Object.keys(row.routes).join(", ")})`);
-  const scope = pick.scope || (current ? current.scope : recommendedScope(row, routeId));
+  const limits = { clients, now: current && target ? { scope: current.scope, clients: listedClients, keyed: Boolean(current.token) } : null };
+  const scope = scopeOf(row, pick.scope, { route: routeId, current, limits });
   if (!ALL_SCOPES.includes(scope)) return refuse2(out, `${row.id}: unknown scope '${scope}'`);
+  if (isCursorOnly(clients)) {
+    const problem2 = cursorScopeProblem(route, routeId, scope, pick, limits, scopesFor(row, routeId, limits));
+    if (problem2) return refuse2(out, `${row.id}: ${problem2}`);
+  }
   if (scope === "project" && routeId !== "remote" && route.runtime !== "bridge" && route.authMode === "token" && !(current && current.scope === "project"))
     return refuse2(out, `${row.id}: its local route needs a key written into the registration, so it is not offered at project scope - the committed .mcp.json carries no key; pick local or global scope, or the hosted route`);
   const bad = inventory.unreadable.find((unreadable) => unreadable.scope === scope || scope !== "project" && ["local", "user"].includes(unreadable.scope) && ["local", "user"].includes(scope));
@@ -4465,15 +4635,15 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
     out.expect.push({ kind: "mcp", row: row.id, name, scope, route: same.route });
     return leaveUnchanged(out, `${row.id}: '${name}' is already installed at ${scope} scope - a change to it is /alfred-tools:configure`);
   }
-  const taken = inventory.registrations.filter((registration) => registration.scope === scope);
+  const taken = managed.filter((registration) => registration.scope === scope);
   const problem = nameProblem(name, { catalog, taken, self: current ? { name: current.name, scope: current.scope } : null });
   if (problem) return refuse2(out, `${row.id}: ${problem}`);
   if (row.id === "windows-control" && !target) {
     const others = otherWindowsMcp(inventory, name);
-    out.notes.push(`windows-control: keep one windows-mcp per Windows desktop - another Claude Code session with it open${others.length ? `, or ${others.join(", ")},` : ""} can make its desktop calls fail while both run`);
+    out.notes.push(`windows-control: keep one windows-mcp per Windows desktop - another ${isCursorOnly(clients) ? "" : "Claude Code "}session with it open${others.length ? `, or ${others.join(", ")},` : ""} can make its desktop calls fail while both run`);
   }
-  for (const registration of inventory.registrations) {
-    if (registration.name !== name || registration.scope === scope) continue;
+  for (const registration of managed) {
+    if (registration.name !== name || registration.scope === scope || registration.cursorOnly || isCursorOnly(clients)) continue;
     if (registration.scope === "inherited") {
       if (registration.shadowed && registration.shadowed.scope === "inherited") continue;
       const from = inheritedFrom(inventory, registration);
@@ -4689,6 +4859,7 @@ function pickCursor(base, answers, built, context, catalog, out) {
     const httpUrl = row.params && params.host ? subst(route.url, params) : was ? was.url : entry.url;
     const exists = existsOf(context);
     if (clients.includes("cursor") && root2 && (exists(root2) || pathApi.basename(root2) === ALFRED_DATA) && gitIgnores(pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns, SIGN_IN_PROBE)) === false) {
+      if (!clients.includes("claude")) return refuse2(out, `${name}: git would commit ${pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns)} - /alfred-tools:fix (root-ignore) covers it, then run this again`);
       out.notes.push(`${root2}: git would commit ${FILES.signInHome}/${FILES.signIns}/ - ${name} is set up for Claude Code only; /alfred-tools:fix (root-ignore) covers it, then configure adds Cursor`);
       clients = clients.filter((client) => client !== "cursor");
     }
@@ -4696,6 +4867,7 @@ function pickCursor(base, answers, built, context, catalog, out) {
     const nameFiles = root2 ? nameFilesOf(root2, globalRoot, context.platform) : [];
     const waiting = Boolean(clients.includes("cursor") && root2 && current && httpUrl && needsUserName(httpUrl) && !isCurrentSignIn(current.entry) && !nameIsUsable(nameFiles));
     if (waiting && !was) {
+      if (!clients.includes("claude")) return refuse2(out, `${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} first, then run this again`);
       out.notes.push(`${name}: set up for Claude Code only for now - write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]}, then configure adds Cursor`);
       clients = clients.filter((client) => client !== "cursor");
     }
@@ -4710,7 +4882,7 @@ function pickCursor(base, answers, built, context, catalog, out) {
       form = "signin";
       signInRoot = root2;
       const folder = pathApi.join(signInHomeOf(root2, context.platform), FILES.signIns);
-      if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves both apps, and registers ${signInLabelOf(url)}`);
+      if (current && !isCurrentSignIn(current.entry)) out.notes.push(`${name}: sign in once more - the sign-in now lives in ${folder}/, serves ${clients.includes("claude") ? "both apps" : "Cursor"}, and registers ${signInLabelOf(url)}`);
       if (needsUserName(url) && !nameIsUsable(nameFiles))
         out.notes.push(`${name}: write your name as ${CLIENT_NAME.keyName}=<your name> in ${nameFiles[0]} - the sign-in registers under it, read each time the server starts, and it does not start until the name is there`);
     } else {
@@ -4720,11 +4892,13 @@ function pickCursor(base, answers, built, context, catalog, out) {
   } else if (routeId === "remote" && entry.headersHelper && clients.includes("cursor")) {
     const other = otherHeaders(entry);
     if (other.length) {
+      if (!clients.includes("claude")) return refuse2(out, `${name}: its ${other.join(", ")} header${other.length > 1 ? "s have" : " has"} no bridge equivalent - keep Claude Code, or remove the header`);
       out.notes.push(`${name}: set up for Claude Code only - its ${other.join(", ")} header${other.length > 1 ? "s have" : " has"} no bridge equivalent`);
       clients = clients.filter((client) => client !== "cursor");
     } else form = "two";
   }
   if (scope === "local" && clients.includes("cursor") && (stdioKeyed(entry, row, routeId) || launcherParts(entry) !== null)) {
+    if (!clients.includes("claude")) return refuse2(out, `${name}: a keyed local route reaches Cursor at Global scope only - pick Global scope`);
     out.notes.push("Cursor: not written - Cursor has no private per-project file, and .cursor/mcp.json may be committed; install at user scope for Cursor");
     clients = clients.filter((client) => client !== "cursor");
   }
@@ -4736,6 +4910,9 @@ var import_mcp_bridge3 = __toESM(require_mcp_bridge(), 1);
 function pickKeyUse(base, answers, entry, inventory, context, out) {
   const { row, current, route, scope, name } = base;
   const { keyState, keyName, liveKey } = answers;
+  const cursorOnly = isCursorOnly(base.clients);
+  const app = cursorOnly ? "Cursor" : "Claude Code";
+  const restart = cursorOnly ? "restart Cursor" : "restart Claude Code or reconnect it in /mcp";
   const keyed = keyState && keyName !== void 0 && !(entry.headers && entry.headers.Authorization) ? { state: keyState, name: keyName } : null;
   const chainFile = (files) => required(files[0], `${row.id}: its key chain names no file`);
   const bridge = bridgeParts(entry);
@@ -4745,7 +4922,7 @@ function pickKeyUse(base, answers, entry, inventory, context, out) {
   let keyNames = keyName === void 0 ? [] : [keyName];
   if (keyed && !(keyed.state.kind === "stdio" && scope === "project")) {
     const filled = filledNames(keyed.state.files).some((filledEntry) => filledEntry.names.includes(keyed.name));
-    out.keys.push({ row: row.id, name, scope, variable: keyed.name, kind: bridge || launcher2 ? "bridge" : keyed.state.kind, files: keyed.state.files, filled, old: filled ? null : oldHolding(context.project, context.home, keyed.name), ...launcher2?.optional ? { optional: true } : {} });
+    out.keys.push({ row: row.id, name, scope, variable: keyed.name, kind: bridge || launcher2 || cursorOnly && keyed.state.kind === "helper" ? "bridge" : keyed.state.kind, files: keyed.state.files, filled, old: filled ? null : oldHolding(context.project, context.home, keyed.name), ...launcher2?.optional ? { optional: true } : {} });
     if (launcher2) launcherFilled = filled;
     if (!filled) keyFile = keyed.state.files[0] ?? null;
     const pairs = keyed.state.kind === "helper" ? pairNames(entry) : [];
@@ -4766,13 +4943,13 @@ function pickKeyUse(base, answers, entry, inventory, context, out) {
     bridgeFilled = !lack.some((nameItem) => !nameItem.optional);
     const needed = lack.filter((nameItem) => !nameItem.optional).map((nameItem) => nameItem.name);
     const optional = lack.filter((nameItem) => nameItem.optional).map((nameItem) => nameItem.name);
-    const after = "each time the server starts - after a change, restart Claude Code or reconnect it in /mcp";
+    const after = `each time the server starts - after a change, ${restart}`;
     out.notes.push(needed.length || optional.length ? `${row.id}: fill ${andList(needed.length ? needed : optional)} in ${keyed.state.files[0]}${needed.length && optional.length ? ` (${andList(optional)} ${optional.length > 1 ? "are" : "is"} optional)` : !needed.length ? ` (optional)` : ""}; the bridge reads them ${after}` : `${row.id}: the bridge reads its key and URL names from .mcps-secrets ${after}`);
   }
   if (launcher2 && keyed) {
     const eachStart = "each time the server starts";
     bridgeFilled = launcher2.optional || Boolean(launcherFilled);
-    out.notes.push(launcherFilled ? `${row.id}: the launcher reads its key from .mcps-secrets ${eachStart}` : `${row.id}: fill ${keyed.name} in ${chainFile(keyed.state.files)}${launcher2.optional ? " (optional)" : ""}; the launcher reads it ${eachStart} - after a change, restart Claude Code or reconnect it in /mcp`);
+    out.notes.push(launcherFilled ? `${row.id}: the launcher reads its key from .mcps-secrets ${eachStart}` : `${row.id}: fill ${keyed.name} in ${chainFile(keyed.state.files)}${launcher2.optional ? " (optional)" : ""}; the launcher reads it ${eachStart} - after a change, ${restart}`);
   }
   const stepKey = !launcher2 && keyed && keyed.state.kind === "stdio" && scope !== "project" ? { name: keyed.name, files: keyed.state.files } : null;
   const chosen = stepKey && current ? valueIn(stepKey.files, stepKey.name) : null;
@@ -4780,13 +4957,13 @@ function pickKeyUse(base, answers, entry, inventory, context, out) {
   const once = (text) => {
     if (!out.notes.includes(text)) out.notes.push(text);
   };
-  if (bridge || launcher2) once("node must be on the PATH Claude Code starts with - mcp-bridge.js runs under it, as this plugin's commands do");
-  if (keyed && keyed.state.kind === "helper" && entry.headersHelper) {
+  if (bridge || launcher2 || cursorOnly && keyed?.state.kind === "helper" && entry.headersHelper) once(`node must be on the PATH ${app} starts with - mcp-bridge.js runs under it, as this plugin's commands do`);
+  if (!cursorOnly && keyed && keyed.state.kind === "helper" && entry.headersHelper) {
     if (scope !== "user" && inventory.trusted === false) once(`accept the trust dialog the next time Claude Code starts in ${context.project} - until then the server connects without its key`);
     if (scope === "project" && !PARENT_HELPER_IN_CHILD) out.notes.push(`${row.id}: a session started in a child folder connects without this key - Claude Code does not run a parent folder's helper there; ${CHILD_FOLDER_REMEDY}`);
     once("node must be on the PATH Claude Code starts with - mcp-headers.js runs under it, as this plugin's commands do");
   }
-  const reconnect = keyed && keyed.state.kind === "helper" && entry.headersHelper ? { row: row.id, name, variable: keyed.name, file: chainFile(keyed.state.files), filled: filledNames(keyed.state.files).some((filledEntry) => filledEntry.names.includes(keyed.name)), anonymous: route.authMode === "optional-token" && !route.keyless, hint: route.helper && route.helper.hint || null, untrusted: scope !== "user" && inventory.trusted === false } : null;
+  const reconnect = !cursorOnly && keyed && keyed.state.kind === "helper" && entry.headersHelper ? { row: row.id, name, variable: keyed.name, file: chainFile(keyed.state.files), filled: filledNames(keyed.state.files).some((filledEntry) => filledEntry.names.includes(keyed.name)), anonymous: route.authMode === "optional-token" && !route.keyless, hint: route.helper && route.helper.hint || null, untrusted: scope !== "user" && inventory.trusted === false } : null;
   return { bridge: Boolean(bridge), launcher: launcher2 !== null, bridgeFilled, keyFile, keyNames, withKey: stepKey ? { key: stepKey } : {}, chosen, staleKey, reconnect };
 }
 
@@ -4951,13 +5128,101 @@ function serenaConfigInitStep(entry, context) {
   return { op: "serena-config-init", file, home, why: `serena: ${file} with its project folders under ${home}/projects, before serena first starts` };
 }
 
+// scripts/plan/pick/cursor-only.ts
+function refusedCursorFile(name, scope, context) {
+  const file = fileFor(familyOf(scope), context);
+  const why = refusal(readCursor(file));
+  return why ? `${name}: ${file} ${why} - correct the file, then run this again` : null;
+}
+var usableList = (inventory, family) => {
+  const list = inventory.lists?.[family];
+  return list && !list.note && !list.old ? list : null;
+};
+function copyProblem(inventory, current, context, catalog) {
+  const family = familyOf(current.scope);
+  const list = usableList(inventory, family);
+  if (!list) return false;
+  const listed = managedSet([{ file: list.file, scopes: SCOPES[family], servers: list.servers }]).get(current.name);
+  if (!listed || listed.scope !== current.scope) return false;
+  const file = fileFor(family, context);
+  if (readCursor(file).state === "absent") return true;
+  const one = /* @__PURE__ */ new Map([[current.name, listed]]);
+  return heldCopies(file, one, one, { catalog, normalizeCopy: context.normalizeCopy }, { notes: [] }).length > 0;
+}
+function nameShared(base, inventory, context) {
+  const family = familyOf(base.scope);
+  const registered = new Set(inventory.registrations.map(serverKey));
+  const inCursor = /* @__PURE__ */ new Map();
+  const put2 = (key, clients) => {
+    if (clients.includes("cursor")) inCursor.set(key, { ...keyParts(key), only: !clients.includes("claude") });
+    else inCursor.delete(key);
+  };
+  for (const server of usableList(inventory, family)?.servers ?? []) {
+    const key = serverKey(server);
+    put2(key, registered.has(key) ? [...server.clients ?? [], "claude"] : server.clients ?? []);
+  }
+  for (const change of context.cursorOnlyChanges ?? []) {
+    if (change.from) inCursor.delete(change.from);
+    if (change.server) put2(change.key, change.server.clients);
+  }
+  for (const from of context.replaced?.values() ?? []) inCursor.delete(from);
+  for (const [key, clients] of context.clientsFor ?? []) put2(key, clients);
+  for (const { key, clients } of context.clientsOnly ?? []) put2(key, clients);
+  const own = /* @__PURE__ */ new Set([keyOf("mcp", base.name, base.scope), ...base.current ? [keyOf("mcp", base.current.name, base.current.scope)] : []]);
+  const endsCursorOnly = isCursorOnly(base.clients);
+  return [...inCursor].some(([key, other]) => other.name === base.name && familyOf(other.scope) === family && !own.has(key) && (endsCursorOnly || other.only));
+}
+function cursorOnlyProblem(base, entry, inventory, context, catalog) {
+  const { row, target, current, clients, scope, name } = base;
+  const before = target ? base.listedClients : [];
+  const had = before.includes("cursor");
+  const has = clients.includes("cursor");
+  if (!had && !has) return null;
+  const wasCursorOnly = Boolean(target?.cursorOnly);
+  const endsCursorOnly = isCursorOnly(clients);
+  const sameKey = current !== null && current.name === name && current.scope === scope;
+  if (current && sameKey && deepEqual([...before].sort(), [...clients].sort()) && deepEqual(entry, current.entry)) return null;
+  if (endsCursorOnly || had && !has || wasCursorOnly && !sameKey) {
+    const refused = refusedCursorFile(name, scope, context) ?? (had && current ? refusedCursorFile(current.name, current.scope, context) : null);
+    if (refused) return { error: refused };
+  }
+  if (endsCursorOnly && !wasCursorOnly && had && current && familyOf(current.scope) !== familyOf(scope))
+    return { error: `${row.id}: ${SCOPE_FAMILY}` };
+  if (endsCursorOnly || wasCursorOnly) {
+    const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
+    const cursorForm = entry.headersHelper ? bridgeFormOf(entry, catalog, prior) : null;
+    if ([entry, cursorForm].some((form) => form !== null && holdsKept(maskCredentials(form, row))))
+      return { error: `${name}: its entry holds its key, which only Claude Code's registration has - /alfred-tools:fix (key-to-launcher) moves it into .mcps-secrets first, or remove it and install it again` };
+  }
+  if (has && nameShared(base, inventory, context))
+    return { error: `${name}: another server set up for Cursor has the name '${name}' here, and Cursor's file holds one entry per name - give this one another name` };
+  if (endsCursorOnly && had && current && copyProblem(inventory, current, context, catalog))
+    return { error: `${current.name}: Cursor's copy is missing or was edited by hand - /alfred-tools:fix settles it first, then run this again` };
+  if (endsCursorOnly) {
+    const file = fileFor(familyOf(scope), context);
+    const server = { name, scope, row: row.id, route: base.routeId, clients: ["cursor"], entry, key: null };
+    if (context.cursorNames?.[`${name}@${file}`] === "keep" && takenNames(inventory, { ...context, catalog }, [{ server, cursorFile: file }]).length)
+      return { unchanged: `${row.id}: '${name}' is not set up for Cursor - Cursor's entry stays as it is` };
+  }
+  return null;
+}
+function cursorOnlyChange(base, entry, cursor, context) {
+  const { row, target, current, routeId, scope, name } = base;
+  const keyFiles = stdioChain({ scope, projectRoot: context.roots?.project, globalRoot: context.roots?.global, platform: context.platform });
+  const server = fromRegistration({ name, scope, route: routeId, entry }, row, ["cursor"], keyFiles);
+  const leavesClaude = current && !target?.cursorOnly ? required(current.entry, `${name}: its registration is read with its entry`) : null;
+  return { key: keyOf("mcp", name, scope), from: current ? keyOf("mcp", current.name, current.scope) : null, server: { ...server, form: cursor.form }, leavesClaude };
+}
+
 // scripts/plan/pick/steps.ts
 function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
-  const { row, route, current, listedClients, routeId, scope, name } = base;
+  const { row, route, target, current, listedClients, routeId, scope, name } = base;
   const { fresh, rootStr, ensure, dataAbs } = built;
   const { form, clients, signInRoot } = cursor;
   const { bridge, launcher: launcher2, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
-  const fetch = fetchStep(name, entry, row.id, current && current.entry);
+  const endsCursorOnly = isCursorOnly(clients);
+  const gained = Boolean(target?.cursorOnly) && !endsCursorOnly;
+  const fetch = fetchStep(name, entry, row.id, gained ? void 0 : current && current.entry);
   const contextFile = entry.args?.[contextArgAt(entry)];
   const named = clientNameParts(entry);
   const nameUse = named && signInRoot !== null ? { keyFile: pathFor(context.platform).join(signInRoot, FILES.secrets), keyName: named.keyName, keyNames: [named.keyName] } : { keyFile, keyName, keyNames };
@@ -4975,12 +5240,33 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
     const noteLine = row.id === "serena" ? planNote(entry, context) : null;
     if (noteLine && !out.notes.includes(noteLine)) out.notes.push(noteLine);
   };
-  if (!current) {
+  const oldDataLine = () => {
+    if (row.locations && current && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), "local", context).value !== ensure)
+      out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
+  };
+  const moved = current !== null && (current.name !== name || current.scope !== scope);
+  const edited = current !== null && !deepEqual(entry, current.entry);
+  if (endsCursorOnly) {
+    if (target?.cursorOnly && !moved && !edited && !fresh && !staleKey) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
+    serenaLine();
+    useRoots(context, scope, uses);
+    signInUse();
+    oldDataLine();
+    const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
+    if (configInit2) out.steps.push(configInit2);
+    if (ensure && (!current || rootStr !== current.rootStr)) out.steps.push({ op: "ensure-dir", path: ensure, why: `${row.id}: data folder, with a .gitignore holding * so the project's own .gitignore is never edited` });
+    context.cursorOnlyChanges?.push(cursorOnlyChange(base, entry, cursor, context));
+    if (fetch) out.steps.push(fetch);
+    return void 0;
+  }
+  if (gained && current && moved) context.replaced?.set(keyOf("mcp", name, scope), keyOf("mcp", current.name, current.scope));
+  if (!current || gained) {
     serenaLine();
     if (reconnect) out.reconnect.push(reconnect);
     useRoots(context, scope, uses);
     signInUse();
     record();
+    oldDataLine();
     const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
     if (configInit2) out.steps.push(configInit2);
     if (ensure) out.steps.push({ op: "ensure-dir", path: ensure, why: `${row.id}: data folder, with a .gitignore holding * so the project's own .gitignore is never edited` });
@@ -4988,8 +5274,6 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
     if (fetch) out.steps.push(fetch);
     return void 0;
   }
-  const moved = current.name !== name || current.scope !== scope;
-  const edited = !deepEqual(entry, current.entry);
   if (!moved && !edited && !fresh && !staleKey) {
     const sameApps = [...clients].sort().join() === [...listedClients].sort().join();
     if (sameApps || !context.clientsOnly) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
@@ -5002,8 +5286,7 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   useRoots(context, scope, uses);
   signInUse();
   record();
-  if (row.locations && current.rootStr && rootStr !== current.rootStr && formatRoot(logicalRoot(current.rootStr, context), "local", context).value !== ensure)
-    out.notes.push(`${row.id}: the old data stays at ${current.rootStr}; moving a location moves no data`);
+  oldDataLine();
   const configInit = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
   if (configInit) out.steps.push(configInit);
   if (ensure && (!current.rootStr || rootStr !== current.rootStr)) out.steps.push({ op: "ensure-dir", path: ensure, why: `${row.id}: new data folder` });
@@ -5024,9 +5307,12 @@ function planMcp(row, pick, inventory, context, catalog, out) {
   const built = pickEntry(base, answers, pick, context, catalog, out);
   if (isStop(built)) return built;
   const cursor = pickCursor(base, answers, built.entry, context, catalog, out);
+  if (isStop(cursor)) return cursor;
   const { current, route, scope, name } = base;
   const entry = pick.settings && !built.hostedSettings ? mergeSettings(cursor.entry, route, pick.settings) : cursor.entry;
-  if (scope === "project" && current && current.scope !== "project") {
+  const problem = cursorOnlyProblem({ ...base, clients: cursor.clients }, entry, inventory, context, catalog);
+  if (problem) return "error" in problem ? refuse2(out, problem.error) : leaveUnchanged(out, problem.unchanged);
+  if (scope === "project" && current && current.scope !== "project" && cursor.clients.includes("claude")) {
     const own = new Set(tokenFields(entry, route).map((field) => field.at.join(".")));
     const held = credentialPaths(entry, row).filter((credentialPath) => !own.has(credentialPath));
     const viaFix = route.helper && held.every((credentialPath) => /^headers\.authorization$/i.test(credentialPath));
@@ -5093,6 +5379,7 @@ function planChange(key, pick, inventory, context, catalog, out) {
 }
 function planRootChange(answers, inventory, context, catalog, out) {
   const pathApi = pathFor(context.platform);
+  const managed = managedServers(inventory);
   for (const answered of answers.rootChange || []) {
     const family = FAMILIES.find((candidate) => candidate === answered);
     if (!family) {
@@ -5114,9 +5401,9 @@ function planRootChange(answers, inventory, context, catalog, out) {
     const exists = existsOf(context);
     const list = inventory.lists && inventory.lists[family];
     const scopes = family === "global" ? SCOPES.global : SCOPES.project;
-    const keepsRootContext = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope) && contextArgAt(registration.entry) >= 0 && !(registration.entry.env && registration.entry.env.SERENA_HOME && editableHome(registration.entry.env.SERENA_HOME, { platform: context.platform }).ok));
+    const keepsRootContext = managed.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope) && contextArgAt(registration.entry) >= 0 && !(registration.entry.env && registration.entry.env.SERENA_HOME && editableHome(registration.entry.env.SERENA_HOME, { platform: context.platform }).ok));
     const excludeOld = pathApi.join(used.path, FILES.macosExclude);
-    const namesExclude = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope) && (registration.entry.args || [])[excludeArgAt(registration.entry, catalog.byId.get(registration.rowId)?.routes[registration.route || ""]?.excludeFile, context)] === excludeOld);
+    const namesExclude = managed.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope) && (registration.entry.args || [])[excludeArgAt(registration.entry, catalog.byId.get(registration.rowId)?.routes[registration.route || ""]?.excludeFile, context)] === excludeOld);
     for (const fileName of [FILES.list, FILES.serenaContext, FILES.signIns, FILES.signInHome, FILES.namedSignInHome, FILES.macosExclude]) {
       const from = pathApi.join(used.path, fileName);
       if (fileName === FILES.list && (!list || list.note || list.old || list.file !== from)) continue;
@@ -5128,7 +5415,7 @@ function planRootChange(answers, inventory, context, catalog, out) {
     const secretsNew = pathApi.join(next, FILES.secrets);
     let keyed = false;
     context.uses.push({ family, root: next });
-    for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && scopes.includes(candidate.scope))) {
+    for (const registration of managed.filter((candidate) => candidate.rowId && isManaged(candidate) && scopes.includes(candidate.scope))) {
       const row = registration.rowId ? catalog.byId.get(registration.rowId) : void 0;
       if (!row || row.kind !== "mcp" || context.changing.has(keyOf("mcp", registration.name, registration.scope))) continue;
       const current = currentOf(row, registration);
@@ -5149,7 +5436,7 @@ function planRootChange(answers, inventory, context, catalog, out) {
     if (keyed) out.notes.push(`copy the values from ${secretsOld} to ${secretsNew} yourself - until then those servers connect without their keys`);
     if (family === "global") {
       const standardOld = standardRoots("global", context).some((standardRoot) => standardRoot.root === used.path);
-      for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === "local")) {
+      for (const registration of managed.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === "local")) {
         const launch = launcherParts(registration.entry);
         const helperRoot = standardOld ? null : helperParts(registration.entry && registration.entry.headersHelper)?.root;
         const named = launch ? launch.globalRoot : helperRoot;
@@ -5318,6 +5605,9 @@ function plan(inventory, answers, options = {}) {
   context.clientsFor = /* @__PURE__ */ new Map();
   context.formFor = /* @__PURE__ */ new Map();
   context.clientsOnly = [];
+  context.cursorOnlyChanges = [];
+  context.replaced = /* @__PURE__ */ new Map();
+  context.cursorNames = answers.cursorNames || {};
   if (answers.clients && Object.keys(answers.picks || {}).length) out.apps = answers.clients;
   for (const [rowId, pick] of Object.entries(answers.picks || {})) {
     const row = catalog.byId.get(rowId);
@@ -5326,7 +5616,7 @@ function plan(inventory, answers, options = {}) {
       continue;
     }
     planMcp(row, { ...pick || {}, clients: answers.clients, keyName: keyNames[rowId], settings: settings[rowId], urlNames: urlNamesOf[rowId] || (pick || {}).urlNames }, inventory, context, catalog, out);
-    for (const provider of alsoProvided(inventory, rowId, connectors)) out.notes.push(twoServers(row.label, provider.owner));
+    for (const provider of isCursorOnly(answers.clients) ? [] : alsoProvided(inventory, rowId, connectors)) out.notes.push(twoServers(row.label, provider.owner));
   }
   const leftNow = new Set(Object.entries(answers.existing || {}).filter(([, choice]) => choice === CHOICE.own).map(([key]) => key));
   for (const [key, pick] of Object.entries(answers.change || {})) {
@@ -5339,6 +5629,11 @@ function plan(inventory, answers, options = {}) {
   for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, out);
   planExisting(answers, inventory, context, catalog, out, connectors);
   planRootChange(answers, inventory, context, catalog, out);
+  if (gainingFamilies(context).length > 1) {
+    out.errors.push("two servers set up for Cursor only change scope in opposite directions - configure one, apply, then configure the other");
+    out.steps = [];
+    return out;
+  }
   const listInv = movedLists(inventory, context.rootMoves);
   const files = fileSteps(listInv, context, out, out.steps);
   const moves = context.rootMoves.map((move) => ({ op: "move-root-file", from: move.from, to: move.to, why: `the ${move.family} root moves: ${move.name} goes with it` }));
@@ -5346,7 +5641,8 @@ function plan(inventory, answers, options = {}) {
   const retire = retireContextSteps({ inventory, platform: context.platform, home: context.home, catalog }, rewritesOf(out.steps));
   out.steps = [...ignores, ...moves, ...files.before.filter((step) => step.op !== "root-ignore"), ...out.steps, ...retire, ...files.after];
   const cursor = cursorSteps(listInv, { ...context, catalog }, out, answers);
-  const guards = [...startTimeoutSteps(out.steps, context, out), ...denyReadSteps(out.steps, context, out)];
+  const closing = context.closing || [];
+  const guards = [...startTimeoutSteps(out.steps, context, out), ...denyReadSteps([...out.steps, ...closing], context, out)];
   if (guards.length) {
     const at2 = out.steps.findIndex((step) => step.op === "list-write");
     out.steps.splice(at2 < 0 ? out.steps.length : at2, 0, ...guards);
@@ -5355,7 +5651,7 @@ function plan(inventory, answers, options = {}) {
     out.cursorNames = out.taken.map((taken) => cursorNameQuestion(taken));
     delete out.taken;
   }
-  out.steps = withOrderStep([...out.steps, ...cursor], inventory.project, ownProjectNames(inventory, answers.existing));
+  out.steps = withOrderStep([...out.steps, ...cursor, ...closing], inventory.project, ownProjectNames(inventory, answers.existing));
   out.noop = out.steps.length === 0 && out.errors.length === 0;
   return out;
 }

@@ -10,7 +10,7 @@ import type { Family, Workspace } from '../roots/types.ts';
 import type { CursorRead, Managed } from '../cursor/types.ts';
 import type { LocationAnswer } from './files/types.ts';
 import type { Question } from './questions/types.ts';
-import type { CursorWritePlanStep, ListDrop, ListUpsert, OwnPlan, PlanStep, Taken } from './steps/types.ts';
+import type { CursorWritePlanStep, ListDrop, ListUpsert, OwnPlan, PlannedServer, PlanStep, Taken } from './steps/types.ts';
 
 export type * from './files/types.ts';
 export type * from './questions/types.ts';
@@ -91,6 +91,20 @@ export interface MadeCtx extends Machine
     alfredHere?: boolean;
     readLive: (name: string, scope: string) => ServerEntry | undefined;
 }
+// What limits the scopes a pick is offered: the apps it ends with and, for configure, what the server has now.
+export interface ScopeLimits
+{
+    clients?: string[] | undefined;
+    now?: { scope: string; clients: string[]; keyed: boolean } | null | undefined;
+}
+// A change planMcp records for a server that ends, or stays, set up for Cursor only.
+export interface CursorOnlyChange
+{
+    key: string; // mcp:<name>~<scope> it ends under
+    from: string | null; // the key it has now, null for a fresh one
+    server: PlannedServer | null; // null: the server leaves the list
+    leavesClaude: ServerEntry | null; // Claude Code's entry now, when its copy is removed at the end
+}
 // What the list and Cursor steps read: the machine and its roots, the root uses they add to, and what planMcp recorded.
 export interface ListCtx extends Machine
 {
@@ -98,6 +112,10 @@ export interface ListCtx extends Machine
     clientsFor?: Map<string, string[]> | undefined;
     formFor?: Map<string, string | null> | undefined;
     clientsOnly?: ClientsOnly[] | null | undefined;
+    cursorOnlyChanges?: CursorOnlyChange[] | undefined;
+    replaced?: Map<string, string> | undefined; // the new key of a Cursor-only server that Claude Code gains -> its old key
+    closing?: PlanStep[] | undefined; // the steps that run after Cursor's files are written
+    cursorNames?: Record<string, string> | undefined; // answers.cursorNames
     recordEntries?: Record<string, OwnEntry[]> | undefined;
     recordLive?: Live | undefined;
     normalizeCopy?: ((entry: ServerEntry) => ServerEntry) | undefined;
@@ -171,6 +189,8 @@ export interface FoundList
     state?: string | undefined;
 }
 // What a plan writes to one list file.
+// What the Cursor-only changes add to one list file.
+export type FamilyListPlan = Pick<ListPlan, 'family' | 'upserts' | 'drops'> & { file: string };
 // What a repair's tail takes beyond its steps: the entries to refill or re-point, the apps and forms to keep, and the re-pointing.
 export interface RepairOptions
 {
@@ -247,6 +267,7 @@ export interface ToolOpts
     context?: AskCtx | null | undefined;
     catalog?: Catalog | undefined;
     copyOf?: Installed[] | undefined;
+    limits?: ScopeLimits | undefined;
 }
 
 // A place a location question offers: its side, the root folder, and a label, description or answer of its own.

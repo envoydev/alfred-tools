@@ -12,6 +12,7 @@ import { deepEqual } from '../core/json-file.ts';
 import { isBehindCopy } from './behind-copy.ts';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import { foundList, REG_OPS } from './lists.ts';
+import { familyOrder } from './cursor-only-lists.ts';
 import type { PathApi, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Machine } from '../entries/types.ts';
@@ -212,7 +213,7 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
     const workspaceHere = workspaceRecord && workspaceRecord.root ? { record: workspaceRecord, root: workspaceRecord.root } : null;
     const strip = (upsert: ListUpsert) => { upsert.server = { ...upsert.server, clients: (upsert.server.clients || []).filter((client) => client !== 'cursor') }; };
     const settle = settleOf(out, named);
-    for (const family of roots.FAMILIES)
+    for (const family of familyOrder(context))
     {
         const writes = out.steps.filter((step): step is ListWriteStep => step.op === 'list-write' && step.family === family);
         if (!writes.length) continue;
@@ -241,7 +242,9 @@ export function cursorSteps(inventory: Inventory, context: ListCtx, out: PlanOut
         const replace: string[] = [];
         const fresh = upserts.filter((upsert) => forCursor(upsert.server) && !before.has(upsert.server.name)).map((upsert) => ({ ...upsert, cursorFile: file }));
         settle(takenNames(inventory, context, fresh), replace, (takenEntry) => { for (const upsert of upserts) if (upsert.server.name === takenEntry.name && forCursor(upsert.server)) strip(upsert); });
-        for (const upsert of upserts) if (forCursor(upsert.server)) upsert.cursorFile = file;
+        // the file each `was` is judged by: a list entry that takes Cursor off waits on it too
+        for (const upsert of upserts) if (forCursor(upsert.server) || upsert.was !== undefined) upsert.cursorFile = file;
+        for (const drop of writes.flatMap((write) => write.drops || [])) if (drop.was) drop.cursorFile = file;
 
         // after the answers: a kept name is no longer set up for Cursor
         const afterServers = afterWrite(base, writes.find((write) => write.file === target));

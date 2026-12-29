@@ -386,7 +386,9 @@ export function retireShipped(step: RetireShippedStep): StepResult
 export function failureLists(plan: ApplyPlan, report: ApplyReport, context: ApplyCtx, log: (line: string) => void = () => {}): StepResult[]
 {
     const out: StepResult[] = [];
-    for (const step of plan.steps.filter((planStep): planStep is ListWriteStep => planStep.op === 'list-write'))
+    // a list that a root change has not moved yet is still at its old path: nothing is written where it would go
+    const unmoved = new Set(plan.steps.flatMap((planStep, i) => (planStep.op === 'move-root-file' && !report.applied.some((applied) => applied.i === i + 1) ? [planStep.to] : [])));
+    for (const step of plan.steps.filter((planStep): planStep is ListWriteStep => planStep.op === 'list-write' && !unmoved.has(planStep.file)))
     {
         let result: StepResult;
         try { result = listWrite(step, { ...context, report }, { failure: true }); }
