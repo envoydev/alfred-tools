@@ -731,6 +731,33 @@ function pinnedVersion(entry, packageSpec) {
   return null;
 }
 
+// scripts/mcps-list/mcps-list.ts
+var serverKey = (server) => `mcp:${server.name}~${server.scope}`;
+
+// scripts/inventory/cursor-only.ts
+var isUsable = (list) => Boolean(list && !list.note && !list.old);
+function cursorOnlyServers(inventory) {
+  const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
+  return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
+    const clients = server.clients ?? [];
+    return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
+  }));
+}
+function managedServers(inventory) {
+  const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
+    name: server.name,
+    scope: server.scope,
+    rowId: server.row,
+    route: server.route ?? null,
+    own: false,
+    alfredRetired: false,
+    choice: null,
+    cursorOnly: true,
+    entry: server.entry
+  }]);
+  return [...inventory.registrations, ...cursorOnly];
+}
+
 // scripts/inventory/existing.ts
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 
@@ -784,11 +811,12 @@ function renderTable(inventory, catalog = load()) {
   const known = new Set(catalog.groups.map((group) => group.id));
   const ordered = [...catalog.groups.flatMap((group) => catalog.tools.filter((row) => row.group === group.id)), ...catalog.tools.filter((row) => !known.has(row.group))];
   const rows = ordered.filter((row) => row.os.includes(inventory.os));
+  const managed = managedServers(inventory);
   const body = rows.map((row, i) => {
     const cells = new Map(ALL_SCOPES.map((scope) => [scope, []]));
-    for (const registration of inventory.registrations.filter((candidate) => candidate.rowId === row.id && !candidate.alfredRetired && candidate.scope !== "inherited")) {
+    for (const registration of managed.filter((candidate) => candidate.rowId === row.id && !candidate.alfredRetired && candidate.scope !== "inherited")) {
       const pin = pinOf(row, registration.route, registration.entry);
-      cells.get(registration.scope)?.push(`${registration.name} [${registration.route}${pin ? `, ${pin}` : ""}]`);
+      cells.get(registration.scope)?.push(`${registration.name} [${registration.route}${pin ? `, ${pin}` : ""}${registration.cursorOnly ? ", Cursor only" : ""}]`);
     }
     const group = catalog.groups.find((catalogGroup) => catalogGroup.id === row.group);
     if (!group) throw new Error(`catalog row ${row.id}: no group '${row.group}' in the catalog`);

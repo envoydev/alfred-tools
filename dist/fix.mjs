@@ -2018,10 +2018,6 @@ function markRetired(inventory, catalog) {
   }
 }
 
-// scripts/inventory/existing.ts
-import fs9 from "node:fs";
-import path14 from "node:path";
-
 // scripts/mcps-list/mcps-list.ts
 import fs8 from "node:fs";
 import path13 from "node:path";
@@ -2184,7 +2180,19 @@ function ownOf({ entries, keep, live: live2 }) {
   return [...ownOnly(keep).filter((entry) => !freshKeys.has(recordKey(entry))), ...fresh];
 }
 
+// scripts/inventory/cursor-only.ts
+var isUsable = (list) => Boolean(list && !list.note && !list.old);
+function cursorOnlyServers(inventory) {
+  const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
+  return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
+    const clients = server.clients ?? [];
+    return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
+  }));
+}
+
 // scripts/inventory/existing.ts
+import fs9 from "node:fs";
+import path14 from "node:path";
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 var readJsonFile = (file) => {
   try {
@@ -6863,14 +6871,6 @@ function listEntryMoveSteps(finding2, context, move, reason) {
   const cursorWrite2 = { op: "cursor-write", file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding2.name], only: [finding2.name], skip: [], replace: [], why: `${cursorFile}: ${said}` };
   return [write, cursorWrite2];
 }
-function cursorOnlyServers(context) {
-  const claudeKeys = new Set(context.inventory.registrations.map((registration) => serverKey(registration)));
-  const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => list && !list.note && !list.old ? [list] : []);
-  return usable.flatMap((list) => list.servers.flatMap((server) => {
-    const clients = server.clients ?? [];
-    return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
-  }));
-}
 
 // scripts/roots/name-ready.ts
 import fs33 from "node:fs";
@@ -6926,7 +6926,7 @@ function installedNameTargets(context, wanting) {
   };
   for (const registration of registrationsOf(context, FIX_ID.signInName))
     if (registration.rowId === CLIENT_NAME.row) add2(registration, registration.route, registration.entry, registration.scope);
-  for (const { server } of cursorOnlyServers(context))
+  for (const { server } of cursorOnlyServers(context.inventory))
     if (server.row === CLIENT_NAME.row) add2({ rowId: server.row, name: server.name, scope: server.scope }, server.route, server.entry, server.scope);
 }
 var writesNameLineOnly = (finding2) => finding2.id === FIX_ID.signInName && finding2.keyName !== void 0;
@@ -6986,7 +6986,7 @@ function httpFindings(context, wanting) {
   });
 }
 function cursorOnlyFindings2(context, wanting) {
-  return cursorOnlyServers(context).flatMap(({ server, file }) => {
+  return cursorOnlyServers(context.inventory).flatMap(({ server, file }) => {
     const found = server.entry ? olderText(context, server.row ?? null, server.route ?? null, server.entry, "kept for Cursor alone, ") : null;
     const parts = signInParts(server.entry ?? null);
     if (!found || !parts) return [];
@@ -7078,7 +7078,7 @@ function atlassianV2Detect(context) {
     const url = covered(registration.rowId, registration.route) ? v1UrlOf(registration.entry) : null;
     return url ? [finding(FIX_ID.atlassianV2, registration, textOf3(url, target), { route: registration.route, blocked: `run /alfred-tools:update in ${fromHere(context.inventory, registration.from)}` })] : [];
   });
-  const cursorOnly = cursorOnlyServers(context).flatMap(({ server, file }) => {
+  const cursorOnly = cursorOnlyServers(context.inventory).flatMap(({ server, file }) => {
     const url = covered(server.row ?? null, server.route) ? v1UrlOf(server.entry) : null;
     if (!url) return [];
     const found = textOf3(url, target, "kept for Cursor alone, ");

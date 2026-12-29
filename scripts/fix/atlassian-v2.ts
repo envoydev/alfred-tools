@@ -8,7 +8,7 @@ import { currentSignInOf, holdsPersonalName, signInParts, signInRootOf } from '.
 import { needsUserName } from '../entries/client-name.ts';
 import { fromHere } from '../inventory/inventory.ts';
 import { inheritedOf } from './paths.ts';
-import { cursorOnlyServers } from './list-entry-move.ts';
+import { cursorOnlyServers } from '../inventory/cursor-only.ts';
 import { namePlaceOf } from './atlassian-name.ts';
 import { bridgedMoveSteps, globalRootOf } from './sign-in-name.ts';
 import { ATLASSIAN_V1, FIX_ID } from './constants.ts';
@@ -79,7 +79,7 @@ export function atlassianV2Detect(context: FixCtx): Finding[]
         const url = covered(registration.rowId, registration.route) ? v1UrlOf(registration.entry) : null;
         return url ? [common.finding(FIX_ID.atlassianV2, registration, textOf(url, target), { route: registration.route, blocked: `run /alfred-tools:update in ${fromHere(context.inventory, registration.from)}` })] : [];
     });
-    const cursorOnly = cursorOnlyServers(context).flatMap(({ server, file }): Finding[] =>
+    const cursorOnly = cursorOnlyServers(context.inventory).flatMap(({ server, file }): Finding[] =>
     {
         const url = covered(server.row ?? null, server.route) ? v1UrlOf(server.entry) : null;
         if (!url) return [];

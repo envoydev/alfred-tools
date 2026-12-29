@@ -31,15 +31,3 @@ export function listEntryMoveSteps(finding: Finding, context: FixCtx, move: (ent
     const cursorWrite: CursorWritePlanStep = { op: 'cursor-write', file: cursorFile, family, lists: [{ file: list, scopes: SCOPES[family] }], before: [finding.name], only: [finding.name], skip: [], replace: [], why: `${cursorFile}: ${said}` };
     return [write, cursorWrite];
 }
-
-// The list entries kept for Cursor alone, in every list fix can use, with the list's file.
-export function cursorOnlyServers(context: FixCtx): { server: PlannedServer; file: string }[]
-{
-    const claudeKeys = new Set(context.inventory.registrations.map((registration) => lists.serverKey(registration)));
-    const usable = Object.values(context.inventory.lists ?? {}).flatMap((list) => (list && !list.note && !list.old ? [list] : []));
-    return usable.flatMap((list) => list.servers.flatMap((server) =>
-    {
-        const clients = server.clients ?? [];
-        return clients.includes('cursor') && !clients.includes('claude') && !claudeKeys.has(lists.serverKey(server)) ? [{ server, file: list.file }] : [];
-    }));
-}

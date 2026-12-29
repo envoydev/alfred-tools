@@ -1,0 +1,40 @@
+// The servers a family's list sets up for Cursor only: no Claude Code registration holds them, so inventory.registrations
+// does not have them. A reader that shows or changes them asks here; every other reader stays Claude Code's.
+import { serverKey } from '../mcps-list/mcps-list.ts';
+import { familyOf } from '../entries/locations.ts';
+import type { ListServer } from '../mcps-list/types.ts';
+import type { InvList, Inventory, InvRegistration } from './types.ts';
+
+// a list that was read: not one with a note, and not a 0.4.x record standing in for it
+const isUsable = (list: InvList | null | undefined): list is InvList => Boolean(list && !list.note && !list.old);
+
+// The list entries kept for Cursor alone, in every usable list, with the list's file.
+export function cursorOnlyServers(inventory: Pick<Inventory, 'registrations' | 'lists'>): { server: ListServer; file: string }[]
+{
+    const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
+    return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) =>
+    {
+        const clients = server.clients ?? [];
+        return clients.includes('cursor') && !clients.includes('claude') && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
+    }));
+}
+
+// Every server the plugin can act on: Claude Code's registrations, then the Cursor-only ones as registrations. A listed
+// server with no catalog row is left out, since nothing can plan it. Computed on each call, never stored.
+export function managedServers(inventory: Inventory): InvRegistration[]
+{
+    const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }): InvRegistration[] => (server.row === null ? [] : [{
+        name: server.name, scope: server.scope, rowId: server.row, route: server.route ?? null,
+        own: false, alfredRetired: false, choice: null, cursorOnly: true, entry: server.entry,
+    }]));
+    return [...inventory.registrations, ...cursorOnly];
+}
+
+// The apps a server is set up for now: Claude Code whenever a registration holds it, Cursor as its family's list says.
+export function appsOf(inventory: Inventory, target: InvRegistration): string[]
+{
+    if (target.cursorOnly) return ['cursor'];
+    const list = target.scope === 'inherited' ? null : inventory.lists?.[familyOf(target.scope)];
+    const listed = isUsable(list) ? list.servers.find((server) => serverKey(server) === serverKey(target)) : undefined;
+    return listed?.clients?.includes('cursor') ? ['claude', 'cursor'] : ['claude'];
+}

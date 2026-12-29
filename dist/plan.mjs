@@ -2062,6 +2062,30 @@ function ownOf({ entries, keep, live: live2 }) {
   return [...ownOnly(keep).filter((entry) => !freshKeys.has(recordKey(entry))), ...fresh];
 }
 
+// scripts/inventory/cursor-only.ts
+var isUsable = (list) => Boolean(list && !list.note && !list.old);
+function cursorOnlyServers(inventory) {
+  const claudeKeys = new Set(inventory.registrations.map((registration) => serverKey(registration)));
+  return Object.values(inventory.lists ?? {}).filter(isUsable).flatMap((list) => list.servers.flatMap((server) => {
+    const clients = server.clients ?? [];
+    return clients.includes("cursor") && !clients.includes("claude") && !claudeKeys.has(serverKey(server)) ? [{ server, file: list.file }] : [];
+  }));
+}
+function managedServers(inventory) {
+  const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
+    name: server.name,
+    scope: server.scope,
+    rowId: server.row,
+    route: server.route ?? null,
+    own: false,
+    alfredRetired: false,
+    choice: null,
+    cursorOnly: true,
+    entry: server.entry
+  }]);
+  return [...inventory.registrations, ...cursorOnly];
+}
+
 // scripts/inventory/existing.ts
 var HOSTED_ROWS = ["context7", "github", "gitlab", "atlassian", "sentry"];
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
@@ -2490,7 +2514,7 @@ var realOf = (folderPath) => {
 var fromHere = (inventory, dir) => path14.relative(realOf(inventory.project), dir).split(path14.sep).join("/") || ".";
 function installedOf(inventory, rowId) {
   return [
-    ...inventory.registrations.filter((registration) => registration.rowId === rowId && !registration.alfredRetired).map((registration) => registration.scope === "inherited" ? { kind: "mcp", name: registration.name, scope: registration.scope, from: registration.from, route: registration.route, entry: registration.entry, approval: registration.approval } : { kind: "mcp", name: registration.name, scope: registration.scope, route: registration.route, entry: registration.entry }),
+    ...managedServers(inventory).filter((registration) => registration.rowId === rowId && !registration.alfredRetired).map((registration) => registration.scope === "inherited" ? { kind: "mcp", name: registration.name, scope: registration.scope, from: registration.from, route: registration.route, entry: registration.entry, approval: registration.approval } : { kind: "mcp", name: registration.name, scope: registration.scope, route: registration.route, entry: registration.entry, ...registration.cursorOnly ? { cursorOnly: true } : {} }),
     ...inventory.plugins.filter((pluginRow) => pluginRow.rowId === rowId && !pluginRow.alfredRetired).map((pluginRow) => ({ kind: "plugin", name: pluginRow.id, scope: pluginRow.scope, version: pluginRow.version, enabled: pluginRow.enabled }))
   ];
 }
@@ -2515,7 +2539,7 @@ function targetOf(inventory, key) {
   const match = /^(mcp|plugin):(.+)~(local|project|user)$/.exec(key || "");
   if (!match) return null;
   const [, kind = "", name, scope] = match;
-  const item = kind === "mcp" ? inventory.registrations.find((registration) => registration.name === name && registration.scope === scope) : inventory.plugins.find((pluginRow) => pluginRow.id === name && pluginRow.scope === scope);
+  const item = kind === "mcp" ? managedServers(inventory).find((registration) => registration.name === name && registration.scope === scope) : inventory.plugins.find((pluginRow) => pluginRow.id === name && pluginRow.scope === scope);
   return item ? { kind, item } : null;
 }
 
@@ -2959,7 +2983,7 @@ function installedItems(inventory, catalog, describe) {
   for (const group of catalog.groups)
     for (const row of catalog.tools.filter((toolRow) => toolRow.group === group.id))
       for (const installed of installedOf(inventory, row.id).filter((candidate) => candidate.scope !== "inherited" && !leftAlone(inventory, candidate)))
-        items.push({ group, row, target: installed, label: `${installed.name} (${row.label}, ${installed.scope})`, description: describe(row, installed) });
+        items.push({ group, row, target: installed, label: `${installed.name} (${row.label}, ${installed.scope})${installed.cursorOnly ? " - Cursor only" : ""}`, description: describe(row, installed) });
   return items;
 }
 function rootInUse(inventory, family, context = {}) {

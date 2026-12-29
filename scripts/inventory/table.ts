@@ -1,10 +1,11 @@
 // THE TABLE - the whole catalog for this OS as one numbered table, with what is installed at each scope.
 //
 // Printed to the tool result, never written to a file. A cell holds, for each server installed at that scope,
-// `<name> [<route>, <pin>]`. A registration that matches no row is the user's: it is named under the table and nothing
-// in this plugin touches it.
+// `<name> [<route>, <pin>]`, with 'Cursor only' after them for a server no Claude Code registration holds. A registration
+// that matches no row is the user's: it is named under the table and nothing in this plugin touches it.
 import * as catalogLib from '../catalog/catalog.ts';
 import { fromHere } from './inventory.ts';
+import { managedServers } from './cursor-only.ts';
 import { ALL_SCOPES } from '../core/constants.ts';
 import { LIST_UNREAD_NOTES } from './constants.ts';
 import { pinnedVersion, launchArgs } from './fingerprint.ts';
@@ -44,13 +45,14 @@ export function renderTable(inventory: Inventory, catalog: Catalog = catalogLib.
     const known = new Set(catalog.groups.map((group) => group.id));
     const ordered = [...catalog.groups.flatMap((group) => catalog.tools.filter((row) => row.group === group.id)), ...catalog.tools.filter((row) => !known.has(row.group))];
     const rows = ordered.filter((row) => row.os.includes(inventory.os));
+    const managed = managedServers(inventory);
     const body = rows.map((row, i) =>
     {
         const cells = new Map<string, string[]>(ALL_SCOPES.map((scope) => [scope, []]));
-        for (const registration of inventory.registrations.filter((candidate) => candidate.rowId === row.id && !candidate.alfredRetired && candidate.scope !== 'inherited'))
+        for (const registration of managed.filter((candidate) => candidate.rowId === row.id && !candidate.alfredRetired && candidate.scope !== 'inherited'))
         {
             const pin = pinOf(row, registration.route, registration.entry);
-            cells.get(registration.scope)?.push(`${registration.name} [${registration.route}${pin ? `, ${pin}` : ''}]`);
+            cells.get(registration.scope)?.push(`${registration.name} [${registration.route}${pin ? `, ${pin}` : ''}${registration.cursorOnly ? ', Cursor only' : ''}]`);
         }
         const group = catalog.groups.find((catalogGroup) => catalogGroup.id === row.group);
         if (!group) throw new Error(`catalog row ${row.id}: no group '${row.group}' in the catalog`);

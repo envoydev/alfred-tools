@@ -32,6 +32,7 @@ export interface InvRegistration
     file?: string; // stored - do not rename
     shadowed?: Shadow | null; // stored - do not rename
     choice?: string | null; // stored - do not rename
+    cursorOnly?: boolean; // set by managedServers alone, never in the inventory file
 }
 
 // One row of `claude plugin list --json`, as read here.
@@ -145,6 +146,7 @@ export interface Installed
     approval?: Approval | undefined;
     version?: string | undefined;
     enabled?: boolean;
+    cursorOnly?: boolean;
 }
 
 // A windows-mcp server Claude Code starts here.

@@ -1494,10 +1494,6 @@ function markRetired(inventory, catalog) {
   }
 }
 
-// scripts/inventory/existing.ts
-import fs10 from "node:fs";
-import path12 from "node:path";
-
 // scripts/mcps-list/mcps-list.ts
 import fs9 from "node:fs";
 import path11 from "node:path";
@@ -1661,6 +1657,8 @@ function ownOf({ entries, keep, live: live2 }) {
 }
 
 // scripts/inventory/existing.ts
+import fs10 from "node:fs";
+import path12 from "node:path";
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 var readJsonFile = (file) => {
   try {
