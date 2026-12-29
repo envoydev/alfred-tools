@@ -5276,6 +5276,27 @@ import fs27 from "node:fs";
 import path30 from "node:path";
 var import_mcp_headers4 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge4 = __toESM(require_mcp_bridge(), 1);
+
+// scripts/inventory/file-users.ts
+function filesRunBy(entry, machine) {
+  const pathApi = pathFor(machine.platform);
+  const beside = (written, kind) => pathApi.join(pathApi.dirname(absOf(written, machine)), FILES[kind]);
+  const out = [];
+  const contextArg = (entry.args || [])[contextArgAt(entry)];
+  if (contextArg !== void 0) out.push(beside(contextArg, "serenaContext"));
+  const helper2 = helperPathOf(entry.headersHelper);
+  if (helper2) out.push(beside(helper2, "helper"));
+  const bridge = bridgeFileOf(entry);
+  if (bridge) out.push(beside(bridge, "bridge"), beside(bridge, "helper"));
+  return out;
+}
+function appsOfCursorFiles(inventory, machine) {
+  const cursorFiles2 = new Set(cursorOnlyRuns(inventory).flatMap((server) => filesRunBy(server.entry, machine)));
+  const claudeFiles = new Set((inventory.registrations || []).flatMap((registration) => filesRunBy(registration.entry, machine)));
+  return new Map([...cursorFiles2].map((file) => [file, [...claudeFiles.has(file) ? ["claude"] : [], CURSOR_APP.written]]));
+}
+
+// scripts/fix/keys.ts
 var rootCtx = (context) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
 function authOf(entry) {
   const headers = entry && entry.headers || {};
@@ -5326,8 +5347,10 @@ var SHIPPED2 = { helper: { word: "helper", version: import_mcp_headers4.HELPER_V
 function shippedFiles(context, fixId) {
   const pathApi = pathFor(context.platform);
   const seen = /* @__PURE__ */ new Map();
+  const users = appsOfCursorFiles(context.inventory, rootCtx(context));
   const add2 = (file, kind, registration) => {
-    if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration });
+    const apps = users.get(pathApi.join(pathApi.dirname(file), FILES[kind]));
+    if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration, ...apps ? { apps } : {} });
   };
   let familyRoots = null;
   for (const registration of [...registrationsOf(context, fixId), ...cursorRunsOf(context, fixId)]) {
@@ -5347,7 +5370,7 @@ function shippedFiles(context, fixId) {
   }
   return [...seen.values()];
 }
-var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.registration.cursorOnly ? { onCursorOnly: true } : {}, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
+var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.apps ? { apps: shippedFile.apps } : {}, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
 var nameOf = (shippedFile) => FILES[shippedFile.kind];
 var kindOf = (finding2) => finding2.shipped === "bridge" || finding2.shipped === "serenaContext" ? finding2.shipped : "helper";
 var withCommonjs = (root2, result, kind) => {
@@ -7733,7 +7756,8 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
 function restartAfter(inventory, counted, fetchFile, log) {
   if (!counted.length) return;
   const isCursorOnly2 = onCursorOnlyServer(inventory);
-  const apps = [...counted.every(isCursorOnly2) ? [] : ["claude"], ...counted.some(isCursorOnly2) ? [CURSOR_APP.written] : []];
+  const appsOfFinding = (finding2) => finding2.apps ?? [isCursorOnly2(finding2) ? CURSOR_APP.written : "claude"];
+  const apps = ["claude", CURSOR_APP.written].filter((app) => counted.some((finding2) => appsOfFinding(finding2).includes(app)));
   if (fetchFile) setJobApps(fetchFile, apps);
   log("", restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`, Boolean(fetchFile)));
 }

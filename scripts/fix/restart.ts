@@ -14,7 +14,9 @@ export function restartAfter(inventory: Inventory, counted: Finding[], fetchFile
 {
     if (!counted.length) return;
     const isCursorOnly = onCursorOnlyServer(inventory);
-    const apps = [...(counted.every(isCursorOnly) ? [] : ['claude']), ...(counted.some(isCursorOnly) ? [CURSOR_APP.written] : [])];
+    // a copied file counts for the apps of all its users, any other repair for its server's
+    const appsOfFinding = (finding: Finding): string[] => finding.apps ?? [isCursorOnly(finding) ? CURSOR_APP.written : 'claude'];
+    const apps = ['claude', CURSOR_APP.written].filter((app) => counted.some((finding) => appsOfFinding(finding).includes(app)));
     if (fetchFile) setJobApps(fetchFile, apps);
     log('', restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}.`, Boolean(fetchFile)));
 }

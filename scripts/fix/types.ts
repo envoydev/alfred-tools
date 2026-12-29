@@ -66,6 +66,7 @@ export interface Finding
     keyName?: string; // stored - do not rename
     cursorOnly?: boolean; // stored - do not rename
     onCursorOnly?: boolean; // stored - do not rename
+    apps?: string[]; // stored - do not rename; the users of a copied file, where a Cursor-only server is one
     roots?: Roots; // stored - do not rename
     want?: string; // stored - do not rename
     app?: string; // stored - do not rename
@@ -137,6 +138,7 @@ export interface ShippedFile
     root: string;
     kind: ShippedKind;
     registration: InvRegistration;
+    apps?: string[]; // who uses the file, where a Cursor-only server does
 }
 
 // A registration fix: the entry as read, edited; a machine fix: what it did; a file fix: the plan steps that repair it.

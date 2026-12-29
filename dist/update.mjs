@@ -7072,6 +7072,27 @@ import fs30 from "node:fs";
 import path33 from "node:path";
 var import_mcp_headers4 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge4 = __toESM(require_mcp_bridge(), 1);
+
+// scripts/inventory/file-users.ts
+function filesRunBy(entry, machine) {
+  const pathApi = pathFor(machine.platform);
+  const beside = (written, kind) => pathApi.join(pathApi.dirname(absOf(written, machine)), FILES[kind]);
+  const out = [];
+  const contextArg = (entry.args || [])[contextArgAt(entry)];
+  if (contextArg !== void 0) out.push(beside(contextArg, "serenaContext"));
+  const helper2 = helperPathOf(entry.headersHelper);
+  if (helper2) out.push(beside(helper2, "helper"));
+  const bridge = bridgeFileOf(entry);
+  if (bridge) out.push(beside(bridge, "bridge"), beside(bridge, "helper"));
+  return out;
+}
+function appsOfCursorFiles(inventory, machine) {
+  const cursorFiles2 = new Set(cursorOnlyRuns(inventory).flatMap((server) => filesRunBy(server.entry, machine)));
+  const claudeFiles = new Set((inventory.registrations || []).flatMap((registration) => filesRunBy(registration.entry, machine)));
+  return new Map([...cursorFiles2].map((file) => [file, [...claudeFiles.has(file) ? ["claude"] : [], CURSOR_APP.written]]));
+}
+
+// scripts/fix/keys.ts
 var rootCtx = (context) => ({ project: context.inventory.project, home: context.home, platform: context.platform, catalog: context.catalog });
 function authOf(entry) {
   const headers = entry && entry.headers || {};
@@ -7122,8 +7143,10 @@ var SHIPPED2 = { helper: { word: "helper", version: import_mcp_headers4.HELPER_V
 function shippedFiles(context, fixId) {
   const pathApi = pathFor(context.platform);
   const seen = /* @__PURE__ */ new Map();
+  const users = appsOfCursorFiles(context.inventory, rootCtx(context));
   const add2 = (file, kind, registration) => {
-    if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration });
+    const apps = users.get(pathApi.join(pathApi.dirname(file), FILES[kind]));
+    if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration, ...apps ? { apps } : {} });
   };
   let familyRoots = null;
   for (const registration of [...registrationsOf(context, fixId), ...cursorRunsOf(context, fixId)]) {
@@ -7143,7 +7166,7 @@ function shippedFiles(context, fixId) {
   }
   return [...seen.values()];
 }
-var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.registration.cursorOnly ? { onCursorOnly: true } : {}, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
+var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.apps ? { apps: shippedFile.apps } : {}, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
 var nameOf = (shippedFile) => FILES[shippedFile.kind];
 var kindOf = (finding2) => finding2.shipped === "bridge" || finding2.shipped === "serenaContext" ? finding2.shipped : "helper";
 var withCommonjs = (root2, result, kind) => {
@@ -8853,7 +8876,8 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
 function restartAfter(inventory, counted, fetchFile, log) {
   if (!counted.length) return;
   const isCursorOnly2 = onCursorOnlyServer(inventory);
-  const apps = [...counted.every(isCursorOnly2) ? [] : ["claude"], ...counted.some(isCursorOnly2) ? [CURSOR_APP.written] : []];
+  const appsOfFinding = (finding2) => finding2.apps ?? [isCursorOnly2(finding2) ? CURSOR_APP.written : "claude"];
+  const apps = ["claude", CURSOR_APP.written].filter((app) => counted.some((finding2) => appsOfFinding(finding2).includes(app)));
   if (fetchFile) setJobApps(fetchFile, apps);
   log("", restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`, Boolean(fetchFile)));
 }
@@ -9202,29 +9226,15 @@ function helperOffers(context, out) {
   }));
   const bridgeDirs = /* @__PURE__ */ new Set();
   const contextDirs = /* @__PURE__ */ new Set();
-  const users = /* @__PURE__ */ new Map();
+  const users = appsOfCursorFiles(context.inventory, rootContext2);
   for (const registration of [...context.inventory.registrations || [], ...cursorOnlyRuns(context.inventory)]) {
-    const uses = (kind, dir) => {
-      const file = pathApi.join(dir, FILES[kind]);
-      users.set(file, (users.get(file) ?? /* @__PURE__ */ new Set()).add(registration.cursorOnly ? CURSOR_APP.written : "claude"));
-      return dir;
-    };
-    const offered = Boolean(registration.rowId) && isManaged(registration) && registration.scope !== "inherited";
+    if (!registration.rowId || !isManaged(registration) || registration.scope === "inherited") continue;
     const contextArg = (registration.entry.args || [])[contextArgAt(registration.entry)];
-    if (contextArg !== void 0) {
-      const dir = uses("serenaContext", pathApi.dirname(absOf(contextArg, rootContext2)));
-      if (offered) contextDirs.add(dir);
-    }
+    if (contextArg !== void 0) contextDirs.add(pathApi.dirname(absOf(contextArg, rootContext2)));
     const named = helperPathOf(registration.entry && registration.entry.headersHelper);
-    if (named) {
-      const dir = uses("helper", pathApi.dirname(absOf(named, rootContext2)));
-      if (offered) dirs.add(dir);
-    }
+    if (named) dirs.add(pathApi.dirname(absOf(named, rootContext2)));
     const bridgeFile = bridgeFileOf(registration.entry);
-    if (bridgeFile) {
-      const dir = uses("bridge", uses("helper", pathApi.dirname(absOf(bridgeFile, rootContext2))));
-      if (offered) bridgeDirs.add(dir);
-    }
+    if (bridgeFile) bridgeDirs.add(pathApi.dirname(absOf(bridgeFile, rootContext2)));
   }
   for (const root2 of bridgeDirs) dirs.add(root2);
   const offer = (kind, root2, version) => {
@@ -9233,9 +9243,8 @@ function helperOffers(context, out) {
     const { state, number } = shippedState(kind, file);
     const idKind = kind === "serenaContext" ? "context" : kind;
     const apps = users.get(file);
-    const forCursor5 = apps?.has(CURSOR_APP.written) ? { apps: [...apps].sort() } : {};
-    const onlyCursor = apps?.has(CURSOR_APP.written) && apps.size === 1 ? " (Cursor)" : "";
-    if (state === "lower") out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root: root2, from: String(number), to: String(version), group: "helper", label: `${name} in ${root2}${onlyCursor}`, ...forCursor5 });
+    const onlyCursor = apps?.length === 1 ? " (Cursor)" : "";
+    if (state === "lower") out.offers.push({ kind: idKind, id: `${idKind}:${file}`, file, root: root2, from: String(number), to: String(version), group: "helper", label: `${name} in ${root2}${onlyCursor}`, ...apps ? { apps } : {} });
     else if (state === "higher") out.notes.push(`${name} in ${root2} is newer than this plugin - update alfred-tools`);
     else if (state === "edited") out.notes.push(`${name} in ${root2} changed since alfred-tools wrote it - left; /alfred-tools:fix (helper-stale) rewrites it`);
   };
@@ -10462,15 +10471,39 @@ function updateMcp(context, offer, tmp, log) {
   log(`${pin === offer.to ? "ok    " : "CHECK "} ${offer.label}: ${offer.package} ${offer.from} -> ${pin || "?"} (read back from the file the CLI wrote), cut-off ${offer.cutoff}`);
   return pin === offer.to;
 }
-function updateCursorPin(context, offer, tmp, log) {
+function pinNow(context, offer) {
+  const fresh = buildInventory({ project: context.project, env: context.env, run: context.runCli, data: context.data, catalog: context.catalog });
+  const list = fresh.lists ? fresh.lists[offer.family] : null;
+  const server = list && !list.note && !list.old ? list.servers.find((candidate) => serverKey(candidate) === serverKey(offer)) : void 0;
+  const field = server?.cursorEntry ? "cursorEntry" : "entry";
+  const entry = server && (server.clients || []).includes("cursor") ? server[field] : void 0;
+  const from = entry ? pinnedVersion(entry, offer.package) : null;
+  if (!list || !server || !entry || !from) return "gone";
+  if (from === offer.to) return "moved";
+  const route = offer.row && server.route ? context.catalog.byId.get(offer.row)?.routes[server.route] : void 0;
+  const bumped = bumpEntry(entry, offer.package, offer.to, offer.cutoff);
+  if (!bumped) return "gone";
+  return { offer: { ...offer, server, field, list: list.file, from, old: entry, entry: renameSinceEnv(bumped, route, offer.to) }, current: { ...context, inventory: fresh } };
+}
+function updateCursorPin(context, checked, tmp, log) {
+  const now = pinNow(context, checked);
+  if (now === "moved") {
+    log(`ok     ${checked.label}: already done by an earlier step in this run`);
+    return true;
+  }
+  if (now === "gone") {
+    log(`CHECK  ${checked.label}: rewritten earlier in this run and no longer pins ${checked.package} - left`);
+    return false;
+  }
+  const { offer, current } = now;
   const scopes = offer.family === "global" ? SCOPES.global : SCOPES.project;
-  const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
+  const familyList = current.inventory.lists ? current.inventory.lists[offer.family] : null;
   const before = (familyList && familyList.servers || []).filter((server) => (server.clients || []).includes("cursor")).map((server) => server.name);
   const steps = [
     { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
     { op: "cursor-write", file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` }
   ];
-  const members = memberStepsOf(context, offer, steps);
+  const members = memberStepsOf(current, offer, steps);
   const report = apply({ project: context.project, steps: [...steps, ...members.steps] }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts) => log(parts.join(" ")) });
   if (report.failed) return false;
   for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);

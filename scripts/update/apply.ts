@@ -8,6 +8,7 @@ import * as fetchLib from '../apply/fetch.ts';
 import { apply } from '../apply/run.ts';
 import { pinnedVersion } from '../inventory/fingerprint.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
+import { serverKey } from '../mcps-list/mcps-list.ts';
 import { afterWrite, memberSteps, reapproveLine, settleOf, workspaceRecordOf } from '../plan/cursor-steps.ts';
 import { renderLine } from '../plan/plan-line.ts';
 import { repairTail } from '../plan/effects.ts';
@@ -83,19 +84,42 @@ function updateMcp(context: ApplyCtx, offer: McpOffer, tmp: string, log: Log): b
     return pin === offer.to;
 }
 
+// A pin offer on the list as it stands at its turn: an earlier step of the run (an upgrade, another offer) may have
+// rewritten the server, so only the pin is moved on what is there. 'moved': the pin is at the offer's version already;
+// 'gone': no entry of Cursor's pins the package any more. `current` is the context the offer was rebuilt from.
+function pinNow(context: UpdateCtx, offer: CursorPinOffer): { offer: CursorPinOffer; current: UpdateCtx } | 'moved' | 'gone'
+{
+    const fresh = inventory.buildInventory({ project: context.project, env: context.env, run: context.runCli, data: context.data, catalog: context.catalog });
+    const list = fresh.lists ? fresh.lists[offer.family] : null;
+    const server = list && !list.note && !list.old ? list.servers.find((candidate) => serverKey(candidate) === serverKey(offer)) : undefined;
+    const field = server?.cursorEntry ? 'cursorEntry' : 'entry';
+    const entry = server && (server.clients || []).includes('cursor') ? server[field] : undefined;
+    const from = entry ? pinnedVersion(entry, offer.package) : null;
+    if (!list || !server || !entry || !from) return 'gone';
+    if (from === offer.to) return 'moved';
+    const route = offer.row && server.route ? context.catalog.byId.get(offer.row)?.routes[server.route] : undefined;
+    const bumped = bumpEntry(entry, offer.package, offer.to, offer.cutoff);
+    if (!bumped) return 'gone';
+    return { offer: { ...offer, server, field, list: list.file, from, old: entry, entry: keys.renameSinceEnv(bumped, route, offer.to) }, current: { ...context, inventory: fresh } };
+}
+
 // Cursor's entry with its pin moved: the list's field the offer names and Cursor's file, read back. No claude call: a
 // two-form entry's Claude Code side is a hosted URL with its helper, a Cursor-only server has none. `was` puts the old
-// pin back on the list when Cursor's file was not written.
-function updateCursorPin(context: ApplyCtx, offer: CursorPinOffer, tmp: string, log: Log): boolean
+// pin back on the list when Cursor's file was not written. All of it from the list as it stands now (pinNow).
+function updateCursorPin(context: ApplyCtx, checked: CursorPinOffer, tmp: string, log: Log): boolean
 {
+    const now = pinNow(context, checked);
+    if (now === 'moved') { log(`ok     ${checked.label}: already done by an earlier step in this run`); return true; }
+    if (now === 'gone') { log(`CHECK  ${checked.label}: rewritten earlier in this run and no longer pins ${checked.package} - left`); return false; }
+    const { offer, current } = now;
     const scopes = offer.family === 'global' ? roots.SCOPES.global : roots.SCOPES.project;
-    const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
+    const familyList = current.inventory.lists ? current.inventory.lists[offer.family] : null;
     const before = ((familyList && familyList.servers) || []).filter((server) => (server.clients || []).includes('cursor')).map((server) => server.name);
     const steps: PlanStep[] = [
         { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
         { op: 'cursor-write', file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` },
     ];
-    const members = memberStepsOf(context, offer, steps);
+    const members = memberStepsOf(current, offer, steps);
     const report = apply({ project: context.project, steps: [...steps, ...members.steps] }, { env: context.env, tmp, runCli: context.runCli, fetchFile: false, restart: false, log: (...parts: string[]) => log(parts.join(' ')) });
     if (report.failed) return false;
     for (const note of members.notes) log(`${NOTE_PREFIX}${note}`);
