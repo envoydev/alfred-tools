@@ -194,7 +194,7 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 
 <!-- /shared:fetch -->
 
-A first download can take minutes, and the new version's first-run work would otherwise run inside Claude Code's
+A first download and first-run work can take longer than Claude Code's
 30-second limit. A session start beside it downloads the same package at the same time (an npx server then fails at
 every start with `ENOENT` until `/alfred-tools:fix` repairs it). After a `warn` line the registration is updated, and
 its first start downloads the pin and may time out once. End with the restart line when the script prints one (new
@@ -223,7 +223,7 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
+(Cursor only: Cursor itself) reconnects the server after the browser sign-in.
 
 <!-- /shared:sign-in -->
 

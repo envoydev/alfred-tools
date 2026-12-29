@@ -129,10 +129,10 @@ the fault. What each step is:
 - **A root folder**: another root re-adds each registration of that family pointing into the new root; it moves no data
   and no key value, and names both.
 - **A registration**: its first question is 'Who looks after <name>?'. 'Leave it on its own' ends this pick: configure,
-  update and fix skip it from now on. 'alfred-tools' goes on to its route, scope and name, location and extras, key name
-  and settings (for macos-control also 'Turn off the Shell tool', unless its `--config` names your own file), then
-  'Set up <name> for which apps?'. A change of the apps alone makes no `claude` call: the plan writes the list and
-  Cursor's file.
+  update and fix skip it from now on. 'alfred-tools' goes on to 'Set up <name> for which apps?' (both, Claude Code only
+  or Cursor only), then its route, scope and name, location and extras, key name and settings (for macos-control also
+  'Turn off the Shell tool', unless its `--config` names your own file). A Cursor-only server starts at the apps
+  question.
 
 <!-- shared:typed-values -->
 
@@ -150,10 +150,11 @@ These labels are answered by a value typed next, one plain line each (see the Ru
   `<key>,<key>` - `analysis`, `coverage`, `dependency-risks`, `duplications`, `issues`, `measures`, `projects`,
   `quality-gates`, `rules`, `security-hotspots`.
 
-A bridge route (sentry's 'Bridge') adds one 'URL name' question per value its URL takes from `.mcps-secrets`. A change
-takes effect when the server starts again. Configure keeps a server's
-form: a launcher stays one, re-pathed with its root; a server that still holds its key keeps it until
-`/alfred-tools:fix` moves it (`key-to-launcher`).
+'Cursor only' offers Project and Global scope (a server already at Local may keep it); a local route that needs a key
+is Global there.
+
+Configure keeps a server's form: a launcher stays one, re-pathed with its root; a server that still holds its key keeps
+it until `/alfred-tools:fix` moves it (`key-to-launcher`).
 
 A scope change on an MCP server is a move: a copy for every project moved to Local is gone from the other projects. To
 keep it there and add this project's own copy, use `/alfred-tools:install`; say so when a Global registration moves.
@@ -206,8 +207,8 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --skip <tmp>/inventory.json <tmp>/pic
 node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" <tmp>/inventory.json <tmp>/answers.json --out <tmp>/plan.json --data "${CLAUDE_PLUGIN_DATA}"
 ```
 
-Paste the output verbatim in a fenced block. A root change notes that the user copies the old `.mcps-secrets` values to the new one - say it again
-after the apply. Exit 1 means plan errors: show them and rewind the pick each names (below), never go around them.
+Paste the output verbatim in a fenced block. Say a root change's `.mcps-secrets` note again after the apply. Exit 1
+means plan errors: show them and rewind the pick each names (below), never go around them.
 
 <!-- shared:cursor-name -->
 
@@ -239,8 +240,8 @@ Apply this plan?
 
 <!-- /shared:apply-ask -->
 
-'Change something', or a plan error, runs this, where `<pick>` is a target key - for a plan error, the target whose
-`targets.<key>.row` the error names:
+A removal has no `picks.json`: for 'Change something' or its plan error, go back to step 9. Otherwise either one runs
+this, where `<pick>` is a target key - for a plan error, the target whose `targets.<key>.row` the error names:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --rewind <tmp>/inventory.json <tmp>/picks.json <tmp>/answers.json <pick> --data "${CLAUDE_PLUGIN_DATA}"
@@ -293,11 +294,11 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 <!-- /shared:fetch -->
 
 An npx server that fails at every start with `ENOENT` afterwards started beside the download: `/alfred-tools:fix`
-repairs it. End by pasting the restart line the script printed last.
+repairs it. End by pasting the apply's restart line, then fetch's, when the scripts print them.
 
 **Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
 starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
-breaks a start); the scope is the registration's:
+breaks a start); the scope is the server's:
 
 <!-- shared:sign-in -->
 
@@ -317,7 +318,7 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
+(Cursor only: Cursor itself) reconnects the server after the browser sign-in.
 
 <!-- /shared:sign-in -->
 

@@ -1,5 +1,5 @@
 ---
-description: "Install preferred MCP servers that are not installed yet, for Claude Code and Cursor: pick, set up, one confirmed plan"
+description: "Install preferred MCP servers that are not installed yet, for Claude Code, Cursor or both: pick, set up, one confirmed plan"
 argument-hint: "[tool id]"
 disable-model-invocation: true
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/tmpdir.mjs"), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/inventory.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/table.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/prereq.mjs" *)
@@ -125,6 +125,8 @@ Which apps should these servers be set up for?
 - 'Claude Code only' - Cursor is left as it is
 - 'Cursor only' - each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files
 ```
+
+'Cursor only' offers Project and Global scope, never Local: Cursor has no private per-project file.
 
 <!-- shared:typed-values -->
 
@@ -270,14 +272,15 @@ reconnects.
 
 <!-- /shared:key-lines -->
 
-A local route that needs a key starts at Local or Global through `mcp-bridge.js --run`, which reads the key from
-`.mcps-secrets` each time; the registration holds its name only. A bridge reads its key and URL names each time the
-server starts: repeat the plan's 'fill ... in ...' note. Close with one line: a later change or remove is
+A local route that needs a key starts at Local or Global (Cursor only: Global) through `mcp-bridge.js --run`, which
+reads the key from `.mcps-secrets` each time; the registration holds its name only. A bridge reads its key and URL names
+each time the server starts: repeat the plan's 'fill ... in ...' note. Close with one line: a later change or remove is
 `/alfred-tools:configure`.
 
 ## 8. Fetch
 
-With no `Fetch next` line there is nothing to download (hosted routes only): end by pasting the apply's restart line.
+With no `Fetch next` line there is nothing to download (hosted routes only): end with the apply's restart line, when it
+prints one.
 When the apply output has `Fetch next, in the background (...): <file>`, run, with the Bash tool's `run_in_background`,
 and tell the user it is running:
 
@@ -297,7 +300,7 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 A session started before it reports begins the same download beside it, and two at once breaks a start: an npx server
 then fails at every start with `ENOENT` until `/alfred-tools:fix` repairs it. After a `warn` line the registration
 stays, and its first session start does the download or first-run work and may time out once - say so. End by pasting
-the restart line fetch printed.
+the apply's restart line, then fetch's, when the scripts print them.
 
 **Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
 starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
@@ -321,6 +324,6 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
+(Cursor only: Cursor itself) reconnects the server after the browser sign-in.
 
 <!-- /shared:sign-in -->

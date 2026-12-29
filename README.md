@@ -1,7 +1,7 @@
 # alfred-tools
 
 The MCP servers I have tested and like to use, packaged as one Claude Code plugin that sets each of them up for Claude
-Code and for Cursor from one list. It carries each tool's install, update, rename, move and fix steps, so setting up a
+Code, for Cursor or for both, from one list. It carries each tool's install, update, rename, move and fix steps, so setting up a
 new machine or a new project is a short walk through a few questions instead of a hunt through old notes.
 
 It installs nothing on its own. You drive it with four commands, run from the project you want the tools in.
@@ -49,14 +49,15 @@ the .preferred-tools folders and offers to uninstall the old plugin.
 
 1. Open Claude Code in your project (not in this repo) and run `/alfred-tools:install`.
 2. It prints the catalog for your OS with what is already installed. Pick the tools you want.
-3. Say which apps the servers are for: 'Claude Code and Cursor' is recommended when Cursor is on this machine.
+3. Say which apps the servers are for: 'Claude Code and Cursor' (recommended when Cursor is on this machine), 'Claude
+   Code only' or 'Cursor only'.
 4. Answer 'Use the recommended settings', or set each tool up one at a time (see
    [Which settings to pick](#which-settings-to-pick)).
 5. Read the plan it shows - every `claude` call, every file it writes - and answer 'Apply'.
 6. For a tool that uses a key, open the `.mcps-secrets` file the plan names and fill the value after `NAME=`. The
    plugin never asks for, reads out or prints a key.
-7. Restart Claude Code (or `/mcp` -> the server -> Reconnect), and Cursor if it got the servers. The plan's last lines
-   say what each server needs.
+7. Restart the apps the script names: Claude Code (or `/mcp` -> the server -> Reconnect), Cursor, or both. The plan's
+   last lines say what each server needs.
 
 ## The tools
 
@@ -100,17 +101,21 @@ outside the roots is yours and left alone.
   what is there. A tool already reaching you another way - installed for every project, through claude.ai, or from
   another plugin - is labelled in the list and can get this project's own copy beside it.
 - **`/alfred-tools:configure`** changes or removes what is installed, one tool at a time: its route, scope, name,
-  data folder, key name or settings, which apps it is set up for, or a root folder. Every question
-  recommends what the tool has now. Its first question about a server is who looks after it: this plugin, or 'Leave it
-  on its own', which configure, update and fix then skip.
+  data folder, key name or settings, which apps it is set up for (Claude Code, Cursor or both), or a root folder. Every
+  question recommends what the tool has now. Its first question about a server is who looks after it: this plugin, or
+  'Leave it on its own', which configure, update and fix then skip; a Cursor-only server is not asked that. Removing a
+  server that is in both apps asks which to remove it from: both, Claude Code or Cursor. Data folders and keys stay.
 - **`/alfred-tools:fix`** looks for known problems in what is installed and applies the recorded fix after you
   confirm. Run it after moving a project, or when a server will not start; after a plugin upgrade,
-  `/alfred-tools:update` runs the checks that move what an older version wrote.
+  `/alfred-tools:update` runs the checks that move what an older version wrote. It names the app to restart. For a
+  Cursor-only server it covers the files the server runs, its copy in Cursor's file and the key and Atlassian sign-in
+  moves; the other checks read Claude Code's registrations.
 - **`/alfred-tools:update`** brings installed plugins, pinned servers, the key helper, the URL bridge and serena's
   context file up to date when they are behind, offering only releases at least 7 days old. It also moves the servers an
   older version of this plugin set up to the way it passes data now: a key read from `.mcps-secrets` instead of the
   registration, absolute paths, the root's `.gitignore` and the `.mcp.json` order. When Cursor is on this machine and a
-  root's servers are set up for Claude Code only, it offers once to add Cursor.
+  root's servers are set up for Claude Code only, it offers once to add Cursor. It moves a Cursor-only server's pin
+  too, keeps what you changed in Cursor's copy when a pin moves, and names the app to restart.
 
 Context cost: none at session start - the four commands are manual, so no description loads until you type one. A
 command costs about 4,000 tokens when it runs (`claude plugin details`, an estimate).
@@ -162,7 +167,12 @@ runs the server on your machine. sentry also has 'Bridge', for one organization 
 [Sentry for one organization and project](#sentry-for-one-organization-and-project)).
 
 **Apps** - 'Claude Code and Cursor' (recommended when Cursor is found: `~/.cursor`, or `cursor-agent` or `cursor` on
-`PATH`) or 'Claude Code only'. Install asks once a run; configure asks per server.
+`PATH`), 'Claude Code only' or 'Cursor only'. Install asks once a run; configure asks per server. A 'Cursor only'
+server is in Cursor's file and the list, never in Claude Code; the plugin's commands still run in Claude Code and need
+the `claude` CLI.
+
+For Cursor only, the scopes are Project (`.cursor/mcp.json`) and Global (`~/.cursor/mcp.json`); a server already at
+Local may keep it. A keyed local route is Global there, and context7's `npx` route runs without a key at Project.
 
 **API key** - 'Use a key from .mcps-secrets' is recommended for every hosted server. Without one, context7 works at
 lower rate limits, and gitlab, atlassian and sentry sign in with OAuth in the browser (see
@@ -310,8 +320,8 @@ keeps the pin.
 
 Cursor reads `.cursor/mcp.json` in the folder it opens and `~/.cursor/mcp.json`, never `.mcp.json` or
 `~/.claude.json`. So each root folder keeps one list, `<root>/mcps.json`: every server the plugin manages there, which
-apps it is for, and the entry each app gets, never a key. Install, configure, update and fix write Claude Code (through
-the `claude` CLI) and Cursor's file from it in the same run.
+apps it is for (Claude Code, Cursor or both), and the entry each app gets, never a key. Install, configure, update and
+fix write Claude Code (through the `claude` CLI) and Cursor's file from it in the same run.
 
 - **Your own entries stay.** A server you added to Cursor's file yourself is kept as it is, in its place. A name you
   already have there is replaced only after a question.
@@ -334,7 +344,8 @@ the `claude` CLI) and Cursor's file from it in the same run.
 
 gitlab, atlassian and sentry's hosted route sign in with OAuth when you give them no key. Set up for both apps, each
 runs [mcp-remote](https://www.npmjs.com/package/mcp-remote) in Claude Code and in Cursor with its sign-in folder set to
-the root, so you sign in once in the browser and both apps use it, under any Claude account of this machine user.
+the root, so you sign in once in the browser and both apps use it, under any Claude account of this machine user. A
+Cursor-only server runs the same way in Cursor alone.
 
 - **The name a service shows.** mcp-remote registers its OAuth client as 'MCP CLI Proxy' unless told otherwise, and a
   service such as a tracker shows that name beside yours on what it writes. Since 0.13.3 alfred-tools registers it with
@@ -355,7 +366,8 @@ the root, so you sign in once in the browser and both apps use it, under any Cla
 
 - **Where the sign-in lives.** `<root>/sign-in/mcp-remote-v1/`, one set of `<hash>_*` files per server. They are tokens: the
   plugin never reads, prints or copies them, and the root's `.gitignore` keeps them out of git. Where git would commit
-  that folder, the server is set up for Claude Code only until `/alfred-tools:fix` adds the line.
+  that folder, a server for both apps is set up for Claude Code only, and a Cursor-only one is refused, until
+  `/alfred-tools:fix` adds the line.
 - **Kept out of AI sessions.** Two deny rules in your Claude Code settings (`~/.claude/settings.json`, or
   `CLAUDE_CONFIG_DIR`'s) stop a session's file tools and the shell's `cat`, `head`, `tail` and `sed` from opening the
   tokens or the keys: `Read(//**/mcp-remote-v1/**)` and `Read(//**/.mcps-secrets)`. They do not stop a `grep -r` run
