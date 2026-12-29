@@ -25,6 +25,7 @@ import { apply } from '../apply/run.ts';
 import * as cli from '../core/claude-cli.ts';
 import { writeJob, fetchJob, nextLines } from '../apply/fetch.ts';
 import { DETECTORS, FILE_STEPS, MACHINE_FIXES, REGISTRATION_FIXES, gates, helperStaleFix, machineOf, movedRoots, passesGate, repointDataMap, repointEntry, rootMoveFix } from './fix-functions.ts';
+import { restartAfter } from './restart.ts';
 import { RestoreBlocked, driftAnswersOf, waitsForDrift } from './key-to-launcher.ts';
 import { clientDriftDetect } from './lists.ts';
 import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
@@ -164,7 +165,7 @@ export function questions(detected: Detected): FixQuestions
     const drifted = detected.found.filter((finding) => finding.id === 'client-drift' && !finding.blocked);
     const driftQs = drifted.map((finding) =>
     {
-        const driftAsk = driftQuestion({ name: finding.name, scope: fieldOf(finding, 'scope'), app: fieldOf(finding, 'app'), change: fieldOf(finding, 'change'), keyGuard: finding.keyGuard, keyEmpty: finding.keyEmpty, rowGone: finding.rowGone, inherited: finding.inherited });
+        const driftAsk = driftQuestion({ name: finding.name, scope: fieldOf(finding, 'scope'), app: fieldOf(finding, 'app'), change: fieldOf(finding, 'change'), keyGuard: finding.keyGuard, keyEmpty: finding.keyEmpty, rowGone: finding.rowGone, inherited: finding.inherited, onCursorOnly: finding.onCursorOnly });
         const first = finding.app === 'cursor' && drifted.find((candidate) => candidate.app === 'claude' && candidate.name === finding.name && candidate.scope === finding.scope);
         return { ...driftAsk.question, answers: driftAsk.answers, ...(first ? { askAfter: { id: `drift-claude-${finding.name}~${finding.scope}`, answers: ['restore', 'leave'] } } : {}) };
     });
@@ -485,7 +486,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         if (!left && finding.afterNote) for (const line of finding.afterNote.split('\n')) if (!told.has(line)) { told.add(line); log(`note: ${line}`); }
     }
     if (!quietRecheck && (moves.length || result.applied.some((finding) => finding.id === 'root-repoint'))) log('', 'RECHECK - the folders moved; checking again');
-    if (restart && result.applied.some((finding) => !noRestart.has(finding))) log('', `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}.`);
+    if (restart) restartAfter(context.inventory, result.applied.filter((finding) => !noRestart.has(finding)), result.fetchFile, log);
     return result;
 }
 

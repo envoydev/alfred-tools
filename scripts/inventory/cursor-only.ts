@@ -2,6 +2,7 @@
 // does not have them. A reader that shows or changes them asks here; every other reader stays Claude Code's.
 import { serverKey } from '../mcps-list/mcps-list.ts';
 import { familyOf } from '../entries/locations.ts';
+import type { ServerEntry } from '../core/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { InvList, Inventory, InvRegistration } from './types.ts';
 
@@ -23,16 +24,23 @@ export function cursorOnlyServers(inventory: Pick<Inventory, 'registrations' | '
     return [...firstOfEach.values()];
 }
 
-// Every server the plugin can act on: Claude Code's registrations, then the Cursor-only ones as registrations. A listed
-// server with no catalog row is left out, since nothing can plan it. Computed on each call, never stored.
-export function managedServers(inventory: Inventory): InvRegistration[]
+// The Cursor-only servers as registrations, each with the entry `entryOf` picks. A listed server with no catalog row is
+// left out, since nothing can plan it.
+function asRegistrations(inventory: Pick<Inventory, 'registrations' | 'lists'>, entryOf: (server: ListServer) => ServerEntry): InvRegistration[]
 {
-    const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }): InvRegistration[] => (server.row === null ? [] : [{
+    return cursorOnlyServers(inventory).flatMap(({ server }): InvRegistration[] => (server.row === null ? [] : [{
         name: server.name, scope: server.scope, rowId: server.row, route: server.route ?? null,
-        own: false, alfredRetired: false, choice: null, cursorOnly: true, entry: server.entry,
+        own: false, alfredRetired: false, choice: null, cursorOnly: true, entry: entryOf(server),
     }]));
-    return [...inventory.registrations, ...cursorOnly];
 }
+
+// Every server the plugin can act on: Claude Code's registrations, then the Cursor-only ones as registrations, each with
+// the list's entry. Computed on each call, never stored.
+export const managedServers = (inventory: Inventory): InvRegistration[] => [...inventory.registrations, ...asRegistrations(inventory, (server) => server.entry)];
+
+// The Cursor-only servers with the entry Cursor runs: a hosted keyed route's bridge form names files the list's entry
+// does not.
+export const cursorOnlyRuns = (inventory: Pick<Inventory, 'registrations' | 'lists'>): InvRegistration[] => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
 
 // The apps a server is set up for now: Claude Code whenever a registration holds it, Cursor as its family's list says.
 export function appsOf(inventory: Inventory, target: Pick<InvRegistration, 'name' | 'scope' | 'cursorOnly'>): string[]

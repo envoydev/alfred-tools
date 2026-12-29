@@ -171,7 +171,7 @@ export function driftQuestion(driftAsk: DriftAsk): Asked<string>
     }
     else if (driftAsk.keyGuard) options = [restore, { label: `Leave ${app}'s copy as it is`, description: 'the copy holds what looks like a key outside its key field, so it is copied nowhere; fix asks again next run', value: 'leave' }];
     else if (driftAsk.keyEmpty) options = [restore, { label: `Leave ${app}'s copy as it is`, description: 'its key field is empty - keeping it would blank the key in the other app; fix asks again next run', value: 'leave' }];
-    else options = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? 'the list lets go of it - it is no longer the plugin\'s server' : 'the list and the other app take the edited entry', value: 'keep' }, restore];
+    else options = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? 'the list lets go of it - it is no longer the plugin\'s server' : `the list ${driftAsk.onCursorOnly ? 'takes' : 'and the other app take'} the edited entry`, value: 'keep' }, restore];
     const marked = markFirst(options);
     return {
         question: { id: `drift-${driftAsk.app}-${driftAsk.name}~${driftAsk.scope}`, header: 'Drift', multiSelect: false, question: text, options: marked.map(({ label, description }) => ({ label, description })) },

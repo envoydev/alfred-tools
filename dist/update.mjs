@@ -2472,8 +2472,8 @@ function cursorOnlyServers(inventory) {
   for (const item of found) if (!firstOfEach.has(serverKey(item.server))) firstOfEach.set(serverKey(item.server), item);
   return [...firstOfEach.values()];
 }
-function managedServers(inventory) {
-  const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
+function asRegistrations(inventory, entryOf) {
+  return cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
     name: server.name,
     scope: server.scope,
     rowId: server.row,
@@ -2482,10 +2482,11 @@ function managedServers(inventory) {
     alfredRetired: false,
     choice: null,
     cursorOnly: true,
-    entry: server.entry
+    entry: entryOf(server)
   }]);
-  return [...inventory.registrations, ...cursorOnly];
 }
+var managedServers = (inventory) => [...inventory.registrations, ...asRegistrations(inventory, (server) => server.entry)];
+var cursorOnlyRuns = (inventory) => asRegistrations(inventory, (server) => server.cursorEntry ?? server.entry);
 function appsOf(inventory, target) {
   if (target.cursorOnly) return ["cursor"];
   const list = target.scope === "inherited" ? null : inventory.lists?.[familyOf(target.scope)];
@@ -2819,6 +2820,25 @@ function gitTop(dir) {
 import fs12 from "node:fs";
 import path16 from "node:path";
 
+// scripts/cursor/kept-key.ts
+function withHeldKey(entry, held, route) {
+  const targets = tokenFields(entry, route);
+  const values = tokenFields(held, route).map((field) => valueAt(held, field.at));
+  const filled = values.filter((value) => typeof value === "string" && Boolean(value.trim()) && !value.includes(MARKER));
+  if (!targets.length || filled.length !== values.length || values.length !== targets.length) return null;
+  const out = { ...entry, ...entry.args ? { args: [...entry.args] } : {}, ...entry.env ? { env: { ...entry.env } } : {}, ...entry.headers ? { headers: { ...entry.headers } } : {} };
+  for (const [index, { at: [where2, at2] }] of targets.entries()) {
+    const value = filled[index] ?? "";
+    if (where2 === "args") {
+      if (out.args) out.args[Number(at2)] = value;
+    } else {
+      const fields = out[where2];
+      if (fields) fields[String(at2)] = value;
+    }
+  }
+  return out;
+}
+
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
@@ -2876,7 +2896,7 @@ function managedSet(sources) {
   for (const source of sources) {
     const rank = (server) => server.scope === "local" ? 0 : 1;
     const mine = (source.servers || []).filter((server) => (server.clients || []).includes("cursor") && (source.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null });
+    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null, ...(server.clients || []).includes("claude") ? {} : { cursorOnly: true } });
   }
   return out;
 }
@@ -2925,7 +2945,7 @@ function cursorWrite(step, context) {
   const servers = read2.doc ? read2.doc.mcpServers : {};
   const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
   if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(", ")} ${misshapen.length > 1 ? "are" : "is"} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? "them" : "it"} there; left as it is` };
-  const notes = fillStdioKeys(managed, context);
+  const notes = fillStdioKeys(managed, context, read2.doc ? serversIn2(read2.doc) : {});
   const before = step.before || [];
   const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
   const only = step.only;
@@ -2960,7 +2980,7 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context) {
+function fillStdioKeys(managed, context, held) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
@@ -2978,6 +2998,12 @@ function fillStdioKeys(managed, context) {
       const filled = restored ? tokenFields(restored, route).map((field) => valueAt(restored, field.at)) : [];
       if (restored && filled.length && filled.every((value) => typeof value === "string" && value.trim() && !value.includes(MARKER))) {
         managed.set(name, { ...managedServer, entry: restored });
+        continue;
+      }
+      const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : void 0;
+      const same2 = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+      if (same2) {
+        managed.set(name, { ...managedServer, entry: same2 });
         continue;
       }
     }
@@ -4192,23 +4218,23 @@ var READ_CHUNK_BYTES = 1024 * 1024;
 var MAX_LINE_BYTES = 4 * 1024 * 1024;
 
 // scripts/plan/asks-tool.ts
-function scopeOrder(row, { route, current = null, copyOf = [], limits } = {}) {
+function scopeOrder(row, { route, current = null, copyOf: copyOf2 = [], limits } = {}) {
   const routeId = route || current && current.route || row.recommendedRoute;
-  if (isCursorOnly(limits?.clients)) return cursorOrder(row, routeId, copyOf, limits);
+  if (isCursorOnly(limits?.clients)) return cursorOrder(row, routeId, copyOf2, limits);
   const all = scopesFor(row, routeId);
   const stranded = strandedScope(row, routeId, current);
   const recommended = current && !stranded ? current.scope : recommendedScope(row, routeId);
-  const free = all.filter((scope) => !copyOf.some((copy) => copy.scope === scope));
+  const free = all.filter((scope) => !copyOf2.some((copy) => copy.scope === scope));
   const scopes = free.length ? free : all;
   const order = [...recommended === void 0 ? [] : [recommended], ...SCOPE_ORDER.filter((scope) => scope !== recommended)].filter((scope) => scopes.includes(scope));
   return stranded ? [...order, stranded] : order;
 }
-function cursorOrder(row, routeId, copyOf, limits) {
+function cursorOrder(row, routeId, copyOf2, limits) {
   const all = scopesFor(row, routeId, limits);
   const now = limits?.now?.scope;
   const global = now === "local" && all.includes("user") ? "user" : recommendedScope(row, routeId, limits);
   const first = now !== void 0 && all.includes(now) ? now : global;
-  const free = all.filter((scope) => !copyOf.some((copy) => copy.scope === scope));
+  const free = all.filter((scope) => !copyOf2.some((copy) => copy.scope === scope));
   return [first, ...SCOPE_ORDER.filter((scope) => scope !== first)].filter((scope) => (free.length ? free : all).includes(scope));
 }
 function scopeOf(row, asked, options) {
@@ -4276,7 +4302,7 @@ function driftQuestion(driftAsk) {
     options = [{ label: `Take ${app} off its list entry`, description: "the server stays in the other app; with no app left, the entry leaves the list", value: "drop" }, restore2];
   } else if (driftAsk.keyGuard) options = [restore2, { label: `Leave ${app}'s copy as it is`, description: "the copy holds what looks like a key outside its key field, so it is copied nowhere; fix asks again next run", value: "leave" }];
   else if (driftAsk.keyEmpty) options = [restore2, { label: `Leave ${app}'s copy as it is`, description: "its key field is empty - keeping it would blank the key in the other app; fix asks again next run", value: "leave" }];
-  else options = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? "the list lets go of it - it is no longer the plugin's server" : "the list and the other app take the edited entry", value: "keep" }, restore2];
+  else options = [{ label: `Keep the change in ${app}`, description: driftAsk.rowGone ? "the list lets go of it - it is no longer the plugin's server" : `the list ${driftAsk.onCursorOnly ? "takes" : "and the other app take"} the edited entry`, value: "keep" }, restore2];
   const marked = markFirst(options);
   return {
     question: { id: `drift-${driftAsk.app}-${driftAsk.name}~${driftAsk.scope}`, header: "Drift", multiSelect: false, question: text, options: marked.map(({ label, description }) => ({ label, description })) },
@@ -4560,6 +4586,15 @@ async function sourceVersion(context, github, label, out) {
 }
 
 // scripts/update/offers-pins.ts
+function pinOf3(context, { route, entry }, routeDefinition) {
+  const signIn = route === "remote" && signInParts(entry);
+  if (route === "remote" && !signIn) return { skipped: "a hosted URL has no pin" };
+  if (routeDefinition.runtime === "docker") return { skipped: "the Docker image tag is not checked - change it with /alfred-tools:configure" };
+  const packageSpec = signIn ? mcpRemotePackage(context.catalog) : routeDefinition.package;
+  if (!packageSpec) return null;
+  const from = pinnedVersion(entry, packageSpec.name);
+  return from ? { packageSpec, from } : { skipped: `${packageSpec.name} is launched with no version, so it follows the registry already` };
+}
 async function mcpOffers(context, out) {
   const cache = /* @__PURE__ */ new Map();
   const latest = (registry, name) => {
@@ -4584,22 +4619,13 @@ async function mcpOffers(context, out) {
     const routeDefinition = row && registration.route ? row.routes[registration.route] : void 0;
     if (!routeDefinition) continue;
     const at2 = `${registration.name} (${registration.scope})`;
-    const signIn = registration.route === "remote" && signInParts(registration.entry);
-    if (registration.route === "remote" && !signIn) {
-      out.skipped.push(`${at2}: a hosted URL has no pin`);
+    const pin = pinOf3(context, registration, routeDefinition);
+    if (!pin) continue;
+    if ("skipped" in pin) {
+      out.skipped.push(`${at2}: ${pin.skipped}`);
       continue;
     }
-    if (routeDefinition.runtime === "docker") {
-      out.skipped.push(`${at2}: the Docker image tag is not checked - change it with /alfred-tools:configure`);
-      continue;
-    }
-    const packageSpec = signIn ? mcpRemotePackage(context.catalog) : routeDefinition.package;
-    if (!packageSpec) continue;
-    const from = pinnedVersion(registration.entry, packageSpec.name);
-    if (!from) {
-      out.skipped.push(`${at2}: ${packageSpec.name} is launched with no version, so it follows the registry already`);
-      continue;
-    }
+    const { packageSpec, from } = pin;
     let versions;
     try {
       versions = await latest(packageSpec.registry, packageSpec.name);
@@ -4620,23 +4646,80 @@ async function mcpOffers(context, out) {
   }
 }
 async function cursorPinOffers(context, out) {
+  await bridgePinOffers(context, out);
+  await oneFormPinOffers(context, out);
+}
+function copyOf(context, family, server, listed) {
+  const seen = context.inventory.cursor ? context.inventory.cursor[family] : void 0;
+  const copy = seen ? seen.entries[server.name] : void 0;
+  if (!seen || !copy) return { skipped: `Cursor's copy is not in ${seen ? seen.file : `Cursor's ${family} file`} - not checked; /alfred-tools:fix settles it` };
+  const row = server.row ? context.catalog.byId.get(server.row) : void 0;
+  if (JSON.stringify(copy) !== JSON.stringify(maskCredentials(listed, row))) return { skipped: `Cursor's copy in ${seen.file} differs from the list - not checked; /alfred-tools:fix settles it` };
+  return { file: seen.file };
+}
+async function oneFormPinOffers(context, out) {
+  const cache = /* @__PURE__ */ new Map();
+  const only = new Set(cursorOnlyServers(context.inventory).map(({ server }) => serverKey(server)));
+  for (const family of FAMILIES) {
+    const list = context.inventory.lists && context.inventory.lists[family];
+    if (!list || list.note || list.old) continue;
+    for (const server of list.servers || []) {
+      if (server.cursorEntry || !only.has(serverKey(server)) || !SCOPES[family].includes(server.scope)) continue;
+      const row = server.row ? context.catalog.byId.get(server.row) : void 0;
+      const routeDefinition = row && server.route ? row.routes[server.route] : void 0;
+      if (!routeDefinition) continue;
+      const at2 = `${server.name} (${server.scope})`;
+      const pin = pinOf3(context, server, routeDefinition);
+      if (!pin) continue;
+      if ("skipped" in pin) {
+        out.skipped.push(`${at2}: ${pin.skipped}`);
+        continue;
+      }
+      const { packageSpec, from } = pin;
+      if (holdsKept(server.entry)) {
+        out.skipped.push(`${at2}: its entry holds a key the list does not keep - not checked; /alfred-tools:fix (key-to-launcher) moves the key to .mcps-secrets`);
+        continue;
+      }
+      const copy = copyOf(context, family, server, forCursor(server.entry));
+      if ("skipped" in copy) {
+        out.skipped.push(`${at2}: ${copy.skipped}`);
+        continue;
+      }
+      const lookup = `${packageSpec.registry}:${packageSpec.name}`;
+      const looked = cache.get(lookup) ?? context.registry.versionsOf(packageSpec.registry, packageSpec.name);
+      cache.set(lookup, looked);
+      let versions;
+      try {
+        versions = await looked;
+      } catch (caught) {
+        out.errors.push(`${at2} in Cursor: ${packageSpec.registry} lookup for ${packageSpec.name} failed - ${errorMessage(caught)}`);
+        continue;
+      }
+      const pick = choose(versions, { registry: packageSpec.registry, now: context.now, current: from });
+      if (pick.held.length) out.held.push(`${at2} in Cursor: ${heldLine(packageSpec.name, pick.held)}`);
+      if (!pick.offer) continue;
+      const bumped = bumpEntry(server.entry, packageSpec.name, pick.offer.version, cutoffOf(context.now));
+      const entry = bumped ? renameSinceEnv(bumped, routeDefinition, pick.offer.version) : null;
+      if (!entry) {
+        out.errors.push(`${at2}: could not move the pin of ${packageSpec.name} in the list's entry as it is written - change it with /alfred-tools:configure`);
+        continue;
+      }
+      out.offers.push({ kind: "cursor-pin", id: `cursor-pin:${server.name}~${server.scope}`, name: server.name, scope: server.scope, row: server.row, family, list: list.file, file: copy.file, server, field: "entry", package: packageSpec.name, from, to: pick.offer.version, ageDays: pick.offer.ageDays, cutoff: cutoffOf(context.now), old: server.entry, entry, group: "mcp", label: `${server.name} (${server.scope}, Cursor)` });
+    }
+  }
+}
+async function bridgePinOffers(context, out) {
   const packageSpec = mcpRemotePackage(context.catalog);
   let versions = null;
   for (const family of FAMILIES) {
     const list = context.inventory.lists && context.inventory.lists[family];
     if (!list || list.note || list.old) continue;
-    const seen = context.inventory.cursor ? context.inventory.cursor[family] : void 0;
     for (const server of list.servers || []) {
       if (!server.cursorEntry || !(server.clients || []).includes("cursor")) continue;
       const at2 = `${server.name} (${server.scope})`;
-      const copy = seen ? seen.entries[server.name] : void 0;
-      if (!seen || !copy) {
-        out.skipped.push(`${at2}: Cursor's copy is not in ${seen ? seen.file : `Cursor's ${family} file`} - not checked; /alfred-tools:fix settles it`);
-        continue;
-      }
-      const row = server.row ? context.catalog.byId.get(server.row) : void 0;
-      if (JSON.stringify(copy) !== JSON.stringify(maskCredentials(server.cursorEntry, row))) {
-        out.skipped.push(`${at2}: Cursor's copy in ${seen.file} differs from the list - not checked; /alfred-tools:fix settles it`);
+      const copy = copyOf(context, family, server, server.cursorEntry);
+      if ("skipped" in copy) {
+        out.skipped.push(`${at2}: ${copy.skipped}`);
         continue;
       }
       const from = pinnedVersion(server.cursorEntry, packageSpec.name);
@@ -4654,7 +4737,7 @@ async function cursorPinOffers(context, out) {
       if (!pick.offer) continue;
       const entry = bumpEntry(server.cursorEntry, packageSpec.name, pick.offer.version, cutoffOf(context.now));
       if (!entry) continue;
-      out.offers.push({ kind: "cursor-pin", id: `cursor-pin:${server.name}~${server.scope}`, name: server.name, scope: server.scope, row: server.row, family, list: list.file, file: seen.file, server, package: packageSpec.name, from, to: pick.offer.version, ageDays: pick.offer.ageDays, cutoff: cutoffOf(context.now), old: server.cursorEntry, entry, group: "mcp", label: `${server.name} (${server.scope}, Cursor)` });
+      out.offers.push({ kind: "cursor-pin", id: `cursor-pin:${server.name}~${server.scope}`, name: server.name, scope: server.scope, row: server.row, family, list: list.file, file: copy.file, server, field: "cursorEntry", package: packageSpec.name, from, to: pick.offer.version, ageDays: pick.offer.ageDays, cutoff: cutoffOf(context.now), old: server.cursorEntry, entry, group: "mcp", label: `${server.name} (${server.scope}, Cursor)` });
     }
   }
 }
@@ -4927,6 +5010,11 @@ function writeJob(file, job, { append = false } = {}) {
   fs18.writeFileSync(file, `${JSON.stringify(out, null, 2)}
 `);
   return file;
+}
+function setJobApps(file, apps) {
+  const read2 = JSON.parse(fs18.readFileSync(file, "utf8"));
+  if (isRecord(read2)) fs18.writeFileSync(file, `${JSON.stringify({ ...read2, apps }, null, 2)}
+`);
 }
 function joinedApps(prior, job) {
   const before = prior["apps"];
@@ -5943,6 +6031,10 @@ var rowOf2 = (context, id) => context.catalog.byId.get(id);
 function registrationsOf(context, fixId) {
   const fixRow = fixRowOf(context, fixId);
   return context.inventory.registrations.filter((registration) => isManaged(registration) && registration.scope !== "inherited" && registration.rowId !== null && fixRow.tool.includes(registration.rowId));
+}
+function cursorRunsOf(context, fixId) {
+  const fixRow = fixRowOf(context, fixId);
+  return cursorOnlyRuns(context.inventory).filter((registration) => registration.rowId !== null && fixRow.tool.includes(registration.rowId));
 }
 function routeOf(context, registration) {
   const row = registration.rowId ? rowOf2(context, registration.rowId) : void 0;
@@ -7030,7 +7122,7 @@ function shippedFiles(context, fixId) {
     if (!seen.has(file)) seen.set(file, { file, root: pathApi.dirname(file), kind, registration });
   };
   let familyRoots = null;
-  for (const registration of registrationsOf(context, fixId)) {
+  for (const registration of [...registrationsOf(context, fixId), ...cursorRunsOf(context, fixId)]) {
     const named = helperPathOf(registration.entry && registration.entry.headersHelper);
     if (named) add2(absOf(named, rootCtx(context)), "helper", registration);
     const contextArg = (registration.entry.args || [])[contextArgAt(registration.entry)];
@@ -7047,7 +7139,7 @@ function shippedFiles(context, fixId) {
   }
   return [...seen.values()];
 }
-var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
+var helperFinding = (fixId, shippedFile, what, extra = {}) => ({ ...finding(fixId, shippedFile.registration, what, extra), name: shippedFile.file, path: shippedFile.file, shipped: shippedFile.kind, ...shippedFile.registration.cursorOnly ? { onCursorOnly: true } : {}, bridged: bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" });
 var nameOf = (shippedFile) => FILES[shippedFile.kind];
 var kindOf = (finding2) => finding2.shipped === "bridge" || finding2.shipped === "serenaContext" ? finding2.shipped : "helper";
 var withCommonjs = (root2, result, kind) => {
@@ -7056,7 +7148,7 @@ var withCommonjs = (root2, result, kind) => {
   return { ...result, detail: [result.detail, packageJson.wrote ? `wrote ${path33.join(root2, "package.json")} (type commonjs)` : null, packageJson.note].filter(Boolean).join("; ") };
 };
 function helperMissingDetect(context) {
-  return shippedFiles(context, FIX_ID.helperMissing).filter((shippedFile) => !fs30.existsSync(shippedFile.file)).map((shippedFile) => helperFinding(FIX_ID.helperMissing, shippedFile, `${nameOf(shippedFile)} is missing - ${shippedFile.registration.name} (${shippedFile.registration.scope}) ${bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" ? "does not start" : "connects without its key"}`));
+  return shippedFiles(context, FIX_ID.helperMissing).filter((shippedFile) => !fs30.existsSync(shippedFile.file)).map((shippedFile) => helperFinding(FIX_ID.helperMissing, shippedFile, `${nameOf(shippedFile)} is missing - ${shippedFile.registration.name} (${shippedFile.registration.scope}) ${bridgeFileOf(shippedFile.registration.entry) !== null || shippedFile.kind === "serenaContext" ? "does not start" : "connects without its key"}${shippedFile.registration.cursorOnly ? " in Cursor" : ""}`));
 }
 function helperMissingFix(finding2) {
   const kind = kindOf(finding2);
@@ -7148,8 +7240,10 @@ function namedBy(file, context, except) {
   for (const registration of context.inventory.registrations)
     if (!except.has(nameScopeKey(registration.name, registration.scope)) && contextFileOf(registration.entry, context) === file) names.add(registration.name);
   for (const list of Object.values(context.inventory.lists || {}))
-    for (const server of list && !list.note ? list.servers : [])
-      if (!except.has(nameScopeKey(server.name, server.scope)) && contextFileOf(server.cursorEntry, context) === file) names.add(server.name);
+    for (const server of list && !list.note ? list.servers : []) {
+      const run = server.cursorEntry ?? (server.clients?.includes("cursor") ? server.entry : void 0);
+      if (!except.has(nameScopeKey(server.name, server.scope)) && contextFileOf(run, context) === file) names.add(server.name);
+    }
   return [...names];
 }
 function rewritesOf(steps) {
@@ -7807,7 +7901,8 @@ function keyGuardOf(copy, row, routeId) {
 }
 function driftOf(server, app, change, { list, family, file = null, inherited = null, keyGuard = false, keyEmpty = false, rowGone = false }) {
   const found = inherited ? change === "missing" ? `${server.name} from ${inherited} is no longer in Cursor's ${file}` : `Cursor's copy in ${file} differs from ${inherited}'s list` : change === "missing" ? `on ${list} for ${APP_LABELS[app]}, which no longer has it` : `${APP_LABELS[app]}'s copy differs from ${list}`;
-  return { id: "client-drift", name: server.name, scope: server.scope, row: server.row, route: server.route, app, change, inherited, keyGuard, keyEmpty, rowGone, family, list, file, driftKey: `drift:${app}:${server.name}~${server.scope}`, found };
+  const onCursorOnly = (server.clients || ["claude"]).includes("claude") ? {} : { onCursorOnly: true };
+  return { id: "client-drift", ...onCursorOnly, name: server.name, scope: server.scope, row: server.row, route: server.route, app, change, inherited, keyGuard, keyEmpty, rowGone, family, list, file, driftKey: `drift:${app}:${server.name}~${server.scope}`, found };
 }
 function keyEmptyOf(copy, want, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
@@ -7934,6 +8029,7 @@ function clientDriftSteps(finding2, context, input = {}, notes = []) {
     return [listStep(server)];
   }
   if (!copy) throw new Error(`${finding2.name} (${finding2.scope}): Cursor's copy is not in ${finding2.file} any more - run fix again`);
+  if (!(listServer.clients || ["claude"]).includes("claude")) return [listStep({ ...listServer, entry: withClaudeOnly(maskCredentials(copy, row), listServer.entry) })];
   const back = registration ? restore(maskCredentials(copy, row), registration.entry, row) : { error: "none" };
   const claudeOnly = (entry) => withClaudeOnly(entry, registration?.entry);
   return [claudeStep(claudeOnly(back.error === void 0 ? back.entry : copy)), listStep({ ...listServer, entry: claudeOnly(maskCredentials(copy, row)) })];
@@ -8194,19 +8290,19 @@ function context7KeyEnvDetect(context) {
 function context7KeyEnvFix(entry, finding2, context) {
   return moveArgKeyToEnv(entry, findingRoute(context, finding2));
 }
-var pinOf3 = (entry, packageName) => packageName ? pinnedVersion(entry, packageName) : null;
+var pinOf4 = (entry, packageName) => packageName ? pinnedVersion(entry, packageName) : null;
 function sentryAuthEnvDetect(context) {
   return registrationsOf(context, FIX_ID.sentryAuthEnv).flatMap((registration) => {
     const route = routeOf(context, registration);
     if (!route || registration.route === "remote") return [];
-    const pin = pinOf3(registration.entry, route.package?.name);
+    const pin = pinOf4(registration.entry, route.package?.name);
     if (renameSinceEnv(registration.entry, route, pin) === registration.entry) return [];
     return [finding(FIX_ID.sentryAuthEnv, registration, `${route.package?.name} ${pin} reads its key as ${Object.keys(route.envSince || {}).join(", ")} - the registration still passes the name older releases read`, { route: registration.route })];
   });
 }
 function sentryAuthEnvFix(entry, finding2, context) {
   const route = findingRoute(context, finding2);
-  return renameSinceEnv(entry, route, pinOf3(entry, route.package?.name));
+  return renameSinceEnv(entry, route, pinOf4(entry, route.package?.name));
 }
 
 // scripts/fix/always-load.ts
@@ -8749,6 +8845,16 @@ var FILE_STEPS = /* @__PURE__ */ new Map([
   ["macosConfigSteps", macosConfigSteps]
 ]);
 
+// scripts/fix/restart.ts
+function restartAfter(inventory, counted, fetchFile, log) {
+  if (!counted.length) return;
+  const cursorOnly = new Set(cursorOnlyServers(inventory).map(({ server }) => serverKey(server)));
+  const allCursor = counted.every(({ onCursorOnly, name, scope }) => onCursorOnly || scope !== null && cursorOnly.has(serverKey({ name, scope })));
+  const apps = [allCursor ? CURSOR_APP.written : "claude"];
+  if (fetchFile) setJobApps(fetchFile, apps);
+  log("", restartLine(apps, `Restart Claude Code so the repaired registrations and the language server start fresh${fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`, Boolean(fetchFile)));
+}
+
 // scripts/fix/context-move.ts
 import fs37 from "node:fs";
 function writeMissingContext(finding2) {
@@ -9078,7 +9184,7 @@ function applyFixes(context, ids, { only, name, scope, input = {}, tmp, log = co
     }
   }
   if (!quietRecheck && (moves.length || result.applied.some((finding2) => finding2.id === "root-repoint"))) log("", "RECHECK - the folders moved; checking again");
-  if (restart && result.applied.some((finding2) => !noRestart.has(finding2))) log("", `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}.`);
+  if (restart) restartAfter(context.inventory, result.applied.filter((finding2) => !noRestart.has(finding2)), result.fetchFile, log);
   return result;
 }
 
@@ -9093,7 +9199,7 @@ function helperOffers(context, out) {
   }));
   const bridgeDirs = /* @__PURE__ */ new Set();
   const contextDirs = /* @__PURE__ */ new Set();
-  for (const registration of context.inventory.registrations || []) {
+  for (const registration of [...context.inventory.registrations || [], ...cursorOnlyRuns(context.inventory)]) {
     if (!registration.rowId || !isManaged(registration) || registration.scope === "inherited") continue;
     const contextArg = (registration.entry.args || [])[contextArgAt(registration.entry)];
     if (contextArg !== void 0) contextDirs.add(pathApi.dirname(absOf(contextArg, rootContext2)));
@@ -10337,7 +10443,7 @@ function updateCursorPin(context, offer, tmp, log) {
   const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
   const before = (familyList && familyList.servers || []).filter((server) => (server.clients || []).includes("cursor")).map((server) => server.name);
   const steps = [
-    { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, cursorEntry: offer.entry }, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
+    { op: "list-write", file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
     { op: "cursor-write", file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` }
   ];
   const members = memberStepsOf(context, offer, steps);

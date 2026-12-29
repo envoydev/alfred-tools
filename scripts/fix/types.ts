@@ -65,6 +65,7 @@ export interface Finding
     documented?: boolean; // stored - do not rename
     keyName?: string; // stored - do not rename
     cursorOnly?: boolean; // stored - do not rename
+    onCursorOnly?: boolean; // stored - do not rename
     roots?: Roots; // stored - do not rename
     want?: string; // stored - do not rename
     app?: string; // stored - do not rename

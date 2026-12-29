@@ -746,8 +746,8 @@ function cursorOnlyServers(inventory) {
   for (const item of found) if (!firstOfEach.has(serverKey(item.server))) firstOfEach.set(serverKey(item.server), item);
   return [...firstOfEach.values()];
 }
-function managedServers(inventory) {
-  const cursorOnly = cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
+function asRegistrations(inventory, entryOf) {
+  return cursorOnlyServers(inventory).flatMap(({ server }) => server.row === null ? [] : [{
     name: server.name,
     scope: server.scope,
     rowId: server.row,
@@ -756,10 +756,10 @@ function managedServers(inventory) {
     alfredRetired: false,
     choice: null,
     cursorOnly: true,
-    entry: server.entry
+    entry: entryOf(server)
   }]);
-  return [...inventory.registrations, ...cursorOnly];
 }
+var managedServers = (inventory) => [...inventory.registrations, ...asRegistrations(inventory, (server) => server.entry)];
 
 // scripts/inventory/existing.ts
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };

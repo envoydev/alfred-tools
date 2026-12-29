@@ -9,6 +9,7 @@ import * as fixLib from '../fix/fix.ts';
 import { clientDriftDetect } from '../fix/lists.ts';
 import { driftAnswersOf, waitsForDrift } from '../fix/key-to-launcher.ts';
 import { isManaged } from '../inventory/fingerprint.ts';
+import { cursorOnlyRuns } from '../inventory/cursor-only.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { ShippedKind } from '../roots/types.ts';
 import type { Finding } from '../fix/types.ts';
@@ -26,7 +27,8 @@ export function helperOffers(context: UpdateCtx, out: UpdateCheck): void
     const dirs = new Set(roots.FAMILIES.flatMap((family) => { const root = familyRoots && familyRoots[family]; return root && root.path ? [root.path] : []; }));
     const bridgeDirs = new Set<string>();
     const contextDirs = new Set<string>();
-    for (const registration of context.inventory.registrations || [])
+    // a Cursor-only server with the entry Cursor runs: a hosted keyed route names the bridge only there (D8)
+    for (const registration of [...(context.inventory.registrations || []), ...cursorOnlyRuns(context.inventory)])
     {
         if (!registration.rowId || !isManaged(registration) || registration.scope === 'inherited') continue;
         // serena's context file (0.5.0, D7), where the entry names this plugin's

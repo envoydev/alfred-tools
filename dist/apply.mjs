@@ -1870,6 +1870,25 @@ function workspaceOf(project, env = process.env) {
 import fs12 from "node:fs";
 import path14 from "node:path";
 
+// scripts/cursor/kept-key.ts
+function withHeldKey(entry, held, route) {
+  const targets = tokenFields(entry, route);
+  const values = tokenFields(held, route).map((field) => valueAt(held, field.at));
+  const filled = values.filter((value) => typeof value === "string" && Boolean(value.trim()) && !value.includes(MARKER));
+  if (!targets.length || filled.length !== values.length || values.length !== targets.length) return null;
+  const out = { ...entry, ...entry.args ? { args: [...entry.args] } : {}, ...entry.env ? { env: { ...entry.env } } : {}, ...entry.headers ? { headers: { ...entry.headers } } : {} };
+  for (const [index, { at: [where, at2] }] of targets.entries()) {
+    const value = filled[index] ?? "";
+    if (where === "args") {
+      if (out.args) out.args[Number(at2)] = value;
+    } else {
+      const fields = out[where];
+      if (fields) fields[String(at2)] = value;
+    }
+  }
+  return out;
+}
+
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
@@ -1925,7 +1944,7 @@ function managedSet(sources) {
   for (const source of sources) {
     const rank = (server) => server.scope === "local" ? 0 : 1;
     const mine = (source.servers || []).filter((server) => (server.clients || []).includes("cursor") && (source.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null });
+    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null, ...(server.clients || []).includes("claude") ? {} : { cursorOnly: true } });
   }
   return out;
 }
@@ -1969,7 +1988,7 @@ function cursorWrite(step, context) {
   const servers = read.doc ? read.doc.mcpServers : {};
   const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
   if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(", ")} ${misshapen.length > 1 ? "are" : "is"} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? "them" : "it"} there; left as it is` };
-  const notes = fillStdioKeys(managed, context);
+  const notes = fillStdioKeys(managed, context, read.doc ? serversIn2(read.doc) : {});
   const before = step.before || [];
   const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
   const only = step.only;
@@ -2004,7 +2023,7 @@ function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context) {
+function fillStdioKeys(managed, context, held) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
@@ -2022,6 +2041,12 @@ function fillStdioKeys(managed, context) {
       const filled = restored ? tokenFields(restored, route).map((field) => valueAt(restored, field.at)) : [];
       if (restored && filled.length && filled.every((value) => typeof value === "string" && value.trim() && !value.includes(MARKER))) {
         managed.set(name, { ...managedServer, entry: restored });
+        continue;
+      }
+      const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : void 0;
+      const same = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+      if (same) {
+        managed.set(name, { ...managedServer, entry: same });
         continue;
       }
     }

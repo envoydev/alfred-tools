@@ -6,6 +6,7 @@ import * as locations from '../entries/locations.ts';
 import * as serenaConfig from '../apply/serena-config.ts';
 import * as roots from '../roots/roots.ts';
 import { pathFor } from '../entries/platform.ts';
+import { cursorOnlyRuns } from '../inventory/cursor-only.ts';
 import type { Env, ServerEntry } from '../core/types.ts';
 import type { Roots } from '../entries/types.ts';
 import type { CatalogRoute, CatalogRow, FixRow } from '../catalog/types.ts';
@@ -28,6 +29,12 @@ export function registrationsOf(context: Pick<FixCtx, 'catalog' | 'inventory'>, 
 {
     const fixRow = fixRowOf(context, fixId);
     return context.inventory.registrations.filter((registration) => isManaged(registration) && registration.scope !== 'inherited' && registration.rowId !== null && fixRow.tool.includes(registration.rowId));
+}
+// The same rows' Cursor-only servers, each with the entry Cursor runs.
+export function cursorRunsOf(context: Pick<FixCtx, 'catalog' | 'inventory'>, fixId: string): InvRegistration[]
+{
+    const fixRow = fixRowOf(context, fixId);
+    return cursorOnlyRuns(context.inventory).filter((registration) => registration.rowId !== null && fixRow.tool.includes(registration.rowId));
 }
 export function routeOf(context: Pick<FixCtx, 'catalog'>, registration: { rowId: string | null; route: string | null }): CatalogRoute | undefined
 {

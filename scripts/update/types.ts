@@ -95,7 +95,8 @@ export interface McpOffer extends OfferBase
     old: ServerEntry; // stored - do not rename
     entry: ServerEntry; // stored - do not rename
 }
-// Cursor's bridge copy of a two-form entry, behind on its mcp-remote pin.
+// Cursor's entry of a listed server, behind on its pin: the bridge copy of a two-form entry (`cursorEntry`), or the one
+// entry of a server set up for Cursor only (`entry`). `field` names which the offer moves.
 export interface CursorPinOffer extends OfferBase
 {
     kind: 'cursor-pin'; // stored - do not rename
@@ -106,6 +107,7 @@ export interface CursorPinOffer extends OfferBase
     list: string; // stored - do not rename
     file: string; // stored - do not rename
     server: ListServer; // stored - do not rename
+    field: 'entry' | 'cursorEntry'; // stored - do not rename
     package: string; // stored - do not rename
     from: string; // stored - do not rename
     to: string; // stored - do not rename

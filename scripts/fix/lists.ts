@@ -234,7 +234,8 @@ function driftOf(server: ListServer, app: string, change: string, { list, family
     const found = inherited
         ? (change === 'missing' ? `${server.name} from ${inherited} is no longer in Cursor's ${file}` : `Cursor's copy in ${file} differs from ${inherited}'s list`)
         : (change === 'missing' ? `on ${list} for ${APP_LABELS[app]}, which no longer has it` : `${APP_LABELS[app]}'s copy differs from ${list}`);
-    return { id: 'client-drift', name: server.name, scope: server.scope, row: server.row, route: server.route, app, change, inherited, keyGuard, keyEmpty, rowGone, family, list, file, driftKey: `drift:${app}:${server.name}~${server.scope}`, found };
+    const onCursorOnly = (server.clients || ['claude']).includes('claude') ? {} : { onCursorOnly: true };
+    return { id: 'client-drift', ...onCursorOnly, name: server.name, scope: server.scope, row: server.row, route: server.route, app, change, inherited, keyGuard, keyEmpty, rowGone, family, list, file, driftKey: `drift:${app}:${server.name}~${server.scope}`, found };
 }
 
 // Is the copy's key field empty where the list holds the key (kept.MARKER)? A copy written before its value was found -
@@ -388,6 +389,8 @@ export function clientDriftSteps(finding: Finding, context: FixCtx, input: Recor
     }
     // a one-form entry: Claude Code takes Cursor's copy, its key fields from the registration as read
     if (!copy) throw new Error(`${finding.name} (${finding.scope}): Cursor's copy is not in ${finding.file} any more - run fix again`);
+    // a Cursor-only server: the list takes the copy, and Claude Code gets nothing
+    if (!(listServer.clients || ['claude']).includes('claude')) return [listStep({ ...listServer, entry: cursorMcp.withClaudeOnly(kept.maskCredentials(copy, row), listServer.entry) })];
     const back = registration ? kept.restore(kept.maskCredentials(copy, row), registration.entry, row) : { error: 'none' };
     const claudeOnly = (entry: ServerEntry) => cursorMcp.withClaudeOnly(entry, registration?.entry);
     return [claudeStep(claudeOnly(back.error === undefined ? back.entry : copy)), listStep({ ...listServer, entry: claudeOnly(kept.maskCredentials(copy, row)) })];

@@ -138,6 +138,13 @@ export function writeJob(file: string, job: FetchJob, { append = false }: { appe
     return file;
 }
 
+// The apps a written job's last line is for, replaced: fix says one line for its whole run, and fetch.ts says the same.
+export function setJobApps(file: string, apps: string[]): void
+{
+    const read: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (isRecord(read)) fs.writeFileSync(file, `${JSON.stringify({ ...read, apps }, null, 2)}\n`);
+}
+
 // The apps of two jobs joined; a job that names none is Claude Code's.
 function joinedApps(prior: Record<string, unknown>, job: FetchJob): { apps?: string[] }
 {

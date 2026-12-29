@@ -22,6 +22,7 @@ import { load } from '../catalog/catalog.ts';
 import { catalogMatch, matchesFingerprint } from '../inventory/fingerprint.ts';
 import { familyOf } from '../entries/locations.ts';
 import { FAMILIES, FILES } from '../roots/roots.ts';
+import { withHeldKey } from './kept-key.ts';
 import { CLAUDE_ONLY_KEYS, CURSOR_APP, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
 import type { Env, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
@@ -87,7 +88,7 @@ export function managedSet(sources: ListSource[]): Map<string, Managed>
     {
         const rank = (server: ListServer) => (server.scope === 'local' ? 0 : 1);
         const mine = (source.servers || []).filter((server) => (server.clients || []).includes('cursor') && (source.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null });
+        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null, ...((server.clients || []).includes('claude') ? {} : { cursorOnly: true }) });
     }
     return out;
 }
@@ -155,7 +156,7 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     // a managed name the file holds in a shape Cursor does not read is named, never overwritten or read on
     const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
     if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(', ')} ${misshapen.length > 1 ? 'are' : 'is'} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? 'them' : 'it'} there; left as it is` };
-    const notes = fillStdioKeys(managed, context);
+    const notes = fillStdioKeys(managed, context, read.doc ? serversIn(read.doc) : {});
     const before = step.before || [];
     const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
     // `only`: the names this write may change (fix's client-drift); every other managed name keeps the file's value
@@ -204,8 +205,9 @@ export function stdioKeyed(entry: ServerEntry, row: CatalogRow | null | undefine
 // (the list's own folder) under the list's key name, as apply's fillStep writes ~/.claude.json's copy; the list keeps
 // kept.MARKER. When the key files lack it - a 0.2.x/0.3.x key kept in the registration, the old key files read for
 // names only - the value comes from Claude Code's registration as read, beside which Cursor's copy sits (D6). With
-// neither, the name is written empty, with fillStep's note. Changes `managed` in place. -> [note]
-function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined): string[]
+// neither, a server set up for Cursor only keeps the value Cursor's file (`held`) already has for the same row's server:
+// its key can be there alone. With none there either, the name is written empty, with fillStep's note. Changes `managed` in place. -> [note]
+function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined, held: ServerMap): string[]
 {
     const catalog = (context && context.catalog) || load();
     const notes: string[] = [];
@@ -225,6 +227,9 @@ function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null 
             const restored = back && back.entry !== undefined ? back.entry : null;
             const filled = restored ? keys.tokenFields(restored, route).map((field) => keys.valueAt(restored, field.at)) : [];
             if (restored && filled.length && filled.every((value) => typeof value === 'string' && value.trim() && !value.includes(kept.MARKER))) { managed.set(name, { ...managedServer, entry: restored }); continue; }
+            const own = managedServer.cursorOnly && Object.hasOwn(held, name) ? held[name] : undefined;
+            const same = own && cursorMatch(own, catalog)?.rowId === rowId ? withHeldKey(managedServer.entry, own, route) : null;
+            if (same) { managed.set(name, { ...managedServer, entry: same }); continue; }
         }
         managed.set(name, { ...managedServer, entry: keys.fillKeys(managedServer.entry, row, routeId, 'user', { [route.tokenVar]: found ? found.value : '' }) });
         if (!found) notes.push(`${managedServer.key} for '${name}' (user) is in none of ${files.join(', ')} - written empty: fill ${managedServer.key} in ${files[0]}, then run /alfred-tools:configure and keep ${managedServer.key} as the key's name - it writes the key in`);

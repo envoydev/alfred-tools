@@ -82,15 +82,16 @@ function updateMcp(context: ApplyCtx, offer: McpOffer, tmp: string, log: Log): b
     return pin === offer.to;
 }
 
-// Cursor's bridge copy with its pin moved: the list's cursorEntry and Cursor's file, read back. No claude call - Claude
-// Code's entry is a hosted URL with its helper.
+// Cursor's entry with its pin moved: the list's field the offer names and Cursor's file, read back. No claude call: a
+// two-form entry's Claude Code side is a hosted URL with its helper, a Cursor-only server has none. `was` puts the old
+// pin back on the list when Cursor's file was not written.
 function updateCursorPin(context: ApplyCtx, offer: CursorPinOffer, tmp: string, log: Log): boolean
 {
     const scopes = offer.family === 'global' ? roots.SCOPES.global : roots.SCOPES.project;
     const familyList = context.inventory.lists ? context.inventory.lists[offer.family] : null;
     const before = ((familyList && familyList.servers) || []).filter((server) => (server.clients || []).includes('cursor')).map((server) => server.name);
     const steps: PlanStep[] = [
-        { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, cursorEntry: offer.entry }, after: null, cursorFile: offer.file }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
+        { op: 'list-write', file: offer.list, family: offer.family, upserts: [{ server: { ...offer.server, [offer.field]: offer.entry }, after: null, cursorFile: offer.file, was: offer.server }], drops: [], own: null, why: `${offer.list}: Cursor's copy of ${offer.name} at ${offer.package} ${offer.to}` },
         { op: 'cursor-write', file: offer.file, family: offer.family, lists: [{ file: offer.list, scopes }], before, skip: [], replace: [], why: `${offer.file}: ${offer.name} at ${offer.package} ${offer.to}` },
     ];
     const members = memberStepsOf(context, offer, steps);

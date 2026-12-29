@@ -15,8 +15,8 @@ const contextFileOf = (entry: ServerEntry | null | undefined, context: RetireCtx
 };
 const nameScopeKey = (name: string, scope: string) => `${name}\u0000${scope}`;
 
-// The registrations other than `except` that name `file` as their --context: the inventory's, and the Cursor copies the
-// lists hold. -> their names
+// The registrations other than `except` that name `file` as their --context: the inventory's, and the entries Cursor runs
+// as the lists hold them. -> their names
 function namedBy(file: string, context: RetireCtx, except: Set<string>): string[]
 {
     const names = new Set<string>();
@@ -24,7 +24,11 @@ function namedBy(file: string, context: RetireCtx, except: Set<string>): string[
         if (!except.has(nameScopeKey(registration.name, registration.scope)) && contextFileOf(registration.entry, context) === file) names.add(registration.name);
     for (const list of Object.values(context.inventory.lists || {}))
         for (const server of (list && !list.note ? list.servers : []))
-            if (!except.has(nameScopeKey(server.name, server.scope)) && contextFileOf(server.cursorEntry, context) === file) names.add(server.name);
+        {
+            // the entry Cursor runs: its bridge form, else the list's entry of a server set up for it
+            const run = server.cursorEntry ?? (server.clients?.includes('cursor') ? server.entry : undefined);
+            if (!except.has(nameScopeKey(server.name, server.scope)) && contextFileOf(run, context) === file) names.add(server.name);
+        }
     return [...names];
 }
 

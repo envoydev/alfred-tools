@@ -296,6 +296,7 @@ export interface DriftAsk
     keyGuard?: boolean | undefined;
     keyEmpty?: boolean | undefined;
     rowGone?: boolean | undefined;
+    onCursorOnly?: boolean | undefined;
     inherited?: string | null | undefined;
 }
 

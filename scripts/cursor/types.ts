@@ -33,6 +33,7 @@ export interface Managed
     row: string | null;
     route: string | null | undefined;
     key: string | null;
+    cursorOnly?: boolean; // set up for Cursor and not for Claude Code
 }
 
 // A list Cursor's file is written from: the file, the scopes it gives, and its servers.
