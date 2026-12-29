@@ -202,7 +202,12 @@ export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, con
     if (staying.includes('cursor'))
     {
         if (!row) return refuse(out, `remove: '${name}' runs ${registration.retiredRow}, which the catalog retired - remove it from both apps`);
+        const signIns = out.oauth.length;
+        const planned = out.steps.length;
         const stop = planMcp(row, { target: { name, scope }, clients: staying }, inventory, context, catalog, out);
+        // a removal signs in nothing and starts nothing
+        out.oauth.splice(signIns);
+        out.steps.splice(planned, out.steps.length, ...out.steps.slice(planned).filter((step) => step.op !== 'fetch'));
         // the checks are a change's own, so their line says which removal it stopped
         const at = stop ? out.errors.lastIndexOf(stop.stop) : -1;
         if (stop && at >= 0) out.errors[at] = `remove: '${name}' from Claude Code, kept in Cursor - ${stop.stop}`;

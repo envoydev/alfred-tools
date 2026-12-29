@@ -11,7 +11,7 @@ import { pickEntry } from './pick/entry.ts';
 import { pickCursor } from './pick/cursor.ts';
 import { pickKeyUse } from './pick/key-use.ts';
 import { pickSteps } from './pick/steps.ts';
-import { cursorOnlyProblem, scopeMoveNote } from './pick/cursor-only.ts';
+import { cursorFetch, cursorOnlyProblem, scopeMoveNote } from './pick/cursor-only.ts';
 import { isCursorOnly } from './asks-keys.ts';
 import { isStop, leaveUnchanged, refuse } from './pick/stop.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
@@ -50,9 +50,12 @@ export function planMcp(row: CatalogRow, pick: PickAnswer, inventory: Inventory,
     }
 
     const keyUse = pickKeyUse(base, answers, entry, inventory, context, out);
+    const endsCursorOnly = isCursorOnly(cursor.clients);
+    const app = endsCursorOnly ? { app: 'cursor' as const } : {};
     if (route.authMode === 'oauth' || (route.keyless === 'oauth' && !answers.wantToken))
-        out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot });
+        out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope, ...app } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot, ...app });
     if (row.dangerous && row.dangerous.length) out.dangerous.push({ row: row.id, name, tools: row.dangerous });
-    out.expect.push({ kind: 'mcp', row: row.id, name, scope, route: base.routeId });
-    return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, context, out);
+    out.expect.push({ kind: 'mcp', row: row.id, name, scope, route: base.routeId, ...app });
+    const fetchForCursor = endsCursorOnly ? cursorFetch(base, entry, inventory, catalog) : null;
+    return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, fetchForCursor, context, out);
 }

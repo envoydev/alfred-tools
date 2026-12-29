@@ -151,7 +151,7 @@ These labels are answered by a value typed next, one plain line each (see the Ru
   `quality-gates`, `rules`, `security-hotspots`.
 
 A bridge route (sentry's 'Bridge') adds one 'URL name' question per value its URL takes from `.mcps-secrets`. A change
-takes effect when the server starts again: say to restart Claude Code or reconnect in `/mcp`. Configure keeps a server's
+takes effect when the server starts again. Configure keeps a server's
 form: a launcher stays one, re-pathed with its root; a server that still holds its key keeps it until
 `/alfred-tools:fix` moves it (`key-to-launcher`).
 
@@ -217,8 +217,8 @@ follows whether the entry there is the same server:
 
 ```ask cursor-name-taken
 Cursor's <file> already has a server named <name> that alfred-tools did not write. What should happen?
-- 'Replace it with the plugin's (Recommended)' - Cursor gets the same entry as Claude Code; the old one is dropped, not saved
-- 'Keep Cursor's own' - <name> is set up for Claude Code only, and Cursor's entry stays as it is
+- 'Replace it with the plugin's (Recommended)' - Cursor gets the plugin's entry; the old one is dropped, not saved
+- 'Keep Cursor's own' - Cursor's entry stays as it is, and the plugin's <name> is not set up for Cursor
 ```
 
 Record each answer's value (`replace` or `keep`) in `<tmp>/answers.json` under `"cursorNames"`, keyed `<name>@<file>`
@@ -293,8 +293,7 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 <!-- /shared:fetch -->
 
 An npx server that fails at every start with `ENOENT` afterwards started beside the download: `/alfred-tools:fix`
-repairs it. End with the restart line: a changed registration loads on the next session start (a project-scope server
-also needs the trust prompt).
+repairs it. End by pasting the restart line the script printed last.
 
 **Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
 starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
@@ -305,7 +304,7 @@ breaks a start); the scope is the registration's:
 ```ask signInNow
 Sign in to <name> now?
 - 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
+- 'At the next session start' - its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after
 ```
 
 Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool

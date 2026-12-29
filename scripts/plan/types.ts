@@ -69,6 +69,7 @@ export interface RootUse
     serenaContext?: string; // the folder the context file goes in: serena's home, or the root
     exclude?: string[]; // the tools macos-mcp's exclude file in the root leaves out
     committed?: boolean;
+    cursorOnly?: boolean; // the helper or context is for a server set up for Cursor only
     key?: { file: string; name: string; names?: string[] };
 }
 export interface RootMove
@@ -167,6 +168,9 @@ export interface RootWrite
     serenaContext: Set<string>; // the folders the context file goes in
     exclude: string[] | null; // the tools macos-mcp's exclude file in the root leaves out
     committed?: boolean;
+    // a server Claude Code has needs the helper, or serena's context: the plan's line says so
+    helperForClaude?: boolean;
+    contextForClaude?: boolean;
     keys: Map<string, string[]>;
 }
 // What a registration step uses of its roots (useRoots).
@@ -180,6 +184,7 @@ export interface RootUses
     keyName?: string | null | undefined;
     keyNames?: string[];
     data?: string | null;
+    cursorOnly?: boolean; // the server the helper or context is for is set up for Cursor only
 }
 // A list as a plan finds it: its servers and own entries, or none with why.
 export interface FoundList

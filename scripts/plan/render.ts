@@ -5,7 +5,9 @@ import { signInHomeOf } from '../entries/sign-in.ts';
 import { CLIENT_NAME, SIGN_IN_CLIENT } from '../entries/constants.ts';
 import * as roots from '../roots/roots.ts';
 import { renderLine } from './plan-line.ts';
-import type { CursorWritePlanStep, KeyLine, Plan, PlanStep, Reconnect } from './types.ts';
+import { CURSOR_RESTART, CURSOR_RESTART_AFTER_FETCH } from './constants.ts';
+import { isCursorOnly } from './asks-keys.ts';
+import type { CursorWritePlanStep, KeyLine, OAuthLine, Plan, PlanStep, Reconnect } from './types.ts';
 
 // ---- printing -------------------------------------------------------------------------------------------------------
 
@@ -42,6 +44,34 @@ export function reconnectLine({ name, variable, file, filled, anonymous, hint = 
     return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ''}, then Reconnect it in /mcp - until then ${anonymous ? 'it runs without the key, at lower rate limits' : 'it connects without the key, and /mcp shows needs authentication'}`;
 }
 
+// The apps a run's applied steps changed: Claude Code for a registration step, Cursor for a write of its file.
+export function appsWritten(steps: { op: string }[]): string[]
+{
+    const claude = steps.some((step) => step.op.startsWith('mcp-'));
+    const cursor = steps.some((step) => step.op === 'cursor-write');
+    return [...(claude ? ['claude'] : []), ...(cursor ? ['cursor'] : [])];
+}
+
+// The last line of a run, for the apps it wrote: the caller's own text for Claude Code, Cursor's sentence, or both.
+export function restartLine(apps: string[], claudeText: string, afterFetch = false): string
+{
+    if (!apps.includes('cursor')) return claudeText;
+    const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+    return apps.includes('claude') ? `${claudeText} ${cursorText}` : cursorText;
+}
+
+// The line of a server on the shared sign-in (D5): it opens the browser at its first start, in either app or, for a
+// Cursor-only server, in Cursor - whose line names no other app but where GitLab's client name is that app's.
+function signInLine(oauthEntry: OAuthLine & { signin: true }, os: string): string
+{
+    const folder = `${pathFor(os).join(signInHomeOf(oauthEntry.root, os), roots.FILES.signIns)}/`;
+    const named = `the name you write in .mcps-secrets as ${CLIENT_NAME.keyName}`;
+    const start = `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in`;
+    if (oauthEntry.app !== 'cursor') return `${start} Claude Code or Cursor; the sign-in is kept in ${folder} and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}', and Atlassian ${named}).`;
+    const client = oauthEntry.row === 'gitlab' ? `as '${SIGN_IN_CLIENT.name}', since GitLab refuses an empty name` : oauthEntry.row === 'atlassian' ? `under ${named}` : 'with no app name';
+    return `${start} Cursor; the sign-in is kept in ${folder}, its client registered ${client}.`;
+}
+
 export function renderPlan(plan: Plan): string
 {
     const lines: string[] = [];
@@ -52,7 +82,8 @@ export function renderPlan(plan: Plan): string
     // which apps (spec D3): stated once, with the Cursor file each scope writes
     if (plan.apps)
     {
-        lines.push(`Apps: ${plan.apps.includes('cursor') ? 'Claude Code and Cursor' : 'Claude Code'}`);
+        const both = plan.apps.includes('cursor') ? 'Claude Code and Cursor' : 'Claude Code';
+        lines.push(`Apps: ${isCursorOnly(plan.apps) ? 'Cursor' : both}`);
         for (const step of plan.steps.filter((candidate): candidate is CursorWritePlanStep => candidate.op === 'cursor-write')) lines.push(`  ${step.family === 'global' ? 'Global scope' : 'Project and Local scope'} in Cursor: ${step.file}`);
         lines.push('');
     }
@@ -83,10 +114,13 @@ export function renderPlan(plan: Plan): string
     });
     if (plan.keys.length) lines.push('', ...plan.keys.map(keyLine));
     if ((plan.reconnect || []).length) lines.push('', ...plan.reconnect.map(reconnectLine));
-    // the shared sign-in (D5) opens the browser at the first start in either app; the rest sign in through /mcp
-    for (const oauthEntry of plan.oauth) if (oauthEntry.signin) lines.push('', `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(signInHomeOf(oauthEntry.root, plan.os), roots.FILES.signIns)}/ and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}', and Atlassian the name you write in .mcps-secrets as ${CLIENT_NAME.keyName}).`);
-    const viaMcp = plan.oauth.filter((candidate) => !candidate.signin);
-    if (viaMcp.length) lines.push('', `OAuth: run /mcp once in a session to log in to ${viaMcp.map((oauthEntry) => oauthEntry.name).join(', ')}.`);
+    // the shared sign-in (D5) opens the browser at the first start; the rest sign in through /mcp, or in Cursor
+    for (const oauthEntry of plan.oauth) if (oauthEntry.signin) lines.push('', signInLine(oauthEntry, plan.os));
+    const viaApp = plan.oauth.filter((candidate) => !candidate.signin);
+    const viaMcp = viaApp.filter((candidate) => candidate.app !== 'cursor').map((oauthEntry) => oauthEntry.name);
+    const viaCursor = viaApp.filter((candidate) => candidate.app === 'cursor').map((oauthEntry) => oauthEntry.name);
+    if (viaMcp.length) lines.push('', `OAuth: run /mcp once in a session to log in to ${viaMcp.join(', ')}.`);
+    if (viaCursor.length) lines.push('', `OAuth: log in when Cursor asks, for ${viaCursor.join(', ')}.`);
     if (plan.dangerous.length) lines.push('', ...plan.dangerous.map((dangerous) => `Code-running tool on '${dangerous.name}': ${dangerous.tools.map((tool) => `${tool.tool} (${tool.why})`).join('; ')}. This plugin adds no guard.`));
     if (plan.notes.length) lines.push('', ...plan.notes.map((note) => `Note: ${note}`));
     if (plan.unchanged.length) lines.push('', ...plan.unchanged.map((note) => `Unchanged: ${note}`));

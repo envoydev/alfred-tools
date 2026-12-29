@@ -7,6 +7,7 @@ import * as kept from '../../core/kept.ts';
 import * as cursorMcp from '../../cursor/cursor-mcp.ts';
 import { deepEqual } from '../../core/json-file.ts';
 import { familyOf } from '../../entries/locations.ts';
+import { fetchStep } from '../../entries/names.ts';
 import { keyOf } from '../../inventory/inventory.ts';
 import { heldCopies, takenNames } from '../cursor-steps.ts';
 import { keyParts, listFileFor } from '../cursor-only-lists.ts';
@@ -15,6 +16,7 @@ import { SCOPE_FAMILY } from '../constants.ts';
 import { listedOf } from './target.ts';
 import { required } from '../required.ts';
 import type { ServerEntry } from '../../core/types.ts';
+import type { FetchStep } from '../../entries/types.ts';
 import type { Catalog } from '../../catalog/types.ts';
 import type { Inventory } from '../../inventory/types.ts';
 import type { Family } from '../../roots/types.ts';
@@ -147,4 +149,17 @@ export function cursorOnlyChange(base: PickBase, entry: ServerEntry, cursor: Pic
     const server = lists.fromRegistration({ name, scope, route: routeId, entry }, row, ['cursor'], keyFiles);
     const leavesClaude = current && !target?.cursorOnly ? required(current.entry, `${name}: its registration is read with its entry`) : null;
     return { key: keyOf('mcp', name, scope), from: current ? keyOf('mcp', current.name, current.scope) : null, server: { ...server, form: cursor.form }, leavesClaude };
+}
+
+// The fetch of a pick that ends Cursor only (spec D7): what Cursor's form launches - a hosted keyed route's is the bridge -
+// marked so that the apply and fetch.ts read Cursor's file. Null: nothing new to download.
+export function cursorFetch(base: PickBase, entry: ServerEntry, inventory: Inventory, catalog: Catalog): FetchStep | null
+{
+    const { row, target, current, listedClients, scope, name } = base;
+    const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
+    const formOf = (from: ServerEntry) => (from.headersHelper ? cursorMcp.bridgeFormOf(from, catalog, prior) ?? from : from);
+    // what the cache holds already: Cursor's form where Cursor had the server, else Claude Code's entry
+    const old = current?.entry && (listedClients.includes('cursor') ? formOf(current.entry) : current.entry);
+    const step = fetchStep(name, formOf(entry), row.id, old);
+    return step ? { ...step, app: 'cursor', scope } : null;
 }

@@ -210,8 +210,8 @@ follows whether the entry there is the same server:
 
 ```ask cursor-name-taken
 Cursor's <file> already has a server named <name> that alfred-tools did not write. What should happen?
-- 'Replace it with the plugin's (Recommended)' - Cursor gets the same entry as Claude Code; the old one is dropped, not saved
-- 'Keep Cursor's own' - <name> is set up for Claude Code only, and Cursor's entry stays as it is
+- 'Replace it with the plugin's (Recommended)' - Cursor gets the plugin's entry; the old one is dropped, not saved
+- 'Keep Cursor's own' - Cursor's entry stays as it is, and the plugin's <name> is not set up for Cursor
 ```
 
 Record each answer's value (`replace` or `keep`) in `<tmp>/answers.json` under `"cursorNames"`, keyed `<name>@<file>`
@@ -271,16 +271,15 @@ reconnects.
 <!-- /shared:key-lines -->
 
 A local route that needs a key starts at Local or Global through `mcp-bridge.js --run`, which reads the key from
-`.mcps-secrets` each time; the registration holds its name only. A Project- or Local-scope server with a key helper connects with its key only once the trust prompt is accepted - say
-so. A bridge reads its key and URL names each time the server starts: repeat the plan's 'fill ... in ...' note, and say
-that after a change to them the user restarts Claude Code or reconnects the server in `/mcp`. Close with one line: a
-later change or remove is `/alfred-tools:configure`.
+`.mcps-secrets` each time; the registration holds its name only. A bridge reads its key and URL names each time the
+server starts: repeat the plan's 'fill ... in ...' note. Close with one line: a later change or remove is
+`/alfred-tools:configure`.
 
 ## 8. Fetch
 
-With no `Fetch next` line there is nothing to download (hosted routes only): end with the restart line below. When the
-apply output has `Fetch next, in the background (...): <file>`, run, with the Bash tool's `run_in_background`, and tell
-the user it is running:
+With no `Fetch next` line there is nothing to download (hosted routes only): end by pasting the apply's restart line.
+When the apply output has `Fetch next, in the background (...): <file>`, run, with the Bash tool's `run_in_background`,
+and tell the user it is running:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/dist/fetch.mjs" "<file>"
@@ -297,9 +296,8 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 
 A session started before it reports begins the same download beside it, and two at once breaks a start: an npx server
 then fails at every start with `ENOENT` until `/alfred-tools:fix` repairs it. After a `warn` line the registration
-stays, and its first session start does the download or first-run work and may time out once - say so. End with the
-restart line: the new registrations load on the next session start, and a project-scope server also needs the trust
-prompt then.
+stays, and its first session start does the download or first-run work and may time out once - say so. End by pasting
+the restart line fetch printed.
 
 **Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
 starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
@@ -310,7 +308,7 @@ breaks a start); the scope is the one the user picked for that server:
 ```ask signInNow
 Sign in to <name> now?
 - 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
+- 'At the next session start' - its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after
 ```
 
 Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool

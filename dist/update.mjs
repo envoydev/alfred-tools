@@ -2860,6 +2860,10 @@ function readCursor(file) {
   if (!isCursorDoc(doc)) return { state: "shape", doc: null, lineEnd };
   return { state: "ok", doc, servers: serversIn2(doc), lineEnd, text };
 }
+function cursorEntryOf(name, scope, place) {
+  const read2 = readCursor(fileFor(familyOf(scope), place));
+  return read2.state === "ok" && Object.hasOwn(read2.servers, name) ? read2.servers[name] : void 0;
+}
 function refusal(read2) {
   if (read2.state === "symlink") return "is a symbolic link - alfred-tools writes no file through a link; replace it with the file itself";
   if (read2.state === "bad") return read2.error ? `cannot be read (${read2.error})` : "is not JSON (Cursor reads comments and trailing commas, alfred-tools does not) - remove them, then run the command again";
@@ -3407,6 +3411,8 @@ var CUTOFF_ENV = "npm_config_before";
 var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
 var SCOPE_FAMILY = "in both apps now - moving it to Cursor only and to another scope are two changes: change the apps first, apply, then the scope or the route";
 var APP_NAMES = { claude: "Claude Code", cursor: "Cursor" };
+var CURSOR_RESTART = "Restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_AFTER_FETCH = "After the fetch reports, restart Cursor, and approve the server when it asks.";
 
 // scripts/plan/behind-copy.ts
 function pinOf(argument) {
@@ -4237,8 +4243,8 @@ function launcherForm(route, keyName, place, inner) {
 
 // scripts/plan/asks-other.ts
 function cursorNameQuestion({ file, name, sameRow }) {
-  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the same entry as Claude Code; the old one is dropped, not saved", value: "replace" };
-  const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: "keep" };
+  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the plugin's entry; the old one is dropped, not saved", value: "replace" };
+  const keep = { label: "Keep Cursor's own", description: `Cursor's entry stays as it is, and the plugin's ${name} is not set up for Cursor`, value: "keep" };
   const options = markFirst(sameRow ? [replace, keep] : [keep, replace]);
   return {
     question: { id: `cursor-name-${name}@${file}`, header: "Cursor", multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options.map(({ label, description }) => ({ label, description })) },
@@ -4319,7 +4325,7 @@ var STATIC = {
   ] },
   signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
     { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
+    { label: "At the next session start", description: "its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after" }
   ] },
   fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
     { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },
@@ -4852,42 +4858,6 @@ function planNote(entry, context = {}) {
   return `serena's settings at ${file}: base_modes: [] after its first start, so its manual names only the tools it has; ${FOLDER_KEY} puts each project's .serena folder under ${home}/projects`;
 }
 
-// scripts/apply/constants.ts
-var GITIGNORE_ALL = "*\n";
-var COMMONJS_PACKAGE_JSON = '{"type":"commonjs"}\n';
-var ROLLBACK_FILE = "rollback.json";
-
-// scripts/apply/fetch.ts
-var VERSION = 1;
-var fetchJob = (project, fetch2, check) => ({ version: VERSION, project, fetch: fetch2, check: [...new Set(check)] });
-function writeJob(file, job, { append = false } = {}) {
-  fs18.mkdirSync(path23.dirname(file), { recursive: true });
-  const read2 = append && fs18.existsSync(file) ? JSON.parse(fs18.readFileSync(file, "utf8")) : null;
-  const prior = isRecord(read2) && Array.isArray(read2["fetch"]) && Array.isArray(read2["check"]) ? { ...read2, fetch: read2["fetch"], check: read2["check"] } : null;
-  const fetch2 = job.fetch.map((step) => {
-    const keptStep = maskCredentials({ args: step.argv, env: step.env }, null);
-    return { ...step, argv: keptStep.args, env: keptStep.env };
-  });
-  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch2], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])] } : { ...job, fetch: fetch2 };
-  fs18.writeFileSync(file, `${JSON.stringify(out, null, 2)}
-`);
-  return file;
-}
-var nextLines = (file, job) => [
-  `Fetch next, in the background (a first download can take minutes): ${file}`,
-  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once, then reports the status of ${job.check.join(", ")} (claude mcp get)`
-];
-function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }) {
-  if (names.length) log("", "Status, from the CLI:");
-  return names.map((name) => {
-    const result = runCli(["mcp", "get", name], { cwd, env });
-    const lines = `${result.stdout || ""}${result.stderr || ""}`.trim().split("\n").map((line) => line.trim()).filter(Boolean);
-    const out = lines.find((line) => /^Status:/i.test(line)) || lines.slice(-1)[0] || "(no output)";
-    log(`  ${name}: ${out}`);
-    return { name, out, issue: lines.find((line) => /^Issue:/i.test(line)) || null };
-  });
-}
-
 // scripts/plan/start-timeout-constants.ts
 var START_TIMEOUT = { name: "MCP_TIMEOUT", value: "90000" };
 var SETTINGS_ENV_KEY = "env";
@@ -4910,6 +4880,58 @@ function renderLine(step) {
 function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
   if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
   return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
+}
+function appsWritten(steps) {
+  const claude = steps.some((step) => step.op.startsWith("mcp-"));
+  const cursor = steps.some((step) => step.op === "cursor-write");
+  return [...claude ? ["claude"] : [], ...cursor ? ["cursor"] : []];
+}
+function restartLine(apps, claudeText, afterFetch = false) {
+  if (!apps.includes("cursor")) return claudeText;
+  const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+  return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+}
+
+// scripts/apply/constants.ts
+var GITIGNORE_ALL = "*\n";
+var COMMONJS_PACKAGE_JSON = '{"type":"commonjs"}\n';
+var ROLLBACK_FILE = "rollback.json";
+
+// scripts/apply/fetch.ts
+var VERSION = 1;
+var fetchJob = (project, fetch2, check, apps) => ({ version: VERSION, project, fetch: fetch2, check: [...new Set(check)], ...apps?.length ? { apps } : {} });
+function writeJob(file, job, { append = false } = {}) {
+  fs18.mkdirSync(path23.dirname(file), { recursive: true });
+  const read2 = append && fs18.existsSync(file) ? JSON.parse(fs18.readFileSync(file, "utf8")) : null;
+  const prior = isRecord(read2) && Array.isArray(read2["fetch"]) && Array.isArray(read2["check"]) ? { ...read2, fetch: read2["fetch"], check: read2["check"] } : null;
+  const fetch2 = job.fetch.map((step) => {
+    const keptStep = maskCredentials({ args: step.argv, env: step.env }, null);
+    return { ...step, argv: keptStep.args, env: keptStep.env };
+  });
+  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch2], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])], ...joinedApps(prior, job) } : { ...job, fetch: fetch2 };
+  fs18.writeFileSync(file, `${JSON.stringify(out, null, 2)}
+`);
+  return file;
+}
+function joinedApps(prior, job) {
+  const before = prior["apps"];
+  if (!Array.isArray(before) && !job.apps) return {};
+  const appsOfPrior = Array.isArray(before) ? before.filter((app) => typeof app === "string") : ["claude"];
+  return { apps: [.../* @__PURE__ */ new Set([...appsOfPrior, ...job.apps ?? ["claude"]])] };
+}
+var nextLines = (file, job) => [
+  `Fetch next, in the background (a first download can take minutes): ${file}`,
+  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once${job.check.length ? `, then reports the status of ${job.check.join(", ")} (claude mcp get)` : ""}`
+];
+function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }) {
+  if (names.length) log("", "Status, from the CLI:");
+  return names.map((name) => {
+    const result = runCli(["mcp", "get", name], { cwd, env });
+    const lines = `${result.stdout || ""}${result.stderr || ""}`.trim().split("\n").map((line) => line.trim()).filter(Boolean);
+    const out = lines.find((line) => /^Status:/i.test(line)) || lines.slice(-1)[0] || "(no output)";
+    log(`  ${name}: ${out}`);
+    return { name, out, issue: lines.find((line) => /^Issue:/i.test(line)) || null };
+  });
 }
 
 // scripts/mcps-list/mcp-order.ts
@@ -5652,6 +5674,7 @@ function cursorLacks({ file, name, entry }, context) {
   const read2 = readCursor(file);
   return read2.state === "ok" && deepEqual(read2.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
 }
+var cursorPlace = (project, env) => ({ platform: process.platform, project, env });
 function runStep(step, context, call) {
   switch (step.op) {
     case "ensure-dir": {
@@ -5784,12 +5807,17 @@ function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = consol
   }
   const builtInventory = buildInventory({ project, env });
   for (const expected2 of plan2.expect || []) {
+    if (expected2.app === "cursor") {
+      const found = cursorEntryOf(expected2.name, expected2.scope, cursorPlace(project, env)) !== void 0;
+      report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found, route: found ? expected2.route : null, row: null, app: "cursor" });
+      continue;
+    }
     const got = builtInventory.registrations.find((registration) => registration.name === expected2.name && registration.scope === expected2.scope);
     report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
   if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
-    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
+    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}${readbackEntry.app === "cursor" ? ", in Cursor" : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
   const written = plan2.steps.flatMap((planStep, i) => {
     if (!done.has(i + 1)) return [];
@@ -5801,8 +5829,13 @@ function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = consol
   const scopeOf2 = new Map(written.map((endpoint) => [endpoint.name, endpoint.scope]));
   const reconnect = (plan2.reconnect || []).filter((reconnectEntry) => scopeOf2.has(reconnectEntry.name));
   const now = new Set(reconnect.map((reconnectEntry) => reconnectEntry.name));
-  const toFetch = report.toFetch.filter((fetchStep2) => scopeOf2.has(fetchStep2.name)).map((fetchStep2) => ({ ...fetchStep2, scope: scopeOf2.get(fetchStep2.name) }));
-  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh);
+  const toFetch = report.toFetch.flatMap((fetchStep2) => {
+    if (fetchStep2.app === "cursor")
+      return fetchStep2.scope && report.cursorFiles.has(fileFor(familyOf(fetchStep2.scope), cursorPlace(project, env))) ? [fetchStep2] : [];
+    return scopeOf2.has(fetchStep2.name) ? [{ ...fetchStep2, scope: scopeOf2.get(fetchStep2.name) }] : [];
+  });
+  const apps = appsWritten(report.applied);
+  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh, apps);
   let statuses = [];
   if (!report.fetch.fetch.length) statuses = serverStatus(fresh, { cwd: project, env, runCli, log });
   else {
@@ -5813,7 +5846,10 @@ function apply(plan2, { env = process.env, tmp, runCli = runClaude, log = consol
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) {
+    const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`;
+    log("", restartLine(apps, claudeText, Boolean(report.fetchFile)));
+  }
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;
@@ -7321,7 +7357,7 @@ var startTimeoutSteps = (steps, context, out) => startTimeoutStepsWith(settingsR
 var repairTail = (inventory, context, regSteps, options) => repairTailWith(repairReads, inventory, context, regSteps, options);
 
 // scripts/plan/root-files.ts
-function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data }) {
+function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data, cursorOnly }) {
   const pathApi = pathFor(context.platform);
   const rootOf2 = (family2) => context.roots?.[family2] || void 0;
   const holder = (filePath) => {
@@ -7333,8 +7369,8 @@ function useRoots(context, scope, { helper: helper2, bridge, serenaContext, excl
   };
   const family = familyOf(scope);
   const root2 = rootOf2(family);
-  if (helper2 && root2) context.uses.push({ family, root: root2, helper: true, bridge: Boolean(bridge), committed: scope === "project" });
-  if (serenaContext && root2) context.uses.push({ family, root: root2, serenaContext, committed: scope === "project" });
+  if (helper2 && root2) context.uses.push({ family, root: root2, helper: true, bridge: Boolean(bridge), committed: scope === "project", ...cursorOnly ? { cursorOnly } : {} });
+  if (serenaContext && root2) context.uses.push({ family, root: root2, serenaContext, committed: scope === "project", ...cursorOnly ? { cursorOnly } : {} });
   if (exclude && root2) context.uses.push({ family, root: root2, exclude, committed: scope === "project" });
   const keyHolder = holder(keyFile);
   if (keyHolder && keyFile && typeof keyName === "string") context.uses.push({ ...keyHolder, key: { file: keyFile, name: keyName, names: keyNames || [keyName] } });
@@ -7351,6 +7387,8 @@ function fileSteps(inventory, context, out, regSteps = []) {
       const rootWrite = byRoot.get(rootUse.root) || { family, root: rootUse.root, helper: false, bridge: false, serenaContext: /* @__PURE__ */ new Set(), exclude: null, keys: /* @__PURE__ */ new Map() };
       byRoot.set(rootUse.root, rootWrite);
       if (rootUse.helper) rootWrite.helper = true;
+      if (rootUse.helper && !rootUse.cursorOnly) rootWrite.helperForClaude = true;
+      if (rootUse.serenaContext && !rootUse.cursorOnly) rootWrite.contextForClaude = true;
       if (rootUse.bridge) rootWrite.bridge = true;
       if (rootUse.serenaContext) rootWrite.serenaContext.add(rootUse.serenaContext);
       if (rootUse.exclude) rootWrite.exclude = rootUse.exclude;
@@ -7377,9 +7415,10 @@ function fileSteps(inventory, context, out, regSteps = []) {
       out.notes.push(`${rootWrite.root}: ${gap.reason} - ${gap.excluded ? `a .gitignore above excludes ${rootWrite.root}: remove that line (git check-ignore -v ${rootWrite.root} names it)` : "/alfred-tools:fix (root-ignore) covers it"}`);
     if (rootWrite.helper) {
       const { state } = helperState(pathApi.join(rootWrite.root, FILES.helper), exists2);
-      if (state === "absent" || state === "lower")
-        helpers.push({ op: "write-helper", path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which reads a hosted key from .mcps-secrets each time Claude Code connects` });
-      else if (state === "higher") out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
+      if (state === "absent" || state === "lower") {
+        const reader = rootWrite.helperForClaude ? "reads a hosted key from .mcps-secrets each time Claude Code connects" : "mcp-bridge.js reads .mcps-secrets through each time the server starts";
+        helpers.push({ op: "write-helper", path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which ${reader}` });
+      } else if (state === "higher") out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
       else if (state === "edited") out.notes.push(`mcp-headers.js in ${rootWrite.root} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
     }
     if (rootWrite.bridge) {
@@ -7392,7 +7431,7 @@ function fileSteps(inventory, context, out, regSteps = []) {
     for (const folder of rootWrite.serenaContext) {
       const { state } = shippedState("serenaContext", pathApi.join(folder, FILES.serenaContext), exists2);
       if (state === "absent" || state === "lower")
-        helpers.push({ op: "write-serena-context", path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in Claude Code and Cursor` });
+        helpers.push({ op: "write-serena-context", path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in ${rootWrite.contextForClaude ? "Claude Code and Cursor" : "Cursor"}` });
       else if (state === "higher") out.notes.push(`serena-context.yml in ${folder} is newer than this plugin - update alfred-tools`);
       else if (state === "edited") out.notes.push(`serena-context.yml in ${folder} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
     }
@@ -9291,6 +9330,11 @@ function pickOffers(out, ids) {
   const more = named.map((pickedId) => known.find((offer) => offer.id === pickedId)).filter((offer) => offer !== void 0 && !everything.includes(offer));
   return { picked: [...everything, ...more], kept };
 }
+function restartApps(applied, offers, rewrote) {
+  const cursorOnly = new Set(offers.flatMap((offer) => (offer.kind === "cursor-pin" || offer.kind === "cursor-sync") && !(offer.server.clients || []).includes("claude") ? [offer.id] : []));
+  const apps = applied.map((id) => cursorOnly.has(id) ? "cursor" : "claude");
+  return [.../* @__PURE__ */ new Set([...apps, ...rewrote ? ["claude"] : []])];
+}
 var keptLine = (offer) => `${offer.name} kept - alfred-code installs it; fix lists it`;
 var removalWords = (choice) => typeof choice !== "string" && choice.kind === "upgrade" && choice.fix ? REMOVAL_WORDS[choice.fix] : void 0;
 var idOf = (choice) => typeof choice === "string" ? choice : choice.id;
@@ -9428,7 +9472,7 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
     else if (registration.name !== name) out.notes.push(`${row.id}: also inherited as '${registration.name}' from ${inheritedFrom(inventory, registration)} (${registration.approval}) - change it there`);
   }
   if (same2) {
-    out.expect.push({ kind: "mcp", row: row.id, name, scope, route: same2.route });
+    out.expect.push({ kind: "mcp", row: row.id, name, scope, route: same2.route, ...same2.cursorOnly ? { app: "cursor" } : {} });
     return leaveUnchanged(out, `${row.id}: '${name}' is already installed at ${scope} scope - a change to it is /alfred-tools:configure`);
   }
   const taken = managed.filter((registration) => registration.scope === scope);
@@ -9857,16 +9901,24 @@ function cursorOnlyChange(base, entry, cursor, context) {
   const leavesClaude = current && !target?.cursorOnly ? required(current.entry, `${name}: its registration is read with its entry`) : null;
   return { key: keyOf("mcp", name, scope), from: current ? keyOf("mcp", current.name, current.scope) : null, server: { ...server, form: cursor.form }, leavesClaude };
 }
+function cursorFetch(base, entry, inventory, catalog) {
+  const { row, target, current, listedClients, scope, name } = base;
+  const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
+  const formOf = (from) => from.headersHelper ? bridgeFormOf(from, catalog, prior) ?? from : from;
+  const old = current?.entry && (listedClients.includes("cursor") ? formOf(current.entry) : current.entry);
+  const step = fetchStep(name, formOf(entry), row.id, old);
+  return step ? { ...step, app: "cursor", scope } : null;
+}
 
 // scripts/plan/pick/steps.ts
-function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
+function pickSteps(base, built, cursor, keyUse, entry, keyName, fetchForCursor, context, out) {
   const { row, route, target, current, listedClients, routeId, scope, name } = base;
   const { fresh, rootStr, ensure, dataAbs } = built;
   const { form, clients, signInRoot } = cursor;
   const { bridge, launcher: launcher2, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
   const endsCursorOnly = isCursorOnly(clients);
   const gained = Boolean(target?.cursorOnly) && !endsCursorOnly;
-  const fetch2 = fetchStep(name, entry, row.id, gained ? void 0 : current && current.entry);
+  const fetch2 = endsCursorOnly ? fetchForCursor : fetchStep(name, entry, row.id, gained ? void 0 : current && current.entry);
   const contextFile = entry.args?.[contextArgAt(entry)];
   const named = clientNameParts(entry);
   const nameUse = named && signInRoot !== null ? { keyFile: pathFor(context.platform).join(signInRoot, FILES.secrets), keyName: named.keyName, keyNames: [named.keyName] } : { keyFile, keyName, keyNames };
@@ -9893,7 +9945,7 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   if (endsCursorOnly) {
     if (target?.cursorOnly && !moved && !edited && !fresh && !staleKey) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
     serenaLine();
-    useRoots(context, scope, uses);
+    useRoots(context, scope, { ...uses, cursorOnly: true });
     signInUse();
     oldDataLine();
     const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
@@ -9964,11 +10016,14 @@ function planMcp(row, pick, inventory, context, catalog, out) {
     if (held.length) return refuse(out, `${row.id}: '${current.name}' holds a credential in ${held.join(", ")}, which the committed .mcp.json must not carry - keep it at ${current.scope} scope, or ${viaFix ? "run /alfred-tools:fix first: key-to-helper moves the key into mcp-headers.js" : `take it out of ${held.join(", ")} first`}`);
   }
   const keyUse = pickKeyUse(base, answers, entry, inventory, context, out);
+  const endsCursorOnly = isCursorOnly(cursor.clients);
+  const app = endsCursorOnly ? { app: "cursor" } : {};
   if (route.authMode === "oauth" || route.keyless === "oauth" && !answers.wantToken)
-    out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot });
+    out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope, ...app } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot, ...app });
   if (row.dangerous && row.dangerous.length) out.dangerous.push({ row: row.id, name, tools: row.dangerous });
-  out.expect.push({ kind: "mcp", row: row.id, name, scope, route: base.routeId });
-  return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, context, out);
+  out.expect.push({ kind: "mcp", row: row.id, name, scope, route: base.routeId, ...app });
+  const fetchForCursor = endsCursorOnly ? cursorFetch(base, entry, inventory, catalog) : null;
+  return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, fetchForCursor, context, out);
 }
 
 // scripts/plan/change.ts
@@ -10111,7 +10166,11 @@ function planRemove(removeAnswer, inventory, context, catalog, out) {
   const key = keyOf("mcp", name, scope);
   if (staying.includes("cursor")) {
     if (!row) return refuse(out, `remove: '${name}' runs ${registration.retiredRow}, which the catalog retired - remove it from both apps`);
+    const signIns = out.oauth.length;
+    const planned = out.steps.length;
     const stop = planMcp(row, { target: { name, scope }, clients: staying }, inventory, context, catalog, out);
+    out.oauth.splice(signIns);
+    out.steps.splice(planned, out.steps.length, ...out.steps.slice(planned).filter((step) => step.op !== "fetch"));
     const at2 = stop ? out.errors.lastIndexOf(stop.stop) : -1;
     if (stop && at2 >= 0) out.errors[at2] = `remove: '${name}' from Claude Code, kept in Cursor - ${stop.stop}`;
     return stop;
@@ -10449,12 +10508,14 @@ function applyUpdates(context, ids, out, { tmp, log: rawLog = console.log, input
     last.delete(`${jobStep.name}~${jobStep.scope}`);
     last.set(`${jobStep.name}~${jobStep.scope}`, jobStep);
   }
-  const job = fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob2) => fetchJob2.check))]);
+  const restarting = result.applied.filter((id) => !id.startsWith("helper:") && !id.startsWith("upgrade:") && input[id] !== "declined");
+  const apps = restartApps(restarting, out.offers, applying.restart);
+  const job = fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob2) => fetchJob2.check))], apps);
   if (job.fetch.length) {
     result.fetchFile = writeJob(path42.join(dir, "fetch.json"), job);
     log("", ...nextLines(result.fetchFile, job));
   }
-  if (result.applied.some((id) => !id.startsWith("helper:") && !id.startsWith("upgrade:") && input[id] !== "declined") || applying.restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? " - after the fetch reports" : ""}.`);
+  if (apps.length) log("", restartLine(apps, `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? " - after the fetch reports" : ""}.`, Boolean(result.fetchFile)));
   if (result.applied.some((id) => PLUGIN_KEY_PREFIXES.some((prefix) => id.startsWith(`plugin:${prefix}`)))) log("", "The new alfred-tools version may bring its own New ways to pass data, and they run only from the new code - run /alfred-tools:update again after the restart.");
   return result;
 }

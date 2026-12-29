@@ -144,7 +144,7 @@ test('another server under that name recommends Keep', () => {
     assert.strictEqual(q.options[0]!.label, "Keep Cursor's own (Recommended)");
     assert.strictEqual(q.options[1]!.label, "Replace it with the plugin's");
     assert.deepStrictEqual(Object.values(answers), ['keep', 'replace']);
-    assert.match(q.options[0]!.description, /^serena is set up for Claude Code only/);
+    assert.match(q.options[0]!.description, /^Cursor's entry stays as it is, and the plugin's serena is not set up for Cursor$/);
 });
 
 test('a plan that sets a server up for Cursor writes one cursor-write per file, after the list-write, before from the lists', () => {

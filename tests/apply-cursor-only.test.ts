@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { assertTrue, cursorFileOf, applyIn, cursorHeld, familyOfScope, holds, inWorld, listed, listOf, planReal, registered, rootsOf, stopAtEveryStep, USER_ENTRY } from './cursor-only-helpers.ts';
 import { present, writeJson } from './helpers.ts';
+import { apply } from '../scripts/apply/run.ts';
+import { runFetchJob } from '../scripts/apply/fetch.ts';
+import { renderPlan } from '../scripts/plan/render.ts';
 import type { Answers, PickAnswer, Plan } from '../scripts/plan/types.ts';
 import type { World } from './types.ts';
 
@@ -164,4 +167,91 @@ test('a stopped root change makes no list at the new root before the old one mov
     assert.ok(report.failed, text);
     assert.ok(!fs.existsSync(path.join(next, 'mcps.json')));
     assertTrue(w, 'the old list stays');
+}));
+
+// ---- after the apply (spec D7, AC8) -----------------------------------------------------------------------------------
+
+const installIn = (picks: Record<string, PickAnswer>): Answers => ({ picks, clients: CURSOR });
+// the apply as the command runs it: with a fetch file for the fetch steps
+const applyFetching = (w: World, planned: Plan) =>
+{
+    const lines: string[] = [];
+    const report = apply(planned, { env: w.env, tmp: path.join(w.dir, 'tmp'), log: (...parts) => lines.push(parts.join(' ')) });
+    return { report, lines, text: lines.join('\n') };
+};
+const C7 = installIn({ context7: { route: 'remote', name: 'c7' } });
+const MEMORY = installIn({ memory: { name: 'mem' } });
+const NO_CLAUDE = /Restart Claude Code|\/mcp(?![.\w-])|trust|~\/\.claude\.json/;
+
+test('read-back looks a Cursor-only server up in Cursor\'s file', inWorld((w) =>
+{
+    const planned = planReal(w, C7);
+    const { report, text } = applyIn(w, planned);
+    assert.strictEqual(report.failed, null, text);
+    assert.ok(text.split('\n').includes('  ok  c7 - project scope, remote route, in Cursor'), text);
+    writeJson(cursorFileOf(w, 'project'), { mcpServers: {} });
+    const gone = applyIn(w, planned, planned.steps.filter((step) => step.op !== 'cursor-write'));
+    assert.match(gone.text, /^ {2}MISSING c7 - project scope, .* route, in Cursor$/m);
+}));
+
+test('a second install reads back the Cursor-only server it left as it is', inWorld((w) =>
+{
+    const github: PickAnswer = { route: 'local', name: 'gh' };
+    applyAll(w, planReal(w, installIn({ github })));
+    const { report, text } = applyIn(w, planReal(w, installIn({ github, memory: { name: 'mem' } })));
+    assert.strictEqual(report.failed, null, text);
+    assert.match(text, /^ {2}ok {2}gh - user scope, local route, in Cursor$/m);
+    assert.match(text, /^ {2}ok {2}mem - project scope, .* route, in Cursor$/m);
+}));
+
+test('the apply hands a Cursor-only server\'s fetch on once Cursor holds it', inWorld((w) =>
+{
+    const planned = planReal(w, MEMORY);
+    const { report, lines, text } = applyFetching(w, planned);
+    assert.strictEqual(report.failed, null, text);
+    assert.deepStrictEqual(report.fetch?.fetch.map((step) => [step.name, step.app, step.scope]), [['mem', 'cursor', 'project']]);
+    assert.deepStrictEqual(report.fetch?.apps, CURSOR);
+    assert.deepStrictEqual(report.fetch?.check, []);
+    assert.ok(lines.at(-1)?.trim().startsWith('After the fetch reports, restart Cursor'), text);
+}));
+
+test('a failed cursor-write hands no fetch on', inWorld((w) =>
+{
+    const planned = planReal(w, MEMORY);
+    writeJson(cursorFileOf(w, 'project'), []);
+    const { report, text } = applyFetching(w, planned);
+    assert.ok(report.failed, text);
+    assert.deepStrictEqual(report.fetch?.fetch, []);
+}));
+
+test('no line of a Cursor-only plan, apply and fetch sends the user to Claude Code', inWorld(async (w) =>
+{
+    const planned = planReal(w, installIn({ memory: { name: 'mem' }, context7: { route: 'remote', name: 'c7', token: true }, atlassian: { token: false } }));
+    const { report, text } = applyFetching(w, planned);
+    assert.strictEqual(report.failed, null, text);
+    const lines: string[] = [];
+    const job = present(report.fetch, 'the fetch job');
+    await runFetchJob(job, { env: w.env, runFetch: () => ({ status: 0 }), start: async () => ({ ok: true, ms: 1 }), log: (...parts) => lines.push(parts.join(' ')) });
+    for (const output of [renderPlan(planned), text, lines.join('\n')]) assert.doesNotMatch(output, NO_CLAUDE);
+    assert.strictEqual(lines.at(-1)?.trim(), 'Done. Restart Cursor, and approve the server when it asks.');
+}));
+
+test('removing a shared sign-in from Claude Code offers no sign-in and starts nothing', inWorld((w) =>
+{
+    writeJson(path.join(w.project, '.mcp.json'), { mcpServers: {} });
+    for (const root of Object.values(rootsOf(w)))
+    {
+        fs.mkdirSync(root, { recursive: true });
+        fs.writeFileSync(path.join(root, ['.mcps', 'secrets'].join('-')), 'ATLASSIAN_CLIENT_NAME=Ann\n');
+    }
+    applyAll(w, planReal(w, { picks: { atlassian: { name: 's1', token: false } }, clients: BOTH }));
+    const planned = planReal(w, { remove: [{ kind: 'mcp', name: 's1', scope: 'project', clients: CLAUDE }] });
+    assert.deepStrictEqual(planned.oauth, []);
+    assert.deepStrictEqual(planned.steps.filter((step) => step.op === 'fetch'), []);
+    assert.doesNotMatch(renderPlan(planned), /^OAuth: /m);
+    const { report, text } = applyFetching(w, planned);
+    assert.strictEqual(report.failed, null, text);
+    assert.deepStrictEqual(report.fetch?.fetch, []);
+    // Claude Code held it until now: it restarts to drop it
+    assert.match(text, /Restart Claude Code.* Restart Cursor, and approve the server when it asks\./);
 }));

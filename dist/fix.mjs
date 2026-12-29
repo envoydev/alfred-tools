@@ -2495,6 +2495,10 @@ function readCursor(file) {
   if (!isCursorDoc(doc)) return { state: "shape", doc: null, lineEnd };
   return { state: "ok", doc, servers: serversIn2(doc), lineEnd, text };
 }
+function cursorEntryOf(name, scope, place) {
+  const read2 = readCursor(fileFor(familyOf(scope), place));
+  return read2.state === "ok" && Object.hasOwn(read2.servers, name) ? read2.servers[name] : void 0;
+}
 function refusal(read2) {
   if (read2.state === "symlink") return "is a symbolic link - alfred-tools writes no file through a link; replace it with the file itself";
   if (read2.state === "bad") return read2.error ? `cannot be read (${read2.error})` : "is not JSON (Cursor reads comments and trailing commas, alfred-tools does not) - remove them, then run the command again";
@@ -3103,6 +3107,48 @@ function planNote(entry, context = {}) {
   return `serena's settings at ${file}: base_modes: [] after its first start, so its manual names only the tools it has; ${FOLDER_KEY} puts each project's .serena folder under ${home}/projects`;
 }
 
+// scripts/plan/start-timeout-constants.ts
+var START_TIMEOUT = { name: "MCP_TIMEOUT", value: "90000" };
+var SETTINGS_ENV_KEY = "env";
+var START_TIMEOUT_WORDS = { effect: "gives a server 90 s to start", reason: "npx asks the npm registry first" };
+
+// scripts/plan/constants.ts
+var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
+var CUTOFF_ENV = "npm_config_before";
+var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
+var CURSOR_RESTART = "Restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_AFTER_FETCH = "After the fetch reports, restart Cursor, and approve the server when it asks.";
+
+// scripts/plan/record-constants.ts
+var WALK_QUESTION = { settings: "settings", clients: "clients" };
+var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings]: "Settings" };
+
+// scripts/plan/required.ts
+function required(value, missing) {
+  if (value === null || value === void 0) throw new Error(missing);
+  return value;
+}
+
+// scripts/plan/asks-keys.ts
+var markFirst = (options) => options.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ""}` }));
+var PARENT_HELPER_IN_CHILD = false;
+
+// scripts/plan/render.ts
+function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
+  if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
+  return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
+}
+function appsWritten(steps) {
+  const claude = steps.some((step) => step.op.startsWith("mcp-"));
+  const cursor = steps.some((step) => step.op === "cursor-write");
+  return [...claude ? ["claude"] : [], ...cursor ? ["cursor"] : []];
+}
+function restartLine(apps, claudeText, afterFetch = false) {
+  if (!apps.includes("cursor")) return claudeText;
+  const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+  return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+}
+
 // scripts/apply/constants.ts
 var GITIGNORE_ALL = "*\n";
 var COMMONJS_PACKAGE_JSON = '{"type":"commonjs"}\n';
@@ -3110,7 +3156,7 @@ var ROLLBACK_FILE = "rollback.json";
 
 // scripts/apply/fetch.ts
 var VERSION = 1;
-var fetchJob = (project, fetch, check) => ({ version: VERSION, project, fetch, check: [...new Set(check)] });
+var fetchJob = (project, fetch, check, apps) => ({ version: VERSION, project, fetch, check: [...new Set(check)], ...apps?.length ? { apps } : {} });
 function writeJob(file, job, { append = false } = {}) {
   fs15.mkdirSync(path20.dirname(file), { recursive: true });
   const read2 = append && fs15.existsSync(file) ? JSON.parse(fs15.readFileSync(file, "utf8")) : null;
@@ -3119,14 +3165,20 @@ function writeJob(file, job, { append = false } = {}) {
     const keptStep = maskCredentials({ args: step.argv, env: step.env }, null);
     return { ...step, argv: keptStep.args, env: keptStep.env };
   });
-  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])] } : { ...job, fetch };
+  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])], ...joinedApps(prior, job) } : { ...job, fetch };
   fs15.writeFileSync(file, `${JSON.stringify(out, null, 2)}
 `);
   return file;
 }
+function joinedApps(prior, job) {
+  const before = prior["apps"];
+  if (!Array.isArray(before) && !job.apps) return {};
+  const appsOfPrior = Array.isArray(before) ? before.filter((app) => typeof app === "string") : ["claude"];
+  return { apps: [.../* @__PURE__ */ new Set([...appsOfPrior, ...job.apps ?? ["claude"]])] };
+}
 var nextLines = (file, job) => [
   `Fetch next, in the background (a first download can take minutes): ${file}`,
-  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once, then reports the status of ${job.check.join(", ")} (claude mcp get)`
+  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once${job.check.length ? `, then reports the status of ${job.check.join(", ")} (claude mcp get)` : ""}`
 ];
 function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }) {
   if (names.length) log("", "Status, from the CLI:");
@@ -3137,17 +3189,6 @@ function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }
     log(`  ${name}: ${out}`);
     return { name, out, issue: lines.find((line) => /^Issue:/i.test(line)) || null };
   });
-}
-
-// scripts/plan/start-timeout-constants.ts
-var START_TIMEOUT = { name: "MCP_TIMEOUT", value: "90000" };
-var SETTINGS_ENV_KEY = "env";
-var START_TIMEOUT_WORDS = { effect: "gives a server 90 s to start", reason: "npx asks the npm registry first" };
-
-// scripts/plan/render.ts
-function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
-  if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
-  return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
 }
 
 // scripts/mcps-list/mcp-order.ts
@@ -3890,6 +3931,7 @@ function cursorLacks({ file, name, entry }, context) {
   const read2 = readCursor(file);
   return read2.state === "ok" && deepEqual(read2.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
 }
+var cursorPlace = (project, env) => ({ platform: process.platform, project, env });
 function runStep(step, context, call) {
   switch (step.op) {
     case "ensure-dir": {
@@ -4022,12 +4064,17 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   }
   const builtInventory = buildInventory({ project, env });
   for (const expected2 of plan.expect || []) {
+    if (expected2.app === "cursor") {
+      const found = cursorEntryOf(expected2.name, expected2.scope, cursorPlace(project, env)) !== void 0;
+      report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found, route: found ? expected2.route : null, row: null, app: "cursor" });
+      continue;
+    }
     const got = builtInventory.registrations.find((registration) => registration.name === expected2.name && registration.scope === expected2.scope);
     report.readback.push({ kind: "mcp", name: expected2.name, scope: expected2.scope, expectedRoute: expected2.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
   if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
-    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
+    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}${readbackEntry.app === "cursor" ? ", in Cursor" : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
   const written = plan.steps.flatMap((planStep, i) => {
     if (!done.has(i + 1)) return [];
@@ -4039,8 +4086,13 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   const scopeOf = new Map(written.map((endpoint) => [endpoint.name, endpoint.scope]));
   const reconnect = (plan.reconnect || []).filter((reconnectEntry) => scopeOf.has(reconnectEntry.name));
   const now = new Set(reconnect.map((reconnectEntry) => reconnectEntry.name));
-  const toFetch = report.toFetch.filter((fetchStep2) => scopeOf.has(fetchStep2.name)).map((fetchStep2) => ({ ...fetchStep2, scope: scopeOf.get(fetchStep2.name) }));
-  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh);
+  const toFetch = report.toFetch.flatMap((fetchStep2) => {
+    if (fetchStep2.app === "cursor")
+      return fetchStep2.scope && report.cursorFiles.has(fileFor(familyOf(fetchStep2.scope), cursorPlace(project, env))) ? [fetchStep2] : [];
+    return scopeOf.has(fetchStep2.name) ? [{ ...fetchStep2, scope: scopeOf.get(fetchStep2.name) }] : [];
+  });
+  const apps = appsWritten(report.applied);
+  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh, apps);
   let statuses = [];
   if (!report.fetch.fetch.length) statuses = serverStatus(fresh, { cwd: project, env, runCli, log });
   else {
@@ -4051,7 +4103,10 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) {
+    const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`;
+    log("", restartLine(apps, claudeText, Boolean(report.fetchFile)));
+  }
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;
@@ -5311,12 +5366,6 @@ function rootIgnoreFix(finding2) {
 // scripts/fix/helper-foreign.ts
 import path32 from "node:path";
 
-// scripts/plan/required.ts
-function required(value, missing) {
-  if (value === null || value === void 0) throw new Error(missing);
-  return value;
-}
-
 // scripts/plan/cursor-only-lists.ts
 function keyParts(key) {
   const cut = key.lastIndexOf("~");
@@ -5679,11 +5728,6 @@ import fs30 from "node:fs";
 
 // scripts/plan/cursor-steps.ts
 import fs28 from "node:fs";
-
-// scripts/plan/constants.ts
-var CHILD_FOLDER_REMEDY = "start a session in the folder that holds `.mcp.json`, or move the server to Global with configure";
-var CUTOFF_ENV = "npm_config_before";
-var PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
 
 // scripts/plan/behind-copy.ts
 function pinOf(argument) {
@@ -6081,14 +6125,6 @@ function repairTailWith(reads, inventory, context, regSteps, { refresh = [], rep
 // scripts/plan/settings-guards.ts
 import path31 from "node:path";
 
-// scripts/plan/record-constants.ts
-var WALK_QUESTION = { settings: "settings", clients: "clients" };
-var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings]: "Settings" };
-
-// scripts/plan/asks-keys.ts
-var markFirst = (options) => options.map((option, i) => ({ ...option, label: `${option.label}${i === 0 ? RECOMMENDED_SUFFIX : ""}` }));
-var PARENT_HELPER_IN_CHILD = false;
-
 // scripts/plan/read-guard-constants.ts
 var CONFIG_DIR_NAME = ".claude";
 var SETTINGS_FILE = "settings.json";
@@ -6245,7 +6281,7 @@ function launcherForm(route, keyName, place, inner) {
 }
 
 // scripts/plan/root-files.ts
-function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data }) {
+function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data, cursorOnly }) {
   const pathApi = pathFor(context.platform);
   const rootOf2 = (family2) => context.roots?.[family2] || void 0;
   const holder = (filePath) => {
@@ -6257,8 +6293,8 @@ function useRoots(context, scope, { helper: helper2, bridge, serenaContext, excl
   };
   const family = familyOf(scope);
   const root2 = rootOf2(family);
-  if (helper2 && root2) context.uses.push({ family, root: root2, helper: true, bridge: Boolean(bridge), committed: scope === "project" });
-  if (serenaContext && root2) context.uses.push({ family, root: root2, serenaContext, committed: scope === "project" });
+  if (helper2 && root2) context.uses.push({ family, root: root2, helper: true, bridge: Boolean(bridge), committed: scope === "project", ...cursorOnly ? { cursorOnly } : {} });
+  if (serenaContext && root2) context.uses.push({ family, root: root2, serenaContext, committed: scope === "project", ...cursorOnly ? { cursorOnly } : {} });
   if (exclude && root2) context.uses.push({ family, root: root2, exclude, committed: scope === "project" });
   const keyHolder = holder(keyFile);
   if (keyHolder && keyFile && typeof keyName === "string") context.uses.push({ ...keyHolder, key: { file: keyFile, name: keyName, names: keyNames || [keyName] } });
@@ -6275,6 +6311,8 @@ function fileSteps(inventory, context, out, regSteps = []) {
       const rootWrite = byRoot.get(rootUse.root) || { family, root: rootUse.root, helper: false, bridge: false, serenaContext: /* @__PURE__ */ new Set(), exclude: null, keys: /* @__PURE__ */ new Map() };
       byRoot.set(rootUse.root, rootWrite);
       if (rootUse.helper) rootWrite.helper = true;
+      if (rootUse.helper && !rootUse.cursorOnly) rootWrite.helperForClaude = true;
+      if (rootUse.serenaContext && !rootUse.cursorOnly) rootWrite.contextForClaude = true;
       if (rootUse.bridge) rootWrite.bridge = true;
       if (rootUse.serenaContext) rootWrite.serenaContext.add(rootUse.serenaContext);
       if (rootUse.exclude) rootWrite.exclude = rootUse.exclude;
@@ -6301,9 +6339,10 @@ function fileSteps(inventory, context, out, regSteps = []) {
       out.notes.push(`${rootWrite.root}: ${gap.reason} - ${gap.excluded ? `a .gitignore above excludes ${rootWrite.root}: remove that line (git check-ignore -v ${rootWrite.root} names it)` : "/alfred-tools:fix (root-ignore) covers it"}`);
     if (rootWrite.helper) {
       const { state } = helperState(pathApi.join(rootWrite.root, FILES.helper), exists2);
-      if (state === "absent" || state === "lower")
-        helpers.push({ op: "write-helper", path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which reads a hosted key from .mcps-secrets each time Claude Code connects` });
-      else if (state === "higher") out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
+      if (state === "absent" || state === "lower") {
+        const reader = rootWrite.helperForClaude ? "reads a hosted key from .mcps-secrets each time Claude Code connects" : "mcp-bridge.js reads .mcps-secrets through each time the server starts";
+        helpers.push({ op: "write-helper", path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which ${reader}` });
+      } else if (state === "higher") out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
       else if (state === "edited") out.notes.push(`mcp-headers.js in ${rootWrite.root} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
     }
     if (rootWrite.bridge) {
@@ -6316,7 +6355,7 @@ function fileSteps(inventory, context, out, regSteps = []) {
     for (const folder of rootWrite.serenaContext) {
       const { state } = shippedState("serenaContext", pathApi.join(folder, FILES.serenaContext), exists2);
       if (state === "absent" || state === "lower")
-        helpers.push({ op: "write-serena-context", path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in Claude Code and Cursor` });
+        helpers.push({ op: "write-serena-context", path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in ${rootWrite.contextForClaude ? "Claude Code and Cursor" : "Cursor"}` });
       else if (state === "higher") out.notes.push(`serena-context.yml in ${folder} is newer than this plugin - update alfred-tools`);
       else if (state === "edited") out.notes.push(`serena-context.yml in ${folder} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
     }
@@ -7638,8 +7677,8 @@ var CURSOR_ONLY = { label: "Cursor only", description: "each server is written t
 
 // scripts/plan/asks-other.ts
 function cursorNameQuestion({ file, name, sameRow }) {
-  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the same entry as Claude Code; the old one is dropped, not saved", value: "replace" };
-  const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: "keep" };
+  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the plugin's entry; the old one is dropped, not saved", value: "replace" };
+  const keep = { label: "Keep Cursor's own", description: `Cursor's entry stays as it is, and the plugin's ${name} is not set up for Cursor`, value: "keep" };
   const options = markFirst(sameRow ? [replace, keep] : [keep, replace]);
   return {
     question: { id: `cursor-name-${name}@${file}`, header: "Cursor", multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options.map(({ label, description }) => ({ label, description })) },
@@ -7720,7 +7759,7 @@ var STATIC = {
   ] },
   signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
     { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
+    { label: "At the next session start", description: "its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after" }
   ] },
   fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
     { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },

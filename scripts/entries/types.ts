@@ -147,6 +147,8 @@ export interface FetchStep
     argv: string[];
     env: Record<string, string>;
     why: string;
+    app?: 'cursor'; // the entry started is Cursor's alone (stored - do not rename)
+    scope?: string | undefined; // set with `app`: the scope whose Cursor file holds it
 }
 
 // A row's default data folder: a root (and alfred-code's, when on disk), or a question to put.

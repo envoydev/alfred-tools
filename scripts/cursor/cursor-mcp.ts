@@ -20,6 +20,7 @@ import * as kept from '../core/kept.ts';
 import * as keys from '../keys/keys.ts';
 import { load } from '../catalog/catalog.ts';
 import { matchesFingerprint } from '../inventory/fingerprint.ts';
+import { familyOf } from '../entries/locations.ts';
 import { FAMILIES, FILES } from '../roots/roots.ts';
 import { CLAUDE_ONLY_KEYS, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
 import type { Env, Outcome, ServerEntry, ServerMap } from '../core/types.ts';
@@ -58,6 +59,13 @@ export function readCursor(file: string): CursorRead
     catch { return { state: 'bad', doc: null, lineEnd: lineEnd }; }
     if (!isCursorDoc(doc)) return { state: 'shape', doc: null, lineEnd: lineEnd };
     return { state: 'ok', doc, servers: serversIn(doc), lineEnd: lineEnd, text };
+}
+
+// The entry Cursor's file of the scope's family holds under `name`, or undefined.
+export function cursorEntryOf(name: string, scope: string, place: CursorPlace): ServerEntry | undefined
+{
+    const read = readCursor(fileFor(familyOf(scope), place));
+    return read.state === 'ok' && Object.hasOwn(read.servers, name) ? read.servers[name] : undefined;
 }
 
 // Why a file is left as it is, or null when it can be written.

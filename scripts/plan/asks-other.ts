@@ -141,8 +141,8 @@ export function removeQuestions(inventory: Inventory, catalog: Catalog): RemoveA
 // workspace member's file can hold the name.
 export function cursorNameQuestion({ file, name, sameRow }: Taken): Asked<string>
 {
-    const replace = { label: "Replace it with the plugin's", description: 'Cursor gets the same entry as Claude Code; the old one is dropped, not saved', value: 'replace' };
-    const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: 'keep' };
+    const replace = { label: "Replace it with the plugin's", description: 'Cursor gets the plugin\'s entry; the old one is dropped, not saved', value: 'replace' };
+    const keep = { label: "Keep Cursor's own", description: `Cursor's entry stays as it is, and the plugin's ${name} is not set up for Cursor`, value: 'keep' };
     const options = markFirst(sameRow ? [replace, keep] : [keep, replace]);
     return {
         question: { id: `cursor-name-${name}@${file}`, header: 'Cursor', multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options.map(({ label, description }) => ({ label, description })) },
@@ -273,7 +273,7 @@ export const STATIC = {
         { label: 'From Cursor', description: 'the server stays in Claude Code' } ] },
     signInNow: { id: 'sign-in-now', header: 'Sign in', multiSelect: false, question: 'Sign in to the new server now?', options: [
         { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: 'opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor' },
-        { label: 'At the next session start', description: 'its first start then opens the browser inside Claude Code\'s 30-second limit, and /mcp reconnects it after' } ] },
+        { label: 'At the next session start', description: 'its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after' } ] },
     fixOffer: { id: 'fix-offer', header: 'Fix', multiSelect: false, question: 'Apply the fixes found?', options: [
         { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: 'apply every fix listed that can be applied' },
         { label: 'Pick which', description: 'choose among them' },

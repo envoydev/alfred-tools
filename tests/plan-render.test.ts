@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { plan } from '../scripts/plan/plan.ts';
-import { renderPlan } from '../scripts/plan/render.ts';
+import { renderPlan, restartLine, appsWritten } from '../scripts/plan/render.ts';
 import { inv, MAC } from './record-helpers.ts';
 import { pickOne, planOptions } from './plan-helpers.ts';
 import type { Plan } from '../scripts/plan/types.ts';
@@ -29,4 +29,47 @@ test('a key line of a filled key ends in Filled and says nothing of a missing va
     const line = keyLineOf(filled);
     assert.ok(line.endsWith('The key is never printed. Filled.'), line);
     assert.ok(!line.includes('Not filled yet'), line);
+});
+
+// ---- after the apply (spec D7) -----------------------------------------------------------------------------------------
+
+const CURSOR_LINE = 'Restart Cursor, and approve the server when it asks.';
+const AFTER_FETCH_LINE = 'After the fetch reports, restart Cursor, and approve the server when it asks.';
+
+test('restartLine gives the caller\'s text for Claude Code, Cursor\'s sentence for Cursor, and both for both', () => {
+    assert.strictEqual(restartLine(['claude'], 'Claude text.'), 'Claude text.');
+    assert.strictEqual(restartLine(['claude'], 'Claude text.', true), 'Claude text.');
+    assert.strictEqual(restartLine([], 'Claude text.'), 'Claude text.');
+    assert.strictEqual(restartLine(['cursor'], 'Claude text.'), CURSOR_LINE);
+    assert.strictEqual(restartLine(['cursor'], 'Claude text.', true), AFTER_FETCH_LINE);
+    assert.strictEqual(restartLine(['claude', 'cursor'], 'Claude text.'), `Claude text. ${CURSOR_LINE}`);
+    assert.strictEqual(restartLine(['claude', 'cursor'], 'Claude text.', true), `Claude text. ${AFTER_FETCH_LINE}`);
+});
+
+test('appsWritten counts Claude Code for a registration step and Cursor for a cursor-write', () => {
+    assert.deepStrictEqual(appsWritten([{ op: 'list-write' }]), []);
+    assert.deepStrictEqual(appsWritten([{ op: 'mcp-remove' }]), ['claude']);
+    assert.deepStrictEqual(appsWritten([{ op: 'cursor-write' }]), ['cursor']);
+    assert.deepStrictEqual(appsWritten([{ op: 'cursor-write' }, { op: 'mcp-add' }, { op: 'mcp-move' }]), ['claude', 'cursor']);
+});
+
+const forCursorOnly = (row: string, pick = {}): Plan => plan(inv(MAC), { ...pickOne(row, pick), clients: ['cursor'] }, planOptions('/Users/me'));
+const oauthLineOf = (made: Plan): string => renderPlan(made).split('\n').find((line) => line.startsWith('OAuth: ')) ?? '';
+
+test('the plan names Cursor: its apps line, and the sign-in line of a Cursor-only sign-in', () => {
+    const made = forCursorOnly('atlassian', { token: false });
+    assert.deepStrictEqual(made.errors, []);
+    assert.ok(renderPlan(made).split('\n').includes('Apps: Cursor'), renderPlan(made));
+    const line = oauthLineOf(made);
+    assert.ok(line.includes('in Cursor') && !line.includes('Claude Code'), line);
+    const sentry = oauthLineOf(forCursorOnly('sentry', { token: false }));
+    assert.ok(sentry.includes('in Cursor') && !sentry.includes('Claude Code'), sentry);
+});
+
+test('a root\'s helper needed for Cursor alone is not explained by Claude Code connecting', () => {
+    const only = renderPlan(forCursorOnly('context7', { route: 'remote', token: true }));
+    assert.ok(only.includes('mcp-headers.js'), only);
+    assert.ok(!/each time Claude Code connects/.test(only), only);
+    const both = renderPlan(plan(inv(MAC), { ...pickOne('context7', { route: 'remote', token: true }), clients: ['claude', 'cursor'] }, planOptions('/Users/me')));
+    assert.ok(both.includes('which reads a hosted key from .mcps-secrets each time Claude Code connects'), both);
 });

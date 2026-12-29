@@ -5,6 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import * as account from '../core/account.ts';
+import { cursorEntryOf } from '../cursor/cursor-mcp.ts';
 import { shimOfLaunch, spawnArgs } from '../core/cmd-line.ts';
 import { isCurrentSignIn, signInParts } from '../entries/sign-in.ts';
 import { watchAuthorize } from './authorize-link.ts';
@@ -91,7 +92,8 @@ export const realRun: SignInRun = (command, args, { cwd, env, timeoutMs }, onStd
 // 'signed in', or why not. Exit 0 and a sign-in stored for the entry's URL are both needed.
 export async function signIn(name: string, scope: string, { env, run, project = process.cwd(), print = () => {} }: SignInOptions): Promise<SignInResult>
 {
-    const entry = account.readRegistration(name, scope, project, env);
+    // a Cursor-only server has no registration: its entry is the one in Cursor's file
+    const entry = account.readRegistration(name, scope, project, env) ?? cursorEntryOf(name, scope, { platform: process.platform, project, env });
     if (!entry) return { ok: false, line: `no server '${name}' at ${scope} scope` };
     const launch = signInCommand(entry, process.platform);
     const parts = signInParts(entry);

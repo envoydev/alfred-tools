@@ -1,6 +1,446 @@
 #!/usr/bin/env node
 // Built from the TypeScript in scripts/ by npm run build - do not edit.
 import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+}) : x)(function(x) {
+  if (typeof require !== "undefined") return require.apply(this, arguments);
+  throw Error('Dynamic require of "' + x + '" is not supported');
+});
+var __commonJS = (cb, mod) => function __require2() {
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// scripts/copied/mcp-headers.js
+var require_mcp_headers = __commonJS({
+  "scripts/copied/mcp-headers.js"(exports, module) {
+    "use strict";
+    var fs5 = __require("node:fs");
+    var os2 = __require("node:os");
+    var path10 = __require("node:path");
+    var crypto2 = __require("node:crypto");
+    var HELPER_VERSION2 = 7;
+    var SECRETS2 = ".mcps-secrets";
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var SCHEME_RULE = /^[!-~]+$/;
+    var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
+    var FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
+    var USAGE2 = "mcp-headers: usage: node mcp-headers.js <NAME> <SCHEME> [<root>] [--header NAME=VAR | --header NAME:value]...";
+    var LINE2 = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
+    var COMMENT = /^\s*(?:[#;]|$)/;
+    var unquote = (raw) => {
+      const q = /^\s*(["'])(.*?)\1(?:\s+#.*)?\s*$/.exec(raw);
+      return q ? q[2] : raw.replace(/\s+#.*$/, "").trim();
+    };
+    function readDotenv2(file) {
+      let buf;
+      try {
+        buf = fs5.readFileSync(file);
+      } catch {
+        return null;
+      }
+      const text = buf[0] === 255 && buf[1] === 254 ? buf.subarray(2).toString("utf16le") : buf.toString("utf8").replace(/^﻿/, "");
+      const values = {};
+      for (const line of text.split(/\r?\n/)) {
+        if (COMMENT.test(line)) continue;
+        const m = LINE2.exec(line);
+        if (m) values[m[1]] = unquote(m[2]);
+      }
+      return values;
+    }
+    function chainOf(dir, extraRoot, home) {
+      const dirs = [dir, extraRoot, path10.join(home, ".alfred-tools"), path10.join(home, ".alfred")].filter(Boolean);
+      return [...new Set(dirs.map((d) => path10.join(d, SECRETS2)))];
+    }
+    var digestOf2 = (text) => crypto2.createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
+    function valueIn2(name, files) {
+      for (const file of files) {
+        const value = (readDotenv2(file) || {})[name];
+        if (value) return { value, file };
+      }
+      return null;
+    }
+    var authValue = (scheme, value) => `${scheme} ${scheme === "Basic" && value.includes(":") ? Buffer.from(value, "utf8").toString("base64") : value}`;
+    function parsePair(text) {
+      const at = text.search(/[=:]/);
+      if (at < 1) return null;
+      const header = text.slice(0, at);
+      const rest = text.slice(at + 1);
+      if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
+      if (text[at] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
+      return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
+    }
+    function parsePairs2(argv) {
+      let root2 = null;
+      const pairs = [];
+      for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === "--header") {
+          const pair = i + 1 < argv.length ? parsePair(argv[i + 1]) : null;
+          if (!pair) return { error: USAGE2 };
+          pairs.push(pair);
+          i++;
+        } else if (root2 === null) root2 = argv[i];
+        else return { error: USAGE2 };
+      }
+      return { root: root2, pairs };
+    }
+    function headers(argv, env) {
+      if (!env.CLAUDE_CODE_MCP_SERVER_NAME)
+        return { out: {}, note: "mcp-headers: prints a header only when Claude Code runs it as a headersHelper (CLAUDE_CODE_MCP_SERVER_NAME is unset) - no key file read" };
+      const [name, scheme] = argv;
+      if (!name || !NAME_RULE2.test(name) || !scheme || !SCHEME_RULE.test(scheme)) return { out: {}, note: USAGE2 };
+      const parsed = parsePairs2(argv.slice(2));
+      if ("error" in parsed) return { out: {}, note: parsed.error };
+      const { root: extraRoot, pairs } = parsed;
+      const home = env.HOME || env.USERPROFILE || os2.homedir();
+      const files = chainOf(__dirname, extraRoot ? path10.resolve(extraRoot) : null, home);
+      const found = valueIn2(name, files);
+      if (found) {
+        const out = { Authorization: authValue(scheme, found.value) };
+        for (const pair of pairs) {
+          const value = "var" in pair ? (valueIn2(pair.var, files) || {}).value : pair.value;
+          if (value) out[pair.header] = value;
+        }
+        return { out, note: null };
+      }
+      return { out: {}, note: `mcp-headers: no value for ${name} in ${files.join(", ")}` };
+    }
+    function main() {
+      let result;
+      try {
+        result = headers(process.argv.slice(2), process.env);
+      } catch {
+        result = { out: {}, note: "mcp-headers: could not read the key files" };
+      }
+      if (result.note) process.stderr.write(`${result.note.replace(/[\r\n]+/g, " ")}
+`);
+      process.stdout.write(`${JSON.stringify(result.out)}
+`);
+    }
+    if (__require.main === module) main();
+    module.exports = { HELPER_VERSION: HELPER_VERSION2, chainOf, digestOf: digestOf2, readDotenv: readDotenv2, valueIn: valueIn2, authValue, parsePairs: parsePairs2 };
+  }
+});
+
+// scripts/copied/mcp-bridge.js
+var require_mcp_bridge = __commonJS({
+  "scripts/copied/mcp-bridge.js"(exports, module) {
+    "use strict";
+    var fs5 = __require("node:fs");
+    var os2 = __require("node:os");
+    var path10 = __require("node:path");
+    var { spawn: spawn2 } = __require("node:child_process");
+    var BRIDGE_VERSION2 = 8;
+    var NEEDS_HELPER = 4;
+    var CREDENTIAL = /TOKEN|SECRET|PASSWORD|KEY|AUTH/i;
+    var NAME_RULE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var SCHEME_RULE = /^[!-~]+$/;
+    var PACKAGE_RULE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@[0-9A-Za-z][0-9A-Za-z.+-]*$/;
+    var HEADER_RULE = /^[A-Za-z0-9_-]+$/;
+    var FIXED_VALUE_RULE = /^[A-Za-z0-9_.,-]+$/;
+    var ENV_PREFIX = "PT_BRIDGE_H";
+    var SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+    var ARG_RULE = /^[A-Za-z0-9_./:@+,=${}-]+$/;
+    var CLIENT_FLAG = "--static-oauth-client-metadata";
+    var CLIENT_NAMELESS = '{"client_name":"","client_uri":"http://localhost","software_id":"","software_version":""}';
+    var CLIENT_NAMED = '{"client_name":"Claude Code","client_uri":"http://localhost","software_id":"","software_version":""}';
+    var CLIENT_NAMED_PATH = /\/api\/v4\/mcp\/?$/;
+    var PLACEHOLDER2 = /^\{([^{}?]*)(\?)?\}$/;
+    var USAGE2 = "usage: node mcp-bridge.js <url template> <KEY_NAME> <SCHEME> <package@version> [<root>] [--header NAME=VAR | --header NAME:value]...";
+    var PLAIN = "is not a plain name (letters, digits, _ . -)";
+    var RUN_FLAG = "--run";
+    var RUN_END = "--";
+    var RUN_PAIR2 = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z_][A-Za-z0-9_]*)(\?)?$/;
+    var RESERVED_ENV = /^PT_BRIDGE_/;
+    var SECRETS2 = ".mcps-secrets";
+    var RUN_USAGE = "usage: node mcp-bridge.js --run <ENV>=<KEY_NAME>[?] [<root>] -- <command> [<args>...]";
+    var CLIENT_NAME_FLAG = "--client-name";
+    var CLIENT_NAME_USAGE = "usage: node mcp-bridge.js --client-name <KEY_NAME> [<root>] -- <command> [<args>...]";
+    var CLIENT_URI = "http://localhost";
+    var UNSAFE_NAME = /[&|<>^%!"\u0000-\u001f\u007f-\u009f]/g;
+    var EXIT = { usage: 2, failed: 1 };
+    function partsOf(template) {
+      if (typeof template !== "string") return null;
+      const m = /^(https?:\/\/[^/{}?#]+)((?:\/[^/]*)*)$/.exec(template);
+      if (!m) return null;
+      const segments = m[2] ? m[2].split("/").slice(1) : [];
+      if (segments.some((s) => !PLACEHOLDER2.test(s) && /[{}?#]/.test(s))) return null;
+      return { origin: m[1], segments };
+    }
+    function clientMetadataOf(url) {
+      return [CLIENT_FLAG, CLIENT_NAMED_PATH.test(String(url).split(/[?#]/)[0]) ? CLIENT_NAMED : CLIENT_NAMELESS];
+    }
+    function templateNames2(template) {
+      const parts = partsOf(template);
+      if (!parts) return null;
+      const names = [];
+      for (const [i, s] of parts.segments.entries()) {
+        const m = PLACEHOLDER2.exec(s);
+        if (!m) continue;
+        if (!NAME_RULE2.test(m[1])) return null;
+        if (m[2] && i !== parts.segments.length - 1) return null;
+        if (names.some((n) => n.name === m[1])) return null;
+        names.push({ name: m[1], optional: Boolean(m[2]) });
+      }
+      return names;
+    }
+    function fillTemplate(template, values) {
+      const parts = partsOf(template);
+      if (!parts || !templateNames2(template)) return { error: USAGE2 };
+      const out = [];
+      for (const s of parts.segments) {
+        const m = PLACEHOLDER2.exec(s);
+        if (!m) {
+          out.push(s);
+          continue;
+        }
+        const v = values[m[1]];
+        if (v === void 0 || v === "") {
+          if (m[2]) continue;
+          return { error: `no value for ${m[1]}` };
+        }
+        if (!SLUG.test(v)) return { error: `${m[1]} ${PLAIN}` };
+        out.push(v);
+      }
+      return { url: parts.origin + out.map((s) => `/${s}`).join("") };
+    }
+    function originAllowed(origin) {
+      let u;
+      try {
+        u = new URL(origin);
+      } catch {
+        return false;
+      }
+      return u.protocol === "https:" || u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+    }
+    function parsePair(text) {
+      const at = text.search(/[=:]/);
+      if (at < 1) return null;
+      const header = text.slice(0, at);
+      const rest = text.slice(at + 1);
+      if (!HEADER_RULE.test(header) || header.toLowerCase() === "authorization") return null;
+      if (text[at] === "=") return NAME_RULE2.test(rest) ? { header, var: rest } : null;
+      return FIXED_VALUE_RULE.test(rest) ? { header, value: rest } : null;
+    }
+    function parsePairs2(argv) {
+      let root2 = null;
+      const pairs = [];
+      for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === "--header") {
+          const pair = i + 1 < argv.length ? parsePair(argv[i + 1]) : null;
+          if (!pair) return null;
+          pairs.push(pair);
+          i++;
+        } else if (root2 === null) root2 = argv[i];
+        else return null;
+      }
+      return { root: root2, pairs };
+    }
+    function launch(argv, env, { dir, platform, helper: helper2 } = {}) {
+      const [template, keyName, scheme, pkg, ...extra] = argv;
+      if (!template || !keyName || !NAME_RULE2.test(keyName) || !scheme || !SCHEME_RULE.test(scheme) || !pkg || !PACKAGE_RULE.test(pkg)) return { error: USAGE2 };
+      const parsed = parsePairs2(extra);
+      if (!parsed) return { error: USAGE2 };
+      const { root: globalRoot, pairs } = parsed;
+      const names = templateNames2(template);
+      if (!names) return { error: USAGE2 };
+      if (!originAllowed(partsOf(template).origin)) return { error: "the URL template is not https - mcp-remote takes http only on 127.0.0.1 or localhost" };
+      const keyLike = names.find((n) => n.name === keyName || CREDENTIAL.test(n.name));
+      if (keyLike) return { error: `${keyLike.name} in the URL template names a key - a key never goes in a URL` };
+      const keyPair = pairs.find((p) => p.var === keyName);
+      if (keyPair) return { error: `${keyPair.var} in a --header pair is the key's name - a key never goes in another header` };
+      const h = helper2 || require_mcp_headers();
+      const home = env.HOME || env.USERPROFILE || os2.homedir();
+      const files = h.chainOf(dir, globalRoot ? path10.resolve(globalRoot) : null, home);
+      const key = h.valueIn(keyName, files);
+      if (!key) return { error: `no value for ${keyName} in ${files.join(", ")}` };
+      const nearest = (name) => {
+        for (const file of files) {
+          const all = h.readDotenv(file);
+          if (all && Object.hasOwn(all, name)) return all[name] ? { value: all[name], file } : null;
+        }
+        return null;
+      };
+      const values = {};
+      for (const n of names) {
+        const v = n.optional ? nearest(n.name) : h.valueIn(n.name, files);
+        if (!v) {
+          if (n.optional) continue;
+          return { error: `no value for ${n.name} in ${files.join(", ")}` };
+        }
+        if (!SLUG.test(v.value)) return { error: `${n.name} in ${v.file} ${PLAIN}` };
+        if (v.value === key.value) return { error: `${n.name} in ${v.file} holds the key's value - a key never goes in a URL` };
+        values[n.name] = v.value;
+      }
+      const filled = fillTemplate(template, values);
+      if (filled.error) return { error: filled.error };
+      const pairArgs = [];
+      const pairEnv = {};
+      for (const pair of pairs) {
+        if (!("var" in pair)) {
+          pairArgs.push("--header", `${pair.header}:${pair.value}`);
+          continue;
+        }
+        const v = h.valueIn(pair.var, files);
+        if (!v) continue;
+        if (v.value === key.value) return { error: `${pair.var} in ${v.file} holds the key's value - a key never goes in another header` };
+        const envName = `${ENV_PREFIX}${Object.keys(pairEnv).length + 1}`;
+        pairEnv[envName] = v.value;
+        pairArgs.push("--header", `${pair.header}:\${${envName}}`);
+      }
+      const tail = ["-y", pkg, filled.url, "--header", "Authorization:${PT_BRIDGE_AUTH}", ...pairArgs, "--transport", "http-only"];
+      if (tail.some((a) => !ARG_RULE.test(a))) return { error: USAGE2 };
+      tail.push(...clientMetadataOf(filled.url));
+      const win = platform === "win32";
+      return {
+        url: filled.url,
+        keyName,
+        keyFile: key.file,
+        names,
+        auth: h.authValue(scheme, key.value),
+        command: win ? env.ComSpec || "cmd.exe" : "npx",
+        args: win ? ["/d", "/c", "npx", ...tail] : tail,
+        childEnv: { ...env, ...pairEnv, PT_BRIDGE_AUTH: h.authValue(scheme, key.value) }
+      };
+    }
+    function runChain(dir, globalRoot) {
+      return [...new Set([dir, globalRoot].filter(Boolean).map((d) => path10.join(d, SECRETS2)))];
+    }
+    function parseRun(argv) {
+      const usage = { error: RUN_USAGE, code: EXIT.usage };
+      const pair = RUN_PAIR2.exec(argv[0] || "");
+      if (!pair || RESERVED_ENV.test(pair[1])) return usage;
+      const end = argv.indexOf(RUN_END);
+      if (end < 0) return usage;
+      const between = argv.slice(1, end);
+      const command = argv[end + 1];
+      if (between.length > 1 || !command) return usage;
+      return { envVar: pair[1], keyName: pair[2], optional: Boolean(pair[3]), globalRoot: between[0] || null, command, args: argv.slice(end + 2) };
+    }
+    function winLaunch(command, args, env, exists) {
+      const base = path10.win32.basename(command).toLowerCase();
+      const direct = base === "cmd" || base === "cmd.exe" || /\.(exe|com)$/.test(base);
+      const folders = String(env.PATH || env.Path || "").split(";").filter(Boolean);
+      if (direct || folders.some((folder) => [".exe", ".com"].some((ext) => exists(path10.win32.join(folder, command + ext))))) return { command, args };
+      return { command: env.ComSpec || "cmd.exe", args: ["/d", "/c", command, ...args] };
+    }
+    function runLaunch(argv, env, { dir, platform, helper: helper2, exists } = {}) {
+      const parsed = parseRun(argv);
+      if (parsed.error) return parsed;
+      const h = helper2 || require_mcp_headers();
+      const files = runChain(dir, parsed.globalRoot ? path10.resolve(parsed.globalRoot) : null);
+      const found = h.valueIn(parsed.keyName, files);
+      if (!found && !parsed.optional) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
+      const start = platform === "win32" ? winLaunch(parsed.command, parsed.args, env, exists || fs5.existsSync) : { command: parsed.command, args: parsed.args };
+      return {
+        ...start,
+        childEnv: found ? { ...env, [parsed.envVar]: found.value } : { ...env },
+        envVar: parsed.envVar,
+        keyName: parsed.keyName,
+        keyFile: found ? found.file : null,
+        startName: parsed.command
+      };
+    }
+    function cleanedName(name) {
+      return String(name).replace(UNSAFE_NAME, "").replace(/\s+/g, " ").trim();
+    }
+    function parseClientName(argv) {
+      const usage = { error: CLIENT_NAME_USAGE, code: EXIT.usage };
+      const keyName = argv[0];
+      if (!keyName || !NAME_RULE2.test(keyName) || CREDENTIAL.test(keyName)) return usage;
+      const end = argv.indexOf(RUN_END);
+      if (end < 0) return usage;
+      const between = argv.slice(1, end);
+      const command = argv[end + 1];
+      const args = argv.slice(end + 2);
+      if (between.length > 1 || !command || args.includes(CLIENT_FLAG)) return usage;
+      if (!args.every((a) => ARG_RULE.test(a))) return usage;
+      return { keyName, globalRoot: between[0] || null, command, args };
+    }
+    function clientNameLaunch(argv, env, { dir, platform, helper: helper2 } = {}) {
+      const parsed = parseClientName(argv);
+      if (parsed.error) return parsed;
+      const h = helper2 || require_mcp_headers();
+      const files = runChain(dir, parsed.globalRoot ? path10.resolve(parsed.globalRoot) : null);
+      const found = h.valueIn(parsed.keyName, files);
+      if (!found) return { error: `no value for ${parsed.keyName} in ${files.join(", ")}`, code: EXIT.failed };
+      const name = cleanedName(found.value);
+      if (!name) return { error: `${parsed.keyName} in ${found.file} holds no usable name - write your name there`, code: EXIT.failed };
+      const metadata = JSON.stringify({ client_name: name, client_uri: CLIENT_URI, software_id: "", software_version: "" });
+      const tail = [...parsed.args, CLIENT_FLAG, metadata];
+      const start = platform === "win32" ? winLaunch(parsed.command, tail, env, fs5.existsSync) : { command: parsed.command, args: tail };
+      return { ...start, childEnv: { ...env }, keyName: parsed.keyName, keyFile: found.file, startName: parsed.command };
+    }
+    var fail = (text, code = EXIT.failed) => {
+      process.stderr.write(`mcp-bridge: ${String(text).replace(/[\r\n]+/g, " ")}
+`);
+      process.exit(code);
+    };
+    function main() {
+      const argv = process.argv.slice(2);
+      const named = argv[0] === CLIENT_NAME_FLAG;
+      const run = argv[0] === RUN_FLAG || named;
+      if (run) {
+        const checked = named ? parseClientName(argv.slice(1)) : parseRun(argv.slice(1));
+        if (checked.error) fail(checked.error, checked.code);
+      }
+      let helper2 = null;
+      try {
+        helper2 = require_mcp_headers();
+      } catch {
+        helper2 = null;
+      }
+      const number = helper2 && Number.isInteger(helper2.HELPER_VERSION) ? helper2.HELPER_VERSION : "missing";
+      if (!helper2 || !(helper2.HELPER_VERSION >= NEEDS_HELPER) || typeof helper2.valueIn !== "function" || typeof helper2.readDotenv !== "function" || typeof helper2.authValue !== "function")
+        fail(`mcp-headers.js beside it is helper ${number} - the bridge needs ${NEEDS_HELPER}; run /alfred-tools:fix`);
+      let r;
+      try {
+        const options = { dir: __dirname, platform: process.platform, helper: helper2 };
+        r = named ? clientNameLaunch(argv.slice(1), process.env, options) : run ? runLaunch(argv.slice(1), process.env, options) : launch(argv, process.env, options);
+      } catch {
+        r = { error: "could not read the key files" };
+      }
+      if (r.error) fail(r.error, r.code);
+      const child = spawn2(r.command, r.args, { stdio: "inherit", windowsHide: true, env: r.childEnv });
+      child.on("error", (e) => fail(`could not start ${run ? r.startName : "npx"} - ${e.message}`));
+      for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => {
+        try {
+          child.kill(sig);
+        } catch {
+        }
+      });
+      child.on("exit", (code, signal) => process.exit(signal ? 1 : code === null ? 1 : code));
+    }
+    if (__require.main === module) main();
+    module.exports = { BRIDGE_VERSION: BRIDGE_VERSION2, clientMetadataOf, NEEDS_HELPER, CREDENTIAL, RUN_FLAG, CLIENT_NAME_FLAG, templateNames: templateNames2, fillTemplate, launch, runChain, parseRun, runLaunch, cleanedName, parseClientName, clientNameLaunch };
+  }
+});
 
 // scripts/core/shapes.ts
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -24,6 +464,7 @@ var errorMessage = (caught) => caught instanceof Error ? caught.message : String
 
 // scripts/core/json-file.ts
 var stripBom = (text) => typeof text === "string" && text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+var eolOf = (text) => text.includes("\r\n") ? "\r\n" : "\n";
 var parseJson = (text) => JSON.parse(stripBom(text));
 function blockingStdio(streams = [process.stdout, process.stderr]) {
   for (const stream of streams) {
@@ -48,7 +489,10 @@ var CMD_META_PATTERN = /([()\][%!^"`<>&|;, *?])/g;
 var CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 var EXIT_GRACE_MS = 2e3;
 var FILES = { secrets: ".mcps-secrets", helper: "mcp-headers.js", record: "preferred-tools.json", map: "roots.json", bridge: "mcp-bridge.js", list: "mcps.json", signIns: "mcp-remote-v1", signInHome: "sign-in", namedSignInHome: "oauth", serenaContext: "serena-context.yml", macosExclude: "macos-mcp.toml" };
+var ROOT_NAME = ".alfred-tools";
+var FORMER_ROOT_NAME = ".preferred-tools";
 var MCP_JSON = ".mcp.json";
+var PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 
 // scripts/core/exit.ts
 function exitWhenSettled(result, script) {
@@ -67,7 +511,7 @@ function endWith(code) {
 
 // scripts/sign-in/effects.ts
 import { spawn, spawnSync as spawnSync2 } from "node:child_process";
-import fs2 from "node:fs";
+import fs4 from "node:fs";
 import readline from "node:readline";
 
 // scripts/core/account.ts
@@ -139,8 +583,32 @@ function readRegistration(name, scope, project, env) {
   return (scope === "user" ? account.user : account.local)[name];
 }
 
-// scripts/core/cmd-line.ts
+// scripts/cursor/cursor-mcp.ts
+import fs3 from "node:fs";
+
+// scripts/roots/roots.ts
+import path8 from "node:path";
+
+// scripts/core/plugin-root.ts
+import fs2 from "node:fs";
 import path2 from "node:path";
+import { fileURLToPath } from "node:url";
+function findPluginRoot(start) {
+  let dir = start;
+  for (; ; ) {
+    if (fs2.existsSync(path2.join(dir, PLUGIN_MANIFEST))) return dir;
+    const parent = path2.dirname(dir);
+    if (parent === dir) throw new Error(`alfred-tools: no ${PLUGIN_MANIFEST} above ${start}`);
+    dir = parent;
+  }
+}
+var root;
+function pluginRoot() {
+  return root ??= findPluginRoot(path2.dirname(fileURLToPath(import.meta.url)));
+}
+
+// scripts/core/cmd-line.ts
+import path3 from "node:path";
 function argvQuote(arg) {
   let out = '"';
   let slashes2 = 0;
@@ -162,15 +630,15 @@ function envValue(env, name) {
 }
 function resolveOnPath(name, env, exists, cwd) {
   const hasPath = PATH_SEPARATOR_PATTERN.test(name);
-  const hasExtension = path2.extname(name) !== "";
-  const asWritten = cwd === void 0 || path2.isAbsolute(name) ? name : path2.resolve(cwd, name);
+  const hasExtension = path3.extname(name) !== "";
+  const asWritten = cwd === void 0 || path3.isAbsolute(name) ? name : path3.resolve(cwd, name);
   if ((hasPath || hasExtension) && exists(asWritten)) return asWritten;
   if (hasPath) return null;
   const extensions = [...hasExtension ? [""] : [], ...(envValue(env, "PATHEXT") || DEFAULT_PATHEXT).split(PATH_LIST_SEPARATOR).filter(Boolean)];
   const directories = [...cwd === void 0 ? [] : [cwd], ...(envValue(env, "PATH") ?? "").split(PATH_LIST_SEPARATOR).map((directory) => directory.replace(QUOTED_PATH_ENTRY_PATTERN, "$1")).filter(Boolean)];
   for (const directory of directories) {
     for (const extension of extensions) {
-      const file = path2.join(directory, `${name}${extension}`);
+      const file = path3.join(directory, `${name}${extension}`);
       if (exists(file)) return file;
     }
   }
@@ -193,7 +661,19 @@ function spawnArgs(command, args, platform, shim) {
 }
 
 // scripts/entries/platform.ts
+import path4 from "node:path";
+var pathFor = (platform) => platform === "win32" ? path4.win32 : path4.posix;
 var slashes = (pathText) => pathText.replace(/\\/g, "/");
+
+// scripts/entries/locations.ts
+var familyOf = (scope) => scope === "user" ? "global" : "project";
+
+// scripts/keys/keys.ts
+var import_mcp_headers = __toESM(require_mcp_headers(), 1);
+import path6 from "node:path";
+
+// scripts/entries/launcher.ts
+import path5 from "node:path";
 
 // scripts/entries/constants.ts
 var NODE_COMMAND = "node";
@@ -207,18 +687,8 @@ var SIGN_IN_CLIENT = {
 };
 var CLIENT_NAME = { flag: "--client-name", keyName: "ATLASSIAN_CLIENT_NAME", end: "--", row: "atlassian" };
 
-// scripts/entries/client-name.ts
-function needsUserName(url) {
-  try {
-    return new URL(url).hostname === SIGN_IN_CLIENT.userNamedHost;
-  } catch {
-    return false;
-  }
-}
-
 // scripts/entries/launcher.ts
-import path3 from "node:path";
-var isNodeCommand = (command) => path3.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
+var isNodeCommand = (command) => path5.basename(slashes(command)).replace(/\.exe$/i, "").toLowerCase() === "node";
 var isBridgePath = (argument) => slashes(argument).split("/").pop() === FILES.bridge;
 function clientNameParts(entry) {
   if (!entry || typeof entry !== "object" || typeof entry.command !== "string" || !Array.isArray(entry.args) || !isNodeCommand(entry.command)) return null;
@@ -236,6 +706,23 @@ function clientNameParts(entry) {
   return { path: bridgePath, keyName, globalRoot, inner };
 }
 var clientNameArgs = (parts, command, args) => [parts.path, CLIENT_NAME.flag, parts.keyName, ...parts.globalRoot ? [parts.globalRoot] : [], CLIENT_NAME.end, command, ...args];
+
+// scripts/keys/keys.ts
+var KEY_FILES = [path6.join(ROOT_NAME, ".secrets"), path6.join(FORMER_ROOT_NAME, ".secrets")];
+var SECRETS = FILES.secrets;
+
+// scripts/entries/entry.ts
+var import_mcp_bridge = __toESM(require_mcp_bridge(), 1);
+var import_mcp_headers2 = __toESM(require_mcp_headers(), 1);
+
+// scripts/entries/client-name.ts
+function needsUserName(url) {
+  try {
+    return new URL(url).hostname === SIGN_IN_CLIENT.userNamedHost;
+  } catch {
+    return false;
+  }
+}
 
 // scripts/entries/sign-in.ts
 function signInMetadataOf(url) {
@@ -282,6 +769,62 @@ function signInParts(entry) {
   if (!/^https?:$/.test(parsedUrl.protocol)) return null;
   const dir = entry.env && entry.env["MCP_REMOTE_CONFIG_DIR"];
   return typeof dir === "string" && dir ? { url, dir, pin, bridge: launched.bridge } : null;
+}
+
+// scripts/roots/roots.ts
+var helper = __toESM(require_mcp_headers(), 1);
+
+// scripts/catalog/catalog.ts
+import path7 from "node:path";
+var CATALOG_DIR = path7.join(pluginRoot(), "catalog");
+
+// scripts/roots/roots.ts
+var import_mcp_bridge2 = __toESM(require_mcp_bridge(), 1);
+var ROOT_FILE_NAMES = [FILES.secrets, FILES.helper, FILES.bridge, FILES.list, FILES.record, FILES.serenaContext, ".secrets"];
+var READ_GUARD = { signIns: `Read(//**/${FILES.signIns}/**)`, secrets: `Read(//**/${FILES.secrets})` };
+var COPIED_FOLDER = path8.join("scripts", "copied");
+
+// scripts/cursor/constants.ts
+var CURSOR_FOLDER = ".cursor";
+var CURSOR_FILE = "mcp.json";
+
+// scripts/cursor/cursor-mcp.ts
+function fileFor(family, context) {
+  const pathApi = pathFor(context.platform);
+  if (family === "global") return pathApi.join(context.home || homeDir(context.env || process.env), CURSOR_FOLDER, CURSOR_FILE);
+  if (!context.project) throw new Error("Cursor's project file needs the project folder, and none was given");
+  return pathApi.join(context.project, CURSOR_FOLDER, CURSOR_FILE);
+}
+var isCursorDoc = (value) => isRecord(value) && isRecord(value["mcpServers"]);
+var serversIn = (doc) => Object.fromEntries(Object.entries(doc.mcpServers).filter((pair) => isServerEntry(pair[1])));
+function readCursor(file) {
+  let stats;
+  try {
+    stats = fs3.lstatSync(file);
+  } catch (caught) {
+    const code = errorCode(caught);
+    return code === "ENOENT" || code === "ENOTDIR" ? { state: "absent", doc: { mcpServers: {} }, servers: {}, lineEnd: "\n" } : { state: "bad", doc: null, lineEnd: "\n", error: code };
+  }
+  if (stats.isSymbolicLink()) return { state: "symlink", doc: null, lineEnd: "\n" };
+  let text;
+  try {
+    text = fs3.readFileSync(file, "utf8");
+  } catch (caught) {
+    return { state: "bad", doc: null, lineEnd: "\n", error: errorCode(caught) };
+  }
+  const lineEnd = eolOf(text);
+  let doc;
+  try {
+    doc = parseJson(text);
+  } catch {
+    return { state: "bad", doc: null, lineEnd };
+  }
+  if (!isCursorDoc(doc)) return { state: "shape", doc: null, lineEnd };
+  return { state: "ok", doc, servers: serversIn(doc), lineEnd, text };
+}
+function cursorEntryOf(name, scope, place) {
+  const read = readCursor(fileFor(familyOf(scope), place));
+  return read.state === "ok" && Object.hasOwn(read.servers, name) ? read.servers[name] : void 0;
 }
 
 // scripts/sign-in/constants.ts
@@ -356,7 +899,7 @@ function watchAuthorize() {
 
 // scripts/sign-in/sign-in.ts
 import crypto from "node:crypto";
-import path4 from "node:path";
+import path9 from "node:path";
 function signInCommand(entry, platform) {
   const parts = signInParts(entry);
   if (!parts) return null;
@@ -369,7 +912,7 @@ function signInCommand(entry, platform) {
   const launch = platform === "win32" ? { command: shell, args: [runFlag, NPX, ...args] } : { command: NPX, args };
   return { ...launch, env };
 }
-var tokensFileOf = (dir, url) => path4.join(dir, FILES.signIns, `${crypto.createHash("md5").update(url).digest("hex")}${TOKENS_SUFFIX}`);
+var tokensFileOf = (dir, url) => path9.join(dir, FILES.signIns, `${crypto.createHash("md5").update(url).digest("hex")}${TOKENS_SUFFIX}`);
 function reasonLineOf(rawLine) {
   if (rawLine.length > MAX_LINE_LENGTH || STACK_LINE_PATTERN.test(rawLine)) return null;
   const text = rawLine.replace(PID_PREFIX_PATTERN, "").replace(URL_QUERY_PATTERN, "").replace(SECRET_PATTERN, `$1=${REDACTED}`).replace(CONTROL_CHARACTER_PATTERN, "").trim();
@@ -415,7 +958,7 @@ function stopClientOnSignal(target = process, exit = process.exit, stop = stopRu
   }
 }
 var realRun = (command, args, { cwd, env, timeoutMs }, onStderrLine) => new Promise((resolve) => {
-  const shim = process.platform === "win32" ? shimOfLaunch(command, args, env, fs2.existsSync, cwd) : void 0;
+  const shim = process.platform === "win32" ? shimOfLaunch(command, args, env, fs4.existsSync, cwd) : void 0;
   const launch = signInSpawnArgs(command, args, process.platform, shim);
   let child;
   try {
@@ -452,7 +995,7 @@ var realRun = (command, args, { cwd, env, timeoutMs }, onStderrLine) => new Prom
 });
 async function signIn(name, scope, { env, run, project = process.cwd(), print = () => {
 } }) {
-  const entry = readRegistration(name, scope, project, env);
+  const entry = readRegistration(name, scope, project, env) ?? cursorEntryOf(name, scope, { platform: process.platform, project, env });
   if (!entry) return { ok: false, line: `no server '${name}' at ${scope} scope` };
   const launch = signInCommand(entry, process.platform);
   const parts = signInParts(entry);
@@ -471,7 +1014,7 @@ async function signIn(name, scope, { env, run, project = process.cwd(), print = 
   };
   const result = await run(launch.command, launch.args, { cwd: project, env: { ...env, ...launch.env }, timeoutMs: RUN_TIMEOUT_MS }, onStderrLine);
   if (result.error || result.signal || result.status !== 0) return { ok: false, line: failureOf(result, watch.link(), reasons) };
-  if (!fs2.existsSync(tokensFileOf(parts.dir, parts.url))) return { ok: false, line: LINE.noTokens };
+  if (!fs4.existsSync(tokensFileOf(parts.dir, parts.url))) return { ok: false, line: LINE.noTokens };
   return { ok: true, line: LINE.signedIn };
 }
 var commandIo = (options) => ({

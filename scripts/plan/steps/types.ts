@@ -236,7 +236,7 @@ export interface RecordRootStep
     root: string; // stored - do not rename
     why: string; // stored - do not rename
 }
-export type PlanStep = RegistrationStep | (FetchStep & { scope?: string }) | ListWriteStep | CursorWritePlanStep | PathStep | ExcludeFileStep | MoveRootFileStep | FileStep | RetireShippedStep | RetireHelperStep | EnsureKeyNameStep | SerenaBaseModesStep | SerenaConfigInitStep | SerenaProjectFolderStep | SerenaFolderMoveStep | DenyReadStep | SettingsEnvStep | RecordRootStep | OrderStep;
+export type PlanStep = RegistrationStep | FetchStep | ListWriteStep | CursorWritePlanStep | PathStep | ExcludeFileStep | MoveRootFileStep | FileStep | RetireShippedStep | RetireHelperStep | EnsureKeyNameStep | SerenaBaseModesStep | SerenaConfigInitStep | SerenaProjectFolderStep | SerenaFolderMoveStep | DenyReadStep | SettingsEnvStep | RecordRootStep | OrderStep;
 
 // The lines a plan prints beside its steps.
 export interface KeyLine
@@ -267,6 +267,7 @@ interface OAuthBase
     row: string; // stored - do not rename
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
+    app?: 'cursor'; // stored - do not rename - the server is Cursor's alone
 }
 // A server on the shared sign-in names the root that keeps it; one signed in through /mcp names none.
 export type OAuthLine = OAuthBase & ({ signin?: undefined; root?: undefined } | {
@@ -286,6 +287,7 @@ export interface Expect
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
     route: string | null; // stored - do not rename
+    app?: 'cursor'; // stored - do not rename - read back from Cursor's file
 }
 // A name Cursor's file holds that no answer settles.
 export interface Taken

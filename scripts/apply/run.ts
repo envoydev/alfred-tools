@@ -25,7 +25,8 @@ import { deepEqual } from '../core/json-file.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
 import * as inventory from '../inventory/inventory.ts';
 import { fetchJob, serverStatus, writeJob, nextLines } from './fetch.ts';
-import { reconnectLine } from '../plan/render.ts';
+import { appsWritten, reconnectLine, restartLine } from '../plan/render.ts';
+import { familyOf } from '../entries/locations.ts';
 import * as kept from '../core/kept.ts';
 import * as catalogLib from '../catalog/catalog.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
@@ -37,6 +38,7 @@ import { emptyBaseModes, setProjectFolder } from './serena-config.ts';
 import { inTreeLines, serenaFolderMove } from './serena-folder-move.ts';
 import { retireHelper } from './retire-helper.ts';
 import { GITIGNORE_ALL, ROLLBACK_FILE } from './constants.ts';
+import type { Env } from '../core/types.ts';
 import type { CursorHolds, Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
 import type { ApplyCtx, ApplyOptions, ApplyPlan, ApplyReport, Call, StepResult, Status } from './types.ts';
 
@@ -47,6 +49,9 @@ function cursorLacks({ file, name, entry }: CursorHolds, context: ApplyCtx): str
     const read = cursorMcp.readCursor(file);
     return read.state === 'ok' && deepEqual(read.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
 }
+
+// Where a Cursor-only server of `scope` is read: its family's Cursor file.
+const cursorPlace = (project: string, env: Env) => ({ platform: process.platform, project, env });
 
 // One operation, `call` the run's CLI runner.
 function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
@@ -162,13 +167,19 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     const builtInventory = inventory.buildInventory({ project, env });
     for (const expected of plan.expect || [])
     {
+        if (expected.app === 'cursor')
+        {
+            const found = cursorMcp.cursorEntryOf(expected.name, expected.scope, cursorPlace(project, env)) !== undefined;
+            report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found, route: found ? expected.route : null, row: null, app: 'cursor' });
+            continue;
+        }
         const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
         report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
     }
     // a plan that adds or moves no server (update's 'Not now' on Cursor writes the list alone) has nothing to read back
     if (report.readback.length) log('', 'Read back:');
     for (const readbackEntry of report.readback)
-        log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.row ? ` (${readbackEntry.row})` : ''}`);
+        log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.row ? ` (${readbackEntry.row})` : ''}${readbackEntry.app === 'cursor' ? ', in Cursor' : ''}`);
     // what was written and read back: with a package to fetch, fetch.ts fetches it and then asks the CLI for the status;
     // with none (a hosted URL, a rename, a move), the status is asked here
     const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
@@ -185,8 +196,15 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     // a hosted keyed server fetches nothing: its status is asked now, so a refused key is named here (spec F3)
     const reconnect = (plan.reconnect || []).filter((reconnectEntry) => scopeOf.has(reconnectEntry.name));
     const now = new Set(reconnect.map((reconnectEntry) => reconnectEntry.name));
-    const toFetch = report.toFetch.filter((fetchStep) => scopeOf.has(fetchStep.name)).map((fetchStep) => ({ ...fetchStep, scope: scopeOf.get(fetchStep.name) }));
-    report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh);
+    // a Cursor-only server has no registration step: it is handed on, at its own scope, once Cursor's file was written
+    const toFetch = report.toFetch.flatMap((fetchStep) =>
+    {
+        if (fetchStep.app === 'cursor')
+            return fetchStep.scope && report.cursorFiles.has(cursorMcp.fileFor(familyOf(fetchStep.scope), cursorPlace(project, env))) ? [fetchStep] : [];
+        return scopeOf.has(fetchStep.name) ? [{ ...fetchStep, scope: scopeOf.get(fetchStep.name) }] : [];
+    });
+    const apps = appsWritten(report.applied);
+    report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh, apps);
     let statuses: Status[] = [];
     if (!report.fetch.fetch.length) statuses = serverStatus(fresh, { cwd: project, env, runCli, log });
     else
@@ -201,7 +219,11 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     if (reconnect.length) log('', ...reconnectLines(reconnect, statuses, project));
     // update and fix pass `restart: false` and print one restart line of their own after every apply they ran, so a
     // nested apply's line never says 'restart now' before the fetch it waits on, and the output holds one restart line
-    if (!report.failed && restart) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`);
+    if (!report.failed && restart)
+    {
+        const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`;
+        log('', restartLine(apps, claudeText, Boolean(report.fetchFile)));
+    }
     return report;
 }
 

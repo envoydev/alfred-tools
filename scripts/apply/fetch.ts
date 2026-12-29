@@ -24,6 +24,8 @@ import { expandVars } from '../entries/locations.ts';
 import { bridgeParts } from '../entries/entry.ts';
 import { signInParts } from '../entries/sign-in.ts';
 import * as serenaConfig from './serena-config.ts';
+import { cursorEntryOf } from '../cursor/cursor-mcp.ts';
+import { restartLine } from '../plan/render.ts';
 import { FETCH_LIMIT_MS, KILL_AFTER_MS } from './constants.ts';
 import type { ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
@@ -118,7 +120,7 @@ export function realStart(entry: ServerEntry, { cwd, env, ms: timeoutMillisecond
 }
 
 // The job apply.ts hands over; each fetch step carries the scope it was written at.
-export const fetchJob = (project: string, fetch: JobStep[], check: string[]): FetchJob => ({ version: VERSION, project, fetch, check: [...new Set(check)] });
+export const fetchJob = (project: string, fetch: JobStep[], check: string[], apps?: string[]): FetchJob => ({ version: VERSION, project, fetch, check: [...new Set(check)], ...(apps?.length ? { apps } : {}) });
 
 // Each step's argv and env as kept.ts keeps them, so the file a command line names holds no live credential: a download
 // needs none (a kept value expands to ''), and the first start reads the registration itself.
@@ -131,15 +133,24 @@ export function writeJob(file: string, job: FetchJob, { append = false }: { appe
     // a file there of another shape than a fetch job is replaced by this one
     const prior = isRecord(read) && Array.isArray(read['fetch']) && Array.isArray(read['check']) ? { ...read, fetch: read['fetch'], check: read['check'] } : null;
     const fetch = job.fetch.map((step) => { const keptStep = kept.maskCredentials({ args: step.argv, env: step.env }, null); return { ...step, argv: keptStep.args, env: keptStep.env }; });
-    const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [...new Set([...prior.check, ...job.check])] } : { ...job, fetch };
+    const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [...new Set([...prior.check, ...job.check])], ...joinedApps(prior, job) } : { ...job, fetch };
     fs.writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`);
     return file;
+}
+
+// The apps of two jobs joined; a job that names none is Claude Code's.
+function joinedApps(prior: Record<string, unknown>, job: FetchJob): { apps?: string[] }
+{
+    const before: unknown = prior['apps'];
+    if (!Array.isArray(before) && !job.apps) return {};
+    const appsOfPrior = Array.isArray(before) ? before.filter((app): app is string => typeof app === 'string') : ['claude'];
+    return { apps: [...new Set([...appsOfPrior, ...(job.apps ?? ['claude'])])] };
 }
 
 // The lines apply.ts prints for the command: the file, and what fetch.ts will do with it.
 export const nextLines = (file: string, job: FetchJob): string[] => [
     `Fetch next, in the background (a first download can take minutes): ${file}`,
-    `  fetches ${job.fetch.map((step) => step.what).join(', ')} and starts each once, then reports the status of ${job.check.join(', ')} (claude mcp get)`,
+    `  fetches ${job.fetch.map((step) => step.what).join(', ')} and starts each once${job.check.length ? `, then reports the status of ${job.check.join(', ')} (claude mcp get)` : ''}`,
 ];
 
 // Each server's status line as `claude mcp get` prints it - a health check of up to 30 s each.
@@ -181,8 +192,11 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
 
         // the first start, as written: whatever it downloads or builds on top of the package happens now. `from` names
         // the parent folder whose .mcp.json holds a server this folder inherits (fix's npx-cache-entry); it starts here.
-        const entry = step.scope ? account.readRegistration(step.name, step.scope, step.from || cwd, env) : undefined;
-        if (!entry || !entry.command) { warn(stepNumber, `'${step.name}' is not at ${step.scope || 'a known'} scope any more - not started`); continue; }
+        // a Cursor-only server has no registration: Cursor's file holds what starts
+        const cursorOnly = step.app === 'cursor';
+        const folder = step.from || cwd;
+        const entry = !step.scope ? undefined : cursorOnly ? cursorEntryOf(step.name, step.scope, { platform: process.platform, project: folder, env }) : account.readRegistration(step.name, step.scope, folder, env);
+        if (!entry || !entry.command) { warn(stepNumber, cursorOnly ? `'${step.name}' is not in Cursor's file any more - not started` : `'${step.name}' is not at ${step.scope || 'a known'} scope any more - not started`); continue; }
         // a bridge's first start would only run the package just fetched - and reach the hosted server with the key
         if (bridgeParts(entry))
         {
@@ -194,7 +208,7 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
         // the shared sign-in form (D5): its first start opens a browser to sign in, which is the user's to do in an app
         if (signInParts(entry))
         {
-            const line = `'${step.name}' not started: its first start opens the sign-in, which belongs to Claude Code or Cursor - sign in now with dist/sign-in.mjs ${step.name} ${step.scope}`;
+            const line = `'${step.name}' not started: its first start opens the sign-in, which belongs to ${cursorOnly ? 'Cursor' : 'Claude Code or Cursor'} - sign in now with dist/sign-in.mjs ${step.name} ${step.scope}`;
             report.skipped.push(line);
             log(`${stepNumber}. skip   ${line}`);
             continue;
@@ -232,9 +246,8 @@ export async function runFetchJob(job: FetchJob, { env = process.env, runFetch =
         else warn(stepNumber, `'${step.name}' did not answer its first start (${startResult.why}) - the registration stays; its first session start tries again`);
     }
     report.status = serverStatus(job.check, { cwd, env, runCli, log });
-    log('', report.warnings.length
-        ? `Done, with ${report.warnings.length} warning${report.warnings.length > 1 ? 's' : ''}. Restart Claude Code now so the registrations load.`
-        : 'Done. Restart Claude Code now so the registrations load.');
+    const done = report.warnings.length ? `Done, with ${report.warnings.length} warning${report.warnings.length > 1 ? 's' : ''}.` : 'Done.';
+    log('', `${done} ${restartLine(job.apps || ['claude'], 'Restart Claude Code now so the registrations load.')}`);
     return report;
 }
 

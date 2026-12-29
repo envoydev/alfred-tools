@@ -18,7 +18,8 @@ import { writesNameLineOnly } from '../fix/sign-in-name.ts';
 import { bumpEntry } from './offers-plugins.ts';
 import { upgradeCatalog } from './offers-files.ts';
 import { ordered } from './check.ts';
-import { keptLine, pickOffers } from './steps.ts';
+import { keptLine, pickOffers, restartApps } from './steps.ts';
+import { restartLine } from '../plan/render.ts';
 import { signInLine, signInMoves } from './sign-in-moves.ts';
 import { readCursor } from '../cursor/cursor-mcp.ts';
 import * as roots from '../roots/roots.ts';
@@ -290,16 +291,18 @@ export function applyUpdates(context: UpdateCtx, ids: string[], out: UpdateCheck
     // twice in this run is fetched once at its scope, as it was written last
     const last = new Map<string, JobStep>();
     for (const jobStep of applying.fetches.flatMap((fetchJob) => fetchJob.fetch)) { last.delete(`${jobStep.name}~${jobStep.scope}`); last.set(`${jobStep.name}~${jobStep.scope}`, jobStep); }
-    const job = fetchLib.fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob) => fetchJob.check))]);
+    // a helper runs at each connect: rewriting one needs no restart; a new way to pass data needs one when it rewrote a
+    // registration (a .gitignore or the .mcp.json order changes nothing a session started), and Cursor's offer answered
+    // 'Not now' writes the list alone
+    const restarting = result.applied.filter((id) => !id.startsWith('helper:') && !id.startsWith('upgrade:') && input[id] !== 'declined');
+    const apps = restartApps(restarting, out.offers, applying.restart);
+    const job = fetchLib.fetchJob(context.project, [...last.values()], [...new Set(applying.fetches.flatMap((fetchJob) => fetchJob.check))], apps);
     if (job.fetch.length)
     {
         result.fetchFile = fetchLib.writeJob(path.join(dir, 'fetch.json'), job);
         log('', ...fetchLib.nextLines(result.fetchFile, job));
     }
-    // a helper runs at each connect: rewriting one needs no restart; a new way to pass data needs one when it rewrote a
-    // registration (a .gitignore or the .mcp.json order changes nothing a session started), and Cursor's offer answered
-    // 'Not now' writes the list alone
-    if (result.applied.some((id) => !id.startsWith('helper:') && !id.startsWith('upgrade:') && input[id] !== 'declined') || applying.restart) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? ' - after the fetch reports' : ''}.`);
+    if (apps.length) log('', restartLine(apps, `Restart Claude Code (or run /reload-plugins for plugins) so the updated servers and plugins load${result.fetchFile ? ' - after the fetch reports' : ''}.`, Boolean(result.fetchFile)));
     // a new alfred-tools version's own data moves ('New ways to pass data') are found by its code, which a session started
     // before the update does not run: a second update after the restart finds them
     if (result.applied.some((id) => PLUGIN_KEY_PREFIXES.some((prefix) => id.startsWith(`plugin:${prefix}`)))) log('', 'The new alfred-tools version may bring its own New ways to pass data, and they run only from the new code - run /alfred-tools:update again after the restart.');

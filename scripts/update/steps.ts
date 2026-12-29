@@ -21,6 +21,15 @@ export function pickOffers(out: UpdateCheck, ids: string[]): { picked: (Offer | 
     return { picked: [...everything, ...more], kept };
 }
 
+// The apps an update run's restart line is for, from the offers it applied: Cursor for the pin of a server set up for
+// Cursor only, else Claude Code. `rewrote`: a new way to pass data rewrote a registration.
+export function restartApps(applied: string[], offers: Offer[], rewrote: boolean): string[]
+{
+    const cursorOnly = new Set(offers.flatMap((offer) => ((offer.kind === 'cursor-pin' || offer.kind === 'cursor-sync') && !(offer.server.clients || []).includes('claude') ? [offer.id] : [])));
+    const apps = applied.map((id) => (cursorOnly.has(id) ? 'cursor' : 'claude'));
+    return [...new Set([...apps, ...(rewrote ? ['claude'] : [])])];
+}
+
 // The line the apply prints for an offer `all` leaves out because alfred-code is set up.
 export const keptLine = (offer: Offer): string => `${offer.name} kept - alfred-code installs it; fix lists it`;
 

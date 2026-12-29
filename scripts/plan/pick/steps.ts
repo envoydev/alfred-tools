@@ -17,10 +17,11 @@ import { leaveUnchanged } from './stop.ts';
 import { cursorOnlyChange } from './cursor-only.ts';
 import { isCursorOnly } from '../asks-keys.ts';
 import type { ServerEntry } from '../../core/types.ts';
+import type { FetchStep } from '../../entries/types.ts';
 import type { PickBase, PickCursor, PickEntry, PickKeyUse, Plan, PlanCtx, RootUses, Stop } from '../types.ts';
 
 // Undefined, or the stop when nothing but the unchanged line is planned (planMcp's return).
-export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, keyUse: PickKeyUse, entry: ServerEntry, keyName: string | undefined, context: PlanCtx, out: Plan): Stop | undefined
+export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, keyUse: PickKeyUse, entry: ServerEntry, keyName: string | undefined, fetchForCursor: FetchStep | null, context: PlanCtx, out: Plan): Stop | undefined
 {
     const { row, route, target, current, listedClients, routeId, scope, name } = base;
     const { fresh, rootStr, ensure, dataAbs } = built;
@@ -31,7 +32,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     const endsCursorOnly = isCursorOnly(clients);
     // a Cursor-only server Claude Code gains is added, as a fresh one is
     const gained = Boolean(target?.cursorOnly) && !endsCursorOnly;
-    const fetch = fetchStep(name, entry, row.id, gained ? undefined : current && current.entry);
+    const fetch = endsCursorOnly ? fetchForCursor : fetchStep(name, entry, row.id, gained ? undefined : current && current.entry);
     const contextFile = entry.args?.[contextArgAt(entry)];
     // a sign-in started through the bridge's client-name mode needs the bridge and its helper in the root, and the key's name there
     const named = clientNameParts(entry);
@@ -57,7 +58,7 @@ export function pickSteps(base: PickBase, built: PickEntry, cursor: PickCursor, 
     {
         if (target?.cursorOnly && !moved && !edited && !fresh && !staleKey) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
         serenaLine();
-        useRoots(context, scope, uses);
+        useRoots(context, scope, { ...uses, cursorOnly: true });
         signInUse();
         oldDataLine();
         const configInit = row.id === 'serena' ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;

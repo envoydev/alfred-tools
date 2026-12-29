@@ -85,7 +85,7 @@ export function pickTarget(row: CatalogRow, pick: PickAnswer, inventory: Invento
     }
     if (same)
     {
-        out.expect.push({ kind: 'mcp', row: row.id, name, scope, route: same.route });
+        out.expect.push({ kind: 'mcp', row: row.id, name, scope, route: same.route, ...(same.cursorOnly ? { app: 'cursor' } : {}) });
         return leaveUnchanged(out, `${row.id}: '${name}' is already installed at ${scope} scope - a change to it is /alfred-tools:configure`);
     }
     const taken = managed.filter((registration) => registration.scope === scope);

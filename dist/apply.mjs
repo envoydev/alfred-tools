@@ -1909,6 +1909,10 @@ function readCursor(file) {
   if (!isCursorDoc(doc)) return { state: "shape", doc: null, lineEnd };
   return { state: "ok", doc, servers: serversIn2(doc), lineEnd, text };
 }
+function cursorEntryOf(name, scope, place) {
+  const read = readCursor(fileFor(familyOf(scope), place));
+  return read.state === "ok" && Object.hasOwn(read.servers, name) ? read.servers[name] : void 0;
+}
 function refusal(read) {
   if (read.state === "symlink") return "is a symbolic link - alfred-tools writes no file through a link; replace it with the file itself";
   if (read.state === "bad") return read.error ? `cannot be read (${read.error})` : "is not JSON (Cursor reads comments and trailing commas, alfred-tools does not) - remove them, then run the command again";
@@ -2408,6 +2412,33 @@ ${FOLDER_KEY}: ${wanted.value}
   return { wrote: true, detail: `wrote ${file} with ${FOLDER_KEY}` };
 }
 
+// scripts/plan/start-timeout-constants.ts
+var SETTINGS_ENV_KEY = "env";
+
+// scripts/plan/constants.ts
+var CURSOR_RESTART = "Restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_AFTER_FETCH = "After the fetch reports, restart Cursor, and approve the server when it asks.";
+
+// scripts/plan/record-constants.ts
+var WALK_QUESTION = { settings: "settings", clients: "clients" };
+var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings]: "Settings" };
+
+// scripts/plan/render.ts
+function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
+  if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
+  return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
+}
+function appsWritten(steps) {
+  const claude = steps.some((step) => step.op.startsWith("mcp-"));
+  const cursor = steps.some((step) => step.op === "cursor-write");
+  return [...claude ? ["claude"] : [], ...cursor ? ["cursor"] : []];
+}
+function restartLine(apps, claudeText, afterFetch = false) {
+  if (!apps.includes("cursor")) return claudeText;
+  const cursorText = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+  return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+}
+
 // scripts/apply/constants.ts
 var GITIGNORE_ALL = "*\n";
 var COMMONJS_PACKAGE_JSON = '{"type":"commonjs"}\n';
@@ -2415,7 +2446,7 @@ var ROLLBACK_FILE = "rollback.json";
 
 // scripts/apply/fetch.ts
 var VERSION = 1;
-var fetchJob = (project, fetch, check) => ({ version: VERSION, project, fetch, check: [...new Set(check)] });
+var fetchJob = (project, fetch, check, apps) => ({ version: VERSION, project, fetch, check: [...new Set(check)], ...apps?.length ? { apps } : {} });
 function writeJob(file, job, { append = false } = {}) {
   fs15.mkdirSync(path17.dirname(file), { recursive: true });
   const read = append && fs15.existsSync(file) ? JSON.parse(fs15.readFileSync(file, "utf8")) : null;
@@ -2424,14 +2455,20 @@ function writeJob(file, job, { append = false } = {}) {
     const keptStep = maskCredentials({ args: step.argv, env: step.env }, null);
     return { ...step, argv: keptStep.args, env: keptStep.env };
   });
-  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])] } : { ...job, fetch };
+  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])], ...joinedApps(prior, job) } : { ...job, fetch };
   fs15.writeFileSync(file, `${JSON.stringify(out, null, 2)}
 `);
   return file;
 }
+function joinedApps(prior, job) {
+  const before = prior["apps"];
+  if (!Array.isArray(before) && !job.apps) return {};
+  const appsOfPrior = Array.isArray(before) ? before.filter((app) => typeof app === "string") : ["claude"];
+  return { apps: [.../* @__PURE__ */ new Set([...appsOfPrior, ...job.apps ?? ["claude"]])] };
+}
 var nextLines = (file, job) => [
   `Fetch next, in the background (a first download can take minutes): ${file}`,
-  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once, then reports the status of ${job.check.join(", ")} (claude mcp get)`
+  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once${job.check.length ? `, then reports the status of ${job.check.join(", ")} (claude mcp get)` : ""}`
 ];
 function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }) {
   if (names.length) log("", "Status, from the CLI:");
@@ -2442,15 +2479,6 @@ function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }
     log(`  ${name}: ${out}`);
     return { name, out, issue: lines.find((line) => /^Issue:/i.test(line)) || null };
   });
-}
-
-// scripts/plan/start-timeout-constants.ts
-var SETTINGS_ENV_KEY = "env";
-
-// scripts/plan/render.ts
-function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
-  if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
-  return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
 }
 
 // scripts/mcps-list/mcp-order.ts
@@ -3177,6 +3205,7 @@ function cursorLacks({ file, name, entry }, context) {
   const read = readCursor(file);
   return read.state === "ok" && deepEqual(read.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
 }
+var cursorPlace = (project, env) => ({ platform: process.platform, project, env });
 function runStep(step, context, call) {
   switch (step.op) {
     case "ensure-dir": {
@@ -3309,12 +3338,17 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   }
   const builtInventory = buildInventory({ project, env });
   for (const expected of plan.expect || []) {
+    if (expected.app === "cursor") {
+      const found = cursorEntryOf(expected.name, expected.scope, cursorPlace(project, env)) !== void 0;
+      report.readback.push({ kind: "mcp", name: expected.name, scope: expected.scope, expectedRoute: expected.route, found, route: found ? expected.route : null, row: null, app: "cursor" });
+      continue;
+    }
     const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
     report.readback.push({ kind: "mcp", name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
   if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
-    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
+    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}${readbackEntry.app === "cursor" ? ", in Cursor" : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
   const written = plan.steps.flatMap((planStep, i) => {
     if (!done.has(i + 1)) return [];
@@ -3326,8 +3360,13 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   const scopeOf = new Map(written.map((endpoint) => [endpoint.name, endpoint.scope]));
   const reconnect = (plan.reconnect || []).filter((reconnectEntry) => scopeOf.has(reconnectEntry.name));
   const now = new Set(reconnect.map((reconnectEntry) => reconnectEntry.name));
-  const toFetch = report.toFetch.filter((fetchStep) => scopeOf.has(fetchStep.name)).map((fetchStep) => ({ ...fetchStep, scope: scopeOf.get(fetchStep.name) }));
-  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh);
+  const toFetch = report.toFetch.flatMap((fetchStep) => {
+    if (fetchStep.app === "cursor")
+      return fetchStep.scope && report.cursorFiles.has(fileFor(familyOf(fetchStep.scope), cursorPlace(project, env))) ? [fetchStep] : [];
+    return scopeOf.has(fetchStep.name) ? [{ ...fetchStep, scope: scopeOf.get(fetchStep.name) }] : [];
+  });
+  const apps = appsWritten(report.applied);
+  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh, apps);
   let statuses = [];
   if (!report.fetch.fetch.length) statuses = serverStatus(fresh, { cwd: project, env, runCli, log });
   else {
@@ -3338,7 +3377,10 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) {
+    const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`;
+    log("", restartLine(apps, claudeText, Boolean(report.fetchFile)));
+  }
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;

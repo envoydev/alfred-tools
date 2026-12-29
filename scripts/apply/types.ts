@@ -50,6 +50,7 @@ export interface Readback
     found: boolean;
     route: string | null;
     row: string | null;
+    app?: 'cursor'; // read back from Cursor's file
 }
 
 // A fetch step as the job holds it: the scope it was written at, and the parent folder of an inherited server
@@ -62,6 +63,7 @@ export interface FetchJob
     project: string; // stored - do not rename
     fetch: JobStep[]; // stored - do not rename
     check: string[]; // stored - do not rename
+    apps?: string[]; // stored - do not rename - the apps the run wrote; none: ['claude'], a job an older version wrote
 }
 // One server's status line from `claude mcp get`, and the CLI's reason when it failed.
 export interface Status
@@ -89,7 +91,7 @@ export interface ApplyReport
 }
 
 // The part of a plan apply reads: update.ts and fix.ts build their own, whose expected servers carry no row.
-export type ApplyPlan = Pick<Plan, 'project' | 'steps'> & Partial<Pick<Plan, 'alfredCodeEnabled' | 'reconnect' | 'errors'>> & { expect?: Pick<Expect, 'kind' | 'name' | 'scope' | 'route'>[] };
+export type ApplyPlan = Pick<Plan, 'project' | 'steps'> & Partial<Pick<Plan, 'alfredCodeEnabled' | 'reconnect' | 'errors'>> & { expect?: Pick<Expect, 'kind' | 'name' | 'scope' | 'route' | 'app'>[] };
 
 // What each step runs with: the project, the CLI, the catalog, the plugin data folder, and the report so far.
 export interface ApplyCtx

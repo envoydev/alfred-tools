@@ -62,3 +62,8 @@ export const SCOPE_FAMILY = 'in both apps now - moving it to Cursor only and to 
 
 // The two apps a server can be set up for, as a line names them.
 export const APP_NAMES: Record<string, string> = { claude: 'Claude Code', cursor: 'Cursor' };
+
+// The restart line's sentence for Cursor (spec D7): while a fetch is still to run it waits for it, since two first starts
+// at once break an npx server.
+export const CURSOR_RESTART = 'Restart Cursor, and approve the server when it asks.';
+export const CURSOR_RESTART_AFTER_FETCH = 'After the fetch reports, restart Cursor, and approve the server when it asks.';

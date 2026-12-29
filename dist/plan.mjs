@@ -3628,8 +3628,8 @@ function removeQuestions(inventory, catalog) {
   return { calls: packed(items, { id: "remove", question: "which do you want to remove?", none: "remove nothing" }), keys, both };
 }
 function cursorNameQuestion({ file, name, sameRow }) {
-  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the same entry as Claude Code; the old one is dropped, not saved", value: "replace" };
-  const keep = { label: "Keep Cursor's own", description: `${name} is set up for Claude Code only, and Cursor's entry stays as it is`, value: "keep" };
+  const replace = { label: "Replace it with the plugin's", description: "Cursor gets the plugin's entry; the old one is dropped, not saved", value: "replace" };
+  const keep = { label: "Keep Cursor's own", description: `Cursor's entry stays as it is, and the plugin's ${name} is not set up for Cursor`, value: "keep" };
   const options = markFirst(sameRow ? [replace, keep] : [keep, replace]);
   return {
     question: { id: `cursor-name-${name}@${file}`, header: "Cursor", multiSelect: false, question: `Cursor's ${file} already has a server named ${name} that alfred-tools did not write. What should happen?`, options: options.map(({ label, description }) => ({ label, description })) },
@@ -3735,7 +3735,7 @@ var STATIC = {
   ] },
   signInNow: { id: "sign-in-now", header: "Sign in", multiSelect: false, question: "Sign in to the new server now?", options: [
     { label: `Sign in now${RECOMMENDED_SUFFIX}`, description: "opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor" },
-    { label: "At the next session start", description: "its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after" }
+    { label: "At the next session start", description: "its first start opens the browser; Claude Code gives that start 30 seconds, and /mcp reconnects it after" }
   ] },
   fixOffer: { id: "fix-offer", header: "Fix", multiSelect: false, question: "Apply the fixes found?", options: [
     { label: `Apply all found${RECOMMENDED_SUFFIX}`, description: "apply every fix listed that can be applied" },
@@ -4771,7 +4771,7 @@ function pickTarget(row, pick, inventory, context, catalog, out) {
     else if (registration.name !== name) out.notes.push(`${row.id}: also inherited as '${registration.name}' from ${inheritedFrom(inventory, registration)} (${registration.approval}) - change it there`);
   }
   if (same) {
-    out.expect.push({ kind: "mcp", row: row.id, name, scope, route: same.route });
+    out.expect.push({ kind: "mcp", row: row.id, name, scope, route: same.route, ...same.cursorOnly ? { app: "cursor" } : {} });
     return leaveUnchanged(out, `${row.id}: '${name}' is already installed at ${scope} scope - a change to it is /alfred-tools:configure`);
   }
   const taken = managed.filter((registration) => registration.scope === scope);
@@ -5166,7 +5166,7 @@ function rootIgnoreLines(root2) {
 }
 
 // scripts/plan/root-files.ts
-function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data }) {
+function useRoots(context, scope, { helper: helper2, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data, cursorOnly }) {
   const pathApi = pathFor(context.platform);
   const rootOf2 = (family2) => context.roots?.[family2] || void 0;
   const holder = (filePath) => {
@@ -5178,8 +5178,8 @@ function useRoots(context, scope, { helper: helper2, bridge, serenaContext, excl
   };
   const family = familyOf(scope);
   const root2 = rootOf2(family);
-  if (helper2 && root2) context.uses.push({ family, root: root2, helper: true, bridge: Boolean(bridge), committed: scope === "project" });
-  if (serenaContext && root2) context.uses.push({ family, root: root2, serenaContext, committed: scope === "project" });
+  if (helper2 && root2) context.uses.push({ family, root: root2, helper: true, bridge: Boolean(bridge), committed: scope === "project", ...cursorOnly ? { cursorOnly } : {} });
+  if (serenaContext && root2) context.uses.push({ family, root: root2, serenaContext, committed: scope === "project", ...cursorOnly ? { cursorOnly } : {} });
   if (exclude && root2) context.uses.push({ family, root: root2, exclude, committed: scope === "project" });
   const keyHolder = holder(keyFile);
   if (keyHolder && keyFile && typeof keyName === "string") context.uses.push({ ...keyHolder, key: { file: keyFile, name: keyName, names: keyNames || [keyName] } });
@@ -5196,6 +5196,8 @@ function fileSteps(inventory, context, out, regSteps = []) {
       const rootWrite = byRoot.get(rootUse.root) || { family, root: rootUse.root, helper: false, bridge: false, serenaContext: /* @__PURE__ */ new Set(), exclude: null, keys: /* @__PURE__ */ new Map() };
       byRoot.set(rootUse.root, rootWrite);
       if (rootUse.helper) rootWrite.helper = true;
+      if (rootUse.helper && !rootUse.cursorOnly) rootWrite.helperForClaude = true;
+      if (rootUse.serenaContext && !rootUse.cursorOnly) rootWrite.contextForClaude = true;
       if (rootUse.bridge) rootWrite.bridge = true;
       if (rootUse.serenaContext) rootWrite.serenaContext.add(rootUse.serenaContext);
       if (rootUse.exclude) rootWrite.exclude = rootUse.exclude;
@@ -5222,9 +5224,10 @@ function fileSteps(inventory, context, out, regSteps = []) {
       out.notes.push(`${rootWrite.root}: ${gap.reason} - ${gap.excluded ? `a .gitignore above excludes ${rootWrite.root}: remove that line (git check-ignore -v ${rootWrite.root} names it)` : "/alfred-tools:fix (root-ignore) covers it"}`);
     if (rootWrite.helper) {
       const { state } = helperState(pathApi.join(rootWrite.root, FILES.helper), exists);
-      if (state === "absent" || state === "lower")
-        helpers.push({ op: "write-helper", path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which reads a hosted key from .mcps-secrets each time Claude Code connects` });
-      else if (state === "higher") out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
+      if (state === "absent" || state === "lower") {
+        const reader = rootWrite.helperForClaude ? "reads a hosted key from .mcps-secrets each time Claude Code connects" : "mcp-bridge.js reads .mcps-secrets through each time the server starts";
+        helpers.push({ op: "write-helper", path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which ${reader}` });
+      } else if (state === "higher") out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
       else if (state === "edited") out.notes.push(`mcp-headers.js in ${rootWrite.root} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
     }
     if (rootWrite.bridge) {
@@ -5237,7 +5240,7 @@ function fileSteps(inventory, context, out, regSteps = []) {
     for (const folder of rootWrite.serenaContext) {
       const { state } = shippedState("serenaContext", pathApi.join(folder, FILES.serenaContext), exists);
       if (state === "absent" || state === "lower")
-        helpers.push({ op: "write-serena-context", path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in Claude Code and Cursor` });
+        helpers.push({ op: "write-serena-context", path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in ${rootWrite.contextForClaude ? "Claude Code and Cursor" : "Cursor"}` });
       else if (state === "higher") out.notes.push(`serena-context.yml in ${folder} is newer than this plugin - update alfred-tools`);
       else if (state === "edited") out.notes.push(`serena-context.yml in ${folder} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
     }
@@ -5362,16 +5365,24 @@ function cursorOnlyChange(base, entry, cursor, context) {
   const leavesClaude = current && !target?.cursorOnly ? required(current.entry, `${name}: its registration is read with its entry`) : null;
   return { key: keyOf("mcp", name, scope), from: current ? keyOf("mcp", current.name, current.scope) : null, server: { ...server, form: cursor.form }, leavesClaude };
 }
+function cursorFetch(base, entry, inventory, catalog) {
+  const { row, target, current, listedClients, scope, name } = base;
+  const prior = target ? listedOf(inventory, target)?.cursorEntry ?? null : null;
+  const formOf = (from) => from.headersHelper ? bridgeFormOf(from, catalog, prior) ?? from : from;
+  const old = current?.entry && (listedClients.includes("cursor") ? formOf(current.entry) : current.entry);
+  const step = fetchStep(name, formOf(entry), row.id, old);
+  return step ? { ...step, app: "cursor", scope } : null;
+}
 
 // scripts/plan/pick/steps.ts
-function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
+function pickSteps(base, built, cursor, keyUse, entry, keyName, fetchForCursor, context, out) {
   const { row, route, target, current, listedClients, routeId, scope, name } = base;
   const { fresh, rootStr, ensure, dataAbs } = built;
   const { form, clients, signInRoot } = cursor;
   const { bridge, launcher: launcher2, bridgeFilled, keyFile, keyNames, withKey, chosen, staleKey, reconnect } = keyUse;
   const endsCursorOnly = isCursorOnly(clients);
   const gained = Boolean(target?.cursorOnly) && !endsCursorOnly;
-  const fetch = fetchStep(name, entry, row.id, gained ? void 0 : current && current.entry);
+  const fetch = endsCursorOnly ? fetchForCursor : fetchStep(name, entry, row.id, gained ? void 0 : current && current.entry);
   const contextFile = entry.args?.[contextArgAt(entry)];
   const named = clientNameParts(entry);
   const nameUse = named && signInRoot !== null ? { keyFile: pathFor(context.platform).join(signInRoot, FILES.secrets), keyName: named.keyName, keyNames: [named.keyName] } : { keyFile, keyName, keyNames };
@@ -5398,7 +5409,7 @@ function pickSteps(base, built, cursor, keyUse, entry, keyName, context, out) {
   if (endsCursorOnly) {
     if (target?.cursorOnly && !moved && !edited && !fresh && !staleKey) return leaveUnchanged(out, `${row.id}: '${name}' at ${scope} scope already as answered`);
     serenaLine();
-    useRoots(context, scope, uses);
+    useRoots(context, scope, { ...uses, cursorOnly: true });
     signInUse();
     oldDataLine();
     const configInit2 = row.id === "serena" ? serenaConfigInitStep(entry, { platform: context.platform, exists: existsOf(context) }) : null;
@@ -5469,11 +5480,14 @@ function planMcp(row, pick, inventory, context, catalog, out) {
     if (held.length) return refuse2(out, `${row.id}: '${current.name}' holds a credential in ${held.join(", ")}, which the committed .mcp.json must not carry - keep it at ${current.scope} scope, or ${viaFix ? "run /alfred-tools:fix first: key-to-helper moves the key into mcp-headers.js" : `take it out of ${held.join(", ")} first`}`);
   }
   const keyUse = pickKeyUse(base, answers, entry, inventory, context, out);
+  const endsCursorOnly = isCursorOnly(cursor.clients);
+  const app = endsCursorOnly ? { app: "cursor" } : {};
   if (route.authMode === "oauth" || route.keyless === "oauth" && !answers.wantToken)
-    out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot });
+    out.oauth.push(cursor.signInRoot === null ? { row: row.id, name, scope, ...app } : { row: row.id, name, scope, signin: true, root: cursor.signInRoot, ...app });
   if (row.dangerous && row.dangerous.length) out.dangerous.push({ row: row.id, name, tools: row.dangerous });
-  out.expect.push({ kind: "mcp", row: row.id, name, scope, route: base.routeId });
-  return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, context, out);
+  out.expect.push({ kind: "mcp", row: row.id, name, scope, route: base.routeId, ...app });
+  const fetchForCursor = endsCursorOnly ? cursorFetch(base, entry, inventory, catalog) : null;
+  return pickSteps(base, built, cursor, keyUse, entry, answers.keyName, fetchForCursor, context, out);
 }
 
 // scripts/plan/retire-context.ts
@@ -5653,7 +5667,11 @@ function planRemove(removeAnswer, inventory, context, catalog, out) {
   const key = keyOf("mcp", name, scope);
   if (staying.includes("cursor")) {
     if (!row) return refuse2(out, `remove: '${name}' runs ${registration.retiredRow}, which the catalog retired - remove it from both apps`);
+    const signIns = out.oauth.length;
+    const planned = out.steps.length;
     const stop = planMcp(row, { target: { name, scope }, clients: staying }, inventory, context, catalog, out);
+    out.oauth.splice(signIns);
+    out.steps.splice(planned, out.steps.length, ...out.steps.slice(planned).filter((step) => step.op !== "fetch"));
     const at2 = stop ? out.errors.lastIndexOf(stop.stop) : -1;
     if (stop && at2 >= 0) out.errors[at2] = `remove: '${name}' from Claude Code, kept in Cursor - ${stop.stop}`;
     return stop;
@@ -5879,6 +5897,14 @@ function reconnectLine({ name, variable, file, filled, anonymous, hint = null })
   if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
   return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
 }
+function signInLine(oauthEntry, os3) {
+  const folder = `${pathFor(os3).join(signInHomeOf(oauthEntry.root, os3), FILES.signIns)}/`;
+  const named = `the name you write in .mcps-secrets as ${CLIENT_NAME.keyName}`;
+  const start = `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in`;
+  if (oauthEntry.app !== "cursor") return `${start} Claude Code or Cursor; the sign-in is kept in ${folder} and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}', and Atlassian ${named}).`;
+  const client = oauthEntry.row === "gitlab" ? `as '${SIGN_IN_CLIENT.name}', since GitLab refuses an empty name` : oauthEntry.row === "atlassian" ? `under ${named}` : "with no app name";
+  return `${start} Cursor; the sign-in is kept in ${folder}, its client registered ${client}.`;
+}
 function renderPlan(plan2) {
   const lines = [];
   const pathApi = pathFor(plan2.os);
@@ -5886,7 +5912,8 @@ function renderPlan(plan2) {
   if (plan2.errors.length) lines.push("Cannot plan:", ...plan2.errors.map((error) => `  ! ${error}`), "");
   if (!plan2.steps.length && !plan2.errors.length) lines.push("Nothing to do: every answer already matches what is installed - no claude call, no file written.");
   if (plan2.apps) {
-    lines.push(`Apps: ${plan2.apps.includes("cursor") ? "Claude Code and Cursor" : "Claude Code"}`);
+    const both = plan2.apps.includes("cursor") ? "Claude Code and Cursor" : "Claude Code";
+    lines.push(`Apps: ${isCursorOnly(plan2.apps) ? "Cursor" : both}`);
     for (const step of plan2.steps.filter((candidate) => candidate.op === "cursor-write")) lines.push(`  ${step.family === "global" ? "Global scope" : "Project and Local scope"} in Cursor: ${step.file}`);
     lines.push("");
   }
@@ -5916,9 +5943,12 @@ function renderPlan(plan2) {
   });
   if (plan2.keys.length) lines.push("", ...plan2.keys.map(keyLine));
   if ((plan2.reconnect || []).length) lines.push("", ...plan2.reconnect.map(reconnectLine));
-  for (const oauthEntry of plan2.oauth) if (oauthEntry.signin) lines.push("", `OAuth: ${oauthEntry.name}: your browser opens to sign in the first time it starts, in Claude Code or Cursor; the sign-in is kept in ${pathApi.join(signInHomeOf(oauthEntry.root, plan2.os), FILES.signIns)}/ and serves both, its client registered with no app name (GitLab needs one: '${SIGN_IN_CLIENT.name}', and Atlassian the name you write in .mcps-secrets as ${CLIENT_NAME.keyName}).`);
-  const viaMcp = plan2.oauth.filter((candidate) => !candidate.signin);
-  if (viaMcp.length) lines.push("", `OAuth: run /mcp once in a session to log in to ${viaMcp.map((oauthEntry) => oauthEntry.name).join(", ")}.`);
+  for (const oauthEntry of plan2.oauth) if (oauthEntry.signin) lines.push("", signInLine(oauthEntry, plan2.os));
+  const viaApp = plan2.oauth.filter((candidate) => !candidate.signin);
+  const viaMcp = viaApp.filter((candidate) => candidate.app !== "cursor").map((oauthEntry) => oauthEntry.name);
+  const viaCursor = viaApp.filter((candidate) => candidate.app === "cursor").map((oauthEntry) => oauthEntry.name);
+  if (viaMcp.length) lines.push("", `OAuth: run /mcp once in a session to log in to ${viaMcp.join(", ")}.`);
+  if (viaCursor.length) lines.push("", `OAuth: log in when Cursor asks, for ${viaCursor.join(", ")}.`);
   if (plan2.dangerous.length) lines.push("", ...plan2.dangerous.map((dangerous) => `Code-running tool on '${dangerous.name}': ${dangerous.tools.map((tool) => `${tool.tool} (${tool.why})`).join("; ")}. This plugin adds no guard.`));
   if (plan2.notes.length) lines.push("", ...plan2.notes.map((note) => `Note: ${note}`));
   if (plan2.unchanged.length) lines.push("", ...plan2.unchanged.map((note) => `Unchanged: ${note}`));
