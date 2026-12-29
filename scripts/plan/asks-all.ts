@@ -7,7 +7,7 @@ import { launcherParts } from '../entries/launcher.ts';
 import { installedOf, targetOf } from '../inventory/inventory.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
-import { liveReader, scopeLimits, keyNameQuestion, urlNameQuestions, settingsQuestion, excludeQuestion, heldKey, keyStateOf } from './asks-keys.ts';
+import { liveReader, scopeLimits, runsKeyless, keyNameQuestion, urlNameQuestions, settingsQuestion, excludeQuestion, heldKey, keyStateOf } from './asks-keys.ts';
 import { pickQuestions, rootInUse } from './asks-picks.ts';
 import { changeQuestions, routeQuestion, scopeOf, pickScope } from './asks-tool.ts';
 import { appsOf } from '../inventory/cursor-only.ts';
@@ -101,7 +101,7 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         const routeId = routes[id] || row.recommendedRoute;
         if (!row.routes[routeId]) continue;
         const scope = pickScope(row, inventory, picks, routeId);
-        const keyNameAsk = keyNameQuestion(row, routeId, scope, context);
+        const keyNameAsk = runsKeyless(row.routes[routeId], routeId, scope, picks?.clients) ? null : keyNameQuestion(row, routeId, scope, context);
         if (keyNameAsk) out.keyNames[id] = keyNameAsk;
         const urlQuestions = urlNameQuestions(row, routeId, scope, context);
         if (urlQuestions.length) out.urlNames[id] = urlBlock(urlQuestions);
@@ -122,7 +122,8 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         const route = routeId ? row.routes[routeId] : undefined;
         if (!routeId || !route) continue;
         const has = appsOf(inventory, registration);
-        const scope = scopeOf(row, scopes[key], { route: routeId, current, limits: scopeLimits(picks?.apps?.[key] ?? has, current, has) });
+        const clients = picks?.apps?.[key] ?? has;
+        const scope = scopeOf(row, scopes[key], { route: routeId, current, limits: scopeLimits(clients, current, has) });
         const same = routeId === current.route;
         // the name it uses: the launcher's or the helper's argument; for a stdio key, the name whose value equals the key it
         // holds in the chain's .mcps-secrets (the 0.1.x key files are read for names only)
@@ -134,7 +135,7 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
             const keyState = keyStateOf(row, routeId, context, scope);
             name = held && keyState ? keys.nameOfValue(keyState.files, held) : null;
         }
-        const keyNameAsk = keyNameQuestion(row, routeId, scope, context, { current: name });
+        const keyNameAsk = runsKeyless(route, routeId, scope, clients) ? null : keyNameQuestion(row, routeId, scope, context, { current: name });
         if (keyNameAsk) out.keyNames[key] = keyNameAsk;
         const urlQuestions = urlNameQuestions(row, routeId, scope, context, { current: same ? current.urlNames : null, keyName: name });
         if (urlQuestions.length) out.urlNames[key] = urlBlock(urlQuestions);

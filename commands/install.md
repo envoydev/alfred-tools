@@ -242,8 +242,9 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --rewind <tmp>/inventory.json <tmp>/p
 Run it without `<pick>` for 'Change something', when `--rewind <pick>` exits 2, or when the error names no pick: it
 prints one question to ask as printed, and `answers.rewind` maps each label to its pick. `''` is 'Change nothing' - put
 the apply ask again with the plan as it was. `'another'` - ask for the pick in one plain line and take the tool id from
-what is typed. With the pick chosen it drops that pick's recorded steps and prints the walk's next step. Run step 4's
-loop again to `done` from that `next`, then steps 5 and 6's plan again, then the apply ask.
+what is typed. With the pick chosen it drops that pick's recorded steps (`clients`: each tool's scope, key and root
+steps too) and prints the walk's next step. Run step 4's loop again to `done` from that `next`, then steps 5 and 6's
+plan again, then the apply ask.
 
 A plan that says 'Nothing to do': show that and stop without asking.
 

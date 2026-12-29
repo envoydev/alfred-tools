@@ -1,5 +1,5 @@
 // The other questions: a tool's own ask, remove, Cursor, drift, the apps, and the static ones.
-import { RECOMMENDED_SUFFIX, isCursorOnly, isStdioRoute, keyStateOf, markFirst } from './asks-keys.ts';
+import { RECOMMENDED_SUFFIX, isCursorOnly, keyStateOf, markFirst, runsKeyless } from './asks-keys.ts';
 import { installedItems, packed } from './asks-picks.ts';
 import { scopeQuestion, nameQuestion, scopeOrder, nameFor } from './asks-tool.ts';
 import { BOTH_APPS, CLAUDE_ONLY, CURSOR_ONLY, DEFAULT_HOST_DESCRIPTION, REWIND_ANOTHER, REWIND_MAX_OPTIONS } from './asks-other-constants.ts';
@@ -83,10 +83,8 @@ export function toolAsk(row: CatalogRow, inventory: Inventory, { route, scope = 
         });
     }
     // an optional key (spec D5, F2): asked at every scope but for a stdio route at project scope, which runs keyless; the
-    // key first at install, what the registration has now first at configure. For Cursor only, Local is the project's
-    // file too, so a server that stays there runs keyless
-    const runsKeyless = (at === 'project' && routeId !== 'remote') || (cursorOnly && at === 'local' && isStdioRoute(catalogRoute, routeId));
-    if (catalogRoute.authMode === 'optional-token' && !runsKeyless)
+    // key first at install, what the registration has now first at configure
+    if (catalogRoute.authMode === 'optional-token' && !runsKeyless(catalogRoute, routeId, at ?? undefined, limits?.clients))
     {
         const keyState = keyStateOf(row, routeId, context, at || 'user');
         const file = keyState && keyState.files[0];

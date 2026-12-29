@@ -3,7 +3,7 @@
 import { ROUTE_WORD, capitalized, scopeOfLabel } from './asks-keys.ts';
 import { TOOLSETS_ASKED, TOOLSETS_HEADER } from './hosted-settings-constants.ts';
 import { DEFAULT_HOST_DESCRIPTION } from './asks-other-constants.ts';
-import { BACKTICKED_NAME, LABEL, PREFIX, SIDE, VALUE, WALK_QUESTION } from './record-constants.ts';
+import { APPS_DEPENDENT_STEP, BACKTICKED_NAME, LABEL, PREFIX, SIDE, VALUE, WALK_QUESTION } from './record-constants.ts';
 import { resolveAnswer } from './record-resolve.ts';
 import { isRecord, isTextList } from '../core/shapes.ts';
 import { isLocationAnswer } from './files/shapes.ts';
@@ -305,12 +305,12 @@ function removePath(root: object, path: string[]): void
 }
 
 // Back to one pick (spec D1b): its recorded steps leave `done` and `recorded`, and each path they wrote is deleted from both
-// files. `settings` is every step, and brings back every tool left out with --skip, as rewinding that tool does. A pick
+// files. `clients` takes with it each step that depends on the apps (spec D2, D3). `settings` is every step, and brings back every tool left out with --skip, as rewinding that tool does. A pick
 // left out with --skip before any of its steps were recorded has nothing to drop: rewinding it only brings it back.
 export function rewindPick(picks: Picks, answers: Answers, pick: string): RecordResult
 {
     const recorded = Object.entries(picks.recorded ?? {});
-    const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (pick === WALK_QUESTION.clients ? id === pick : step.tool === pick));
+    const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (pick === WALK_QUESTION.clients ? id === pick || APPS_DEPENDENT_STEP.test(id) : step.tool === pick));
     const skippedOnly = steps.length === 0 && picks.skipped?.includes(pick) === true;
     if (steps.length === 0 && !skippedOnly) return refuse(`'${pick}' has no recorded answer to change`);
     const next = { picks: structuredClone(picks), answers: structuredClone(answers) };

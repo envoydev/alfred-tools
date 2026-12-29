@@ -2588,6 +2588,7 @@ var PREFIX2 = {
 };
 var WALK_QUESTION = { settings: "settings", clients: "clients" };
 var WALK_CHOICES = ["recommended", "each"];
+var APPS_DEPENDENT_STEP = /^root:|:(first|questions|keys)$/;
 var LABEL = {
   keep: "Keep ",
   useKey: "Use a key",
@@ -2881,6 +2882,10 @@ var isCursorOnly = (clients) => clients?.length === 1 && clients[0] === "cursor"
 var isStdioRoute = (route, routeId) => routeId !== "remote" && route !== void 0 && route.runtime !== "bridge";
 function scopeLimits(clients, current = null, has = []) {
   return { clients, now: current?.scope ? { scope: current.scope, clients: has, keyed: Boolean(current.token) } : null };
+}
+function runsKeyless(route, routeId, scope, clients) {
+  if (route?.authMode !== "optional-token") return false;
+  return scope === "project" && routeId !== "remote" || scope === "local" && isCursorOnly(clients) && isStdioRoute(route, routeId);
 }
 function cursorScopes(route, stdio, now) {
   const optionalKey = stdio && route?.authMode === "optional-token";
@@ -3410,7 +3415,7 @@ function removePath(root2, path19) {
 }
 function rewindPick(picks, answers, pick) {
   const recorded = Object.entries(picks.recorded ?? {});
-  const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (pick === WALK_QUESTION.clients ? id === pick : step.tool === pick));
+  const steps = recorded.filter(([id, step]) => pick === WALK_QUESTION.settings || (pick === WALK_QUESTION.clients ? id === pick || APPS_DEPENDENT_STEP.test(id) : step.tool === pick));
   const skippedOnly = steps.length === 0 && picks.skipped?.includes(pick) === true;
   if (steps.length === 0 && !skippedOnly) return refuse(`'${pick}' has no recorded answer to change`);
   const next = { picks: structuredClone(picks), answers: structuredClone(answers) };
@@ -3590,8 +3595,7 @@ function toolAsk(row, inventory, { route, scope = null, name = null, current = n
       options: host ? markFirst([{ label: `${LABEL.keep}${host}`, description: "the host it uses now" }, { label: param.default, description: DEFAULT_HOST_DESCRIPTION }]) : markFirst([{ label: param.default, description: DEFAULT_HOST_DESCRIPTION }, { label: LABEL.hostSelfManaged, description: "your own GitLab host name, asked next" }])
     });
   }
-  const runsKeyless = at2 === "project" && routeId !== "remote" || cursorOnly && at2 === "local" && isStdioRoute(catalogRoute, routeId);
-  if (catalogRoute.authMode === "optional-token" && !runsKeyless) {
+  if (catalogRoute.authMode === "optional-token" && !runsKeyless(catalogRoute, routeId, at2 ?? void 0, limits?.clients)) {
     const keyState = keyStateOf(row, routeId, context, at2 || "user");
     const file = keyState && keyState.files[0];
     const hint = catalogRoute.helper && catalogRoute.helper.hint ? `; ${catalogRoute.helper.hint}` : "";
@@ -5934,7 +5938,7 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
     const routeId = routes[id] || row.recommendedRoute;
     if (!row.routes[routeId]) continue;
     const scope = pickScope(row, inventory, picks, routeId);
-    const keyNameAsk = keyNameQuestion(row, routeId, scope, context);
+    const keyNameAsk = runsKeyless(row.routes[routeId], routeId, scope, picks?.clients) ? null : keyNameQuestion(row, routeId, scope, context);
     if (keyNameAsk) out.keyNames[id] = keyNameAsk;
     const urlQuestions = urlNameQuestions(row, routeId, scope, context);
     if (urlQuestions.length) out.urlNames[id] = urlBlock(urlQuestions);
@@ -5954,7 +5958,8 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
     const route = routeId ? row.routes[routeId] : void 0;
     if (!routeId || !route) continue;
     const has = appsOf(inventory, registration);
-    const scope = scopeOf(row, scopes[key], { route: routeId, current, limits: scopeLimits(picks?.apps?.[key] ?? has, current, has) });
+    const clients = picks?.apps?.[key] ?? has;
+    const scope = scopeOf(row, scopes[key], { route: routeId, current, limits: scopeLimits(clients, current, has) });
     const same = routeId === current.route;
     const launch = same ? launcherParts(registration.entry) : null;
     let name = launch ? launch.keyName : same && route.helper ? current.keyName : null;
@@ -5963,7 +5968,7 @@ function allQuestions(inventory, picks, catalog, { env = {}, home = null, connec
       const keyState = keyStateOf(row, routeId, context, scope);
       name = held && keyState ? nameOfValue(keyState.files, held) : null;
     }
-    const keyNameAsk = keyNameQuestion(row, routeId, scope, context, { current: name });
+    const keyNameAsk = runsKeyless(route, routeId, scope, clients) ? null : keyNameQuestion(row, routeId, scope, context, { current: name });
     if (keyNameAsk) out.keyNames[key] = keyNameAsk;
     const urlQuestions = urlNameQuestions(row, routeId, scope, context, { current: same ? current.urlNames : null, keyName: name });
     if (urlQuestions.length) out.urlNames[key] = urlBlock(urlQuestions);

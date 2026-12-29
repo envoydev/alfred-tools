@@ -220,6 +220,14 @@ export function scopeLimits(clients: string[], current: Partial<Current> | null 
     return { clients, now: current?.scope ? { scope: current.scope, clients: has, keyed: Boolean(current.token) } : null };
 }
 
+// A route with an optional key that runs keyless at `scope`, so neither its key nor the key's name is asked: a route run
+// here at project scope, and for Cursor only a stdio route at Local, which is the project's file too (spec D3).
+export function runsKeyless(route: CatalogRoute | undefined, routeId: string, scope: string | undefined, clients: string[] | undefined): boolean
+{
+    if (route?.authMode !== 'optional-token') return false;
+    return (scope === 'project' && routeId !== 'remote') || (scope === 'local' && isCursorOnly(clients) && isStdioRoute(route, routeId));
+}
+
 // What a Cursor-only server is offered (spec D3): Cursor's two files are Project and Global. Local stays only for a
 // server already there, a keyed stdio route reaches Cursor at Global alone, and a server in both apps keeps its scope
 // family - unless that leaves nothing, and the plan then refuses.

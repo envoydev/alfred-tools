@@ -96,13 +96,31 @@ test('github local for Cursor only asks no scope, and its key name is the global
     assert.ok(textsOf(built.keyNames!['github']!.question).includes('add it to /Users/me/.alfred-tools/.mcps-secrets'), textsOf(built.keyNames!['github']!.question));
 });
 
-test('a Local server with its optional key off keeps Local for Cursor only and is asked no key', () =>
+test('a Local server with its optional key off keeps Local for Cursor only and is asked no key and no key name', () =>
 {
     const entry = { type: 'stdio', command: 'npx', args: ['-y', '@upstash/context7-mcp'] };
-    const inventory = inv(MAC, { registrations: [registrationOf('c7', 'local', entry, 'context7', 'local')] });
-    const questions = allQuestions(inventory, { targets: ['mcp:c7~local'], apps: { 'mcp:c7~local': ['cursor'] } }, catalog, OPTIONS).targets['mcp:c7~local']!.questions!;
-    assert.strictEqual(labelsOf(questions.find((question) => question.id === 'scope-context7'))[0], 'Local (Recommended)');
-    assert.ok(!questions.some((question) => question.id === 'token-context7'), textsOf(...questions));
+    const key = 'mcp:c7~local';
+    const server: ListServer = { name: 'c7', scope: 'local', row: 'context7', route: 'local', clients: ['cursor'], entry, key: null };
+    const starts: Record<string, Inventory> = {
+        'Claude Code has it': inv(MAC, { registrations: [registrationOf('c7', 'local', entry, 'context7', 'local')] }),
+        'Cursor only has it': inv(MAC, { lists: { project: { file: PROJECT_LIST_FILE, servers: [server], own: [] }, global: null } }),
+    };
+    for (const [from, inventory] of Object.entries(starts))
+    {
+        let state = start(inventory, { targets: [key] });
+        const asked: string[] = [];
+        for (let count = 0; count < 20; count++)
+        {
+            const { step, built } = stepOf(state);
+            if (step.id === 'done') break;
+            asked.push(...(step.call ?? []).map((question) => question.id));
+            if (state.picks.apps) assert.strictEqual(built.keyNames?.[key], undefined, from);
+            state = record(state, { [`clients-${key}`]: 'Cursor only' });
+        }
+        assert.ok(asked.includes('scope-context7'), `${from}: ${asked.join(', ')}`);
+        assert.deepStrictEqual(asked.filter((id) => id.startsWith('token-') || id.startsWith('keyname-')), [], from);
+        assert.deepStrictEqual(state.picks.scopes, { [key]: 'local' }, from);
+    }
 });
 
 test('a route with no scope in the family ends in the named error', { skip: process.platform === 'win32' && 'NOT RUN: a darwin fixture on a win32 host' }, () =>
