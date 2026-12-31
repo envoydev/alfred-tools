@@ -21,7 +21,7 @@ export const OLD_MARKER = '${PREFERRED_TOOLS_KEPT}';
 const SECRET_KEY_RE = /(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$/i;
 const FILE_KEY_EXTRA = /(?:^|[._-])pass(?:phrase)?$|(?:^|[._-])(?:client|private)[-_]?key[-_]?data$|^requirepass$/i;
 const CAMEL_PASS = /[a-z0-9](?:Pass(?:phrase)?|PWD|Pwd)$/;
-const credKey = (key: string): boolean => SECRET_KEY_RE.test(key) || FILE_KEY_EXTRA.test(key) || CAMEL_PASS.test(key);
+export const credKey = (key: string): boolean => SECRET_KEY_RE.test(key) || FILE_KEY_EXTRA.test(key) || CAMEL_PASS.test(key);
 const SHAPE = /\b(?:sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sq[upa]_[0-9a-f]{40}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g;
 const PRIVATE_KEY_BLOCK = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;
 const PAIR = /((?:^|[;,])\s*(?:password|pwd)\s*=\s*)([^;,]*)/gi;
@@ -101,10 +101,10 @@ const childAt = (node: unknown, segment: string | number): unknown => (Array.isA
 // The value at a path of keys and indexes in a JSON value, or undefined where the path leaves it.
 export const valueAt = (node: unknown, path: Path): unknown => path.reduce<unknown>(childAt, node);
 
-// restore(entry, source, row) -> { entry } | { error }. Each string holding MARKER takes the string at the same place in
+// restore(entry, source, row) -> { entry } | { error, partial }, `partial` with every value the source does hold. Each string holding MARKER takes the string at the same place in
 // `source` (the registration as it is now) whose kept text equals it; an arg takes the first unused source arg whose
 // kept text equals it, in order, so an arg a splice moved still finds its value.
-export function restore<Entry>(entry: Entry, source: ServerEntry | null | undefined, row?: RowOf): { entry: Entry; error?: undefined } | { error: string; entry?: undefined }
+export function restore<Entry>(entry: Entry, source: ServerEntry | null | undefined, row?: RowOf): { entry: Entry; error?: undefined; partial?: undefined } | { error: string; entry?: undefined; partial: Entry }
 {
     const kept: { args?: unknown[] | undefined } = maskCredentials(source || {}, row);
     const sourceArgs = source && Array.isArray(source.args) ? source.args : [];
@@ -137,10 +137,17 @@ export function restore<Entry>(entry: Entry, source: ServerEntry | null | undefi
     // structuredClone keeps the caller's type; the copy's strings are then filled in place (an entry is an object)
     const out = structuredClone(entry);
     fillChildren(out, []);
-    return error ? { error } : { entry: out };
+    return error ? { error, partial: out } : { entry: out };
 }
 
 export const holdsKept = (node: unknown): boolean => JSON.stringify(node === undefined ? null : node).includes(MARKER);
+
+// The dotted path of every string that holds MARKER ('env.API_TOKEN', 'args.3'): names a note can say, never a value.
+export function markerPaths(node: unknown, path: string[] = []): string[]
+{
+    if (typeof node === 'string') return node.includes(MARKER) ? [path.join('.')] : [];
+    return node && typeof node === 'object' ? Object.keys(node).flatMap((key) => markerPaths(childAt(node, key), [...path, key])) : [];
+}
 
 // credentialPaths(entry, row) -> the dotted path of every credential value the entry holds, live or already MARKER
 // ('headers.X-API-Key', 'args.3', 'url'), for the check that a committed file never gets one.

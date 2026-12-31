@@ -20,6 +20,13 @@ export const ROOT_TEXT: Record<Family, string> = {
     project: "Which folder holds this project's keys, key helper and tool data (project and local scope)?",
     global: 'Which folder holds the keys, key helper and tool data for every project (global scope)?',
 };
+// The scope question of a server set up for Cursor only (spec D3): Cursor's two files. One file serves Local and Project.
+export const CURSOR_SCOPE_TEXT: Record<string, string> = {
+    local: 'this project (.cursor/mcp.json in this folder, the one file Cursor has for Local and Project)',
+    project: ".cursor/mcp.json in this folder - Cursor's file for this project; it names this machine's paths, so a teammate's clone points at yours, and never holds a key",
+    user: "every project on this machine (Cursor's ~/.cursor/mcp.json)",
+};
+
 // A root folder in configure's pick (asks-tool.ts): its label, and what a move of it moves.
 export const ROOT_LABEL: Record<Family, string> = { project: 'Project root folder', global: 'Global root folder' };
 export const ROOT_MOVES: Record<Family, string> = { project: "this project's keys, key helper and tool data", global: 'the keys, key helper and tool data for every project' };
@@ -30,7 +37,7 @@ export const CHILD_FOLDER_REMEDY = 'start a session in the folder that holds `.m
 
 // The picks file's fields (files/shapes.ts): the lists of names, and the maps.
 export const PICKS_LISTS = ['rows', 'targets', 'done', 'clients', 'skipped'];
-export const PICKS_MAPS = ['routes', 'scopes', 'names', 'roots', 'existing', 'tokens', 'recorded'];
+export const PICKS_MAPS = ['routes', 'scopes', 'names', 'roots', 'existing', 'tokens', 'recorded', 'apps'];
 
 // The plan command's arguments (command.ts): the mode flags, the flags that take a value, the files a walk mode takes,
 // and the usage it prints with a refusal.
@@ -49,3 +56,17 @@ export const USAGE =
 // pinned package argument - `<package>@<version>`.
 export const CUTOFF_ENV = 'npm_config_before';
 export const PINNED_ARGUMENT = /^(.+)@(\d[^@]*)$/;
+
+// spec D5: a server in both apps becomes Cursor only and changes scope family in one run
+export const SCOPE_FAMILY = 'in both apps now - moving it to Cursor only and to another scope are two changes: change the apps first, apply, then the scope or the route';
+
+// The two apps a server can be set up for, as a line names them.
+export const APP_NAMES: Record<string, string> = { claude: 'Claude Code', cursor: 'Cursor' };
+
+// The restart line's sentence for Cursor (spec D7): while a fetch is still to run it waits for it, since two first starts
+// at once break an npx server.
+export const CURSOR_RESTART = 'Restart Cursor, and approve the server when it asks.';
+export const CURSOR_RESTART_AFTER_FETCH = 'After the fetch reports, restart Cursor, and approve the server when it asks.';
+// where no entry was added or changed, Cursor asks for no approval
+export const CURSOR_RESTART_PLAIN = 'Restart Cursor.';
+export const CURSOR_RESTART_PLAIN_AFTER_FETCH = 'After the fetch reports, restart Cursor.';

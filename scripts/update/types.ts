@@ -45,8 +45,16 @@ export interface ApplyCtx extends UpdateCtx
 {
     fetches: FetchJob[];
     restart: boolean;
+    restartCursor: boolean;
     touched: Set<string>;
     reapprove: string[];
+}
+
+// Cursor's copy of a listed server as it stands: the list's (`same`), not in the file, or another.
+export interface CursorCopy
+{
+    file: string;
+    state: 'same' | 'gone' | 'differs';
 }
 
 // What every offer carries, and the fields the check, the asks and the order read on any offer.
@@ -95,7 +103,8 @@ export interface McpOffer extends OfferBase
     old: ServerEntry; // stored - do not rename
     entry: ServerEntry; // stored - do not rename
 }
-// Cursor's bridge copy of a two-form entry, behind on its mcp-remote pin.
+// Cursor's entry of a listed server, behind on its pin: the bridge copy of a two-form entry (`cursorEntry`), or the one
+// entry of a server set up for Cursor only (`entry`). `field` names which the offer moves.
 export interface CursorPinOffer extends OfferBase
 {
     kind: 'cursor-pin'; // stored - do not rename
@@ -106,6 +115,7 @@ export interface CursorPinOffer extends OfferBase
     list: string; // stored - do not rename
     file: string; // stored - do not rename
     server: ListServer; // stored - do not rename
+    field: 'entry' | 'cursorEntry'; // stored - do not rename
     package: string; // stored - do not rename
     from: string; // stored - do not rename
     to: string; // stored - do not rename
@@ -139,6 +149,7 @@ export interface FileOffer extends OfferBase
 {
     kind: 'helper' | 'bridge' | 'context'; // stored - do not rename
     file: string; // stored - do not rename
+    apps?: string[]; // stored - do not rename; whose servers start with the file, where a Cursor-only server uses it
     root: string; // stored - do not rename
     from: string; // stored - do not rename
     to: string; // stored - do not rename

@@ -21,23 +21,38 @@ import path from 'node:path';
 import * as cli from '../core/claude-cli.ts';
 import { FETCH_FILE, GITIGNORE_FILE } from '../core/constants.ts';
 import { errorMessage } from '../core/guards.ts';
+import { deepEqual } from '../core/json-file.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
 import * as inventory from '../inventory/inventory.ts';
 import { fetchJob, serverStatus, writeJob, nextLines } from './fetch.ts';
-import { reconnectLine } from '../plan/render.ts';
+import { appsWritten, reconnectLine, restartLine } from '../plan/render.ts';
+import { familyOf } from '../entries/locations.ts';
 import * as kept from '../core/kept.ts';
 import * as catalogLib from '../catalog/catalog.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import * as cursorMcp from '../cursor/cursor-mcp.ts';
+import { cursorRelocate } from '../cursor/cursor-relocate.ts';
 import { addAndVerify, rowOf, removeAndVerify, restoreBy, makeRunner, restoreStep, fillStep } from './cli-steps.ts';
 import { rootIgnore, writeHelper, writeShipped, moveRootFile, ensureKeyName, listWrite, retireRecord, retireShipped, serenaConfigInit, denyRead, settingsEnv, recordRoot, failureLists, writeExcludeFile } from './file-steps.ts';
 import { emptyBaseModes, setProjectFolder } from './serena-config.ts';
 import { inTreeLines, serenaFolderMove } from './serena-folder-move.ts';
 import { retireHelper } from './retire-helper.ts';
 import { GITIGNORE_ALL, ROLLBACK_FILE } from './constants.ts';
-import type { Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
+import type { Env } from '../core/types.ts';
+import type { CursorHolds, Endpoint, PlanStep, Reconnect } from '../plan/types.ts';
 import type { ApplyCtx, ApplyOptions, ApplyPlan, ApplyReport, Call, StepResult, Status } from './types.ts';
+
+// Why Cursor's file does not take over from Claude Code's copy, or null: this run wrote it, and it holds the entry.
+function cursorLacks({ file, name, entry }: CursorHolds, context: ApplyCtx): string | null
+{
+    if (!context.report?.cursorFiles.has(file)) return `${file} was not written by this run`;
+    const read = cursorMcp.readCursor(file);
+    return read.state === 'ok' && deepEqual(read.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
+}
+
+// Where a Cursor-only server of `scope` is read: its family's Cursor file.
+const cursorPlace = (project: string, env: Env) => ({ platform: process.platform, project, env });
 
 // One operation, `call` the run's CLI runner.
 function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
@@ -66,13 +81,18 @@ function runStep(step: PlanStep, context: ApplyCtx, call: Call): StepResult
         case 'retire-helper': return retireHelper(step, context);
         case 'serena-folder-move': return serenaFolderMove(step);
         case 'cursor-write': return cursorMcp.cursorWrite(step, context);
+        case 'cursor-relocate': return cursorRelocate(step, context);
         case 'deny-read': return denyRead(step.file, step.rules || []);
         case 'settings-env': return settingsEnv(step.file, step.env || {});
         // never fails the apply: a warning, and the file as it was (spec F8)
         case 'order-mcp-json': return mcpOrder.orderFile(step.file, context.catalog, new Set(step.own || []));
         case 'record-root': return recordRoot(step, context.data);
         case 'mcp-add': return addAndVerify(call, context, step.name, step.scope, step.entry, rowOf(context, step));
-        case 'mcp-remove': return removeAndVerify(call, context, step.name, step.scope);
+        case 'mcp-remove': {
+            const lacks = step.cursorHolds ? cursorLacks(step.cursorHolds, context) : null;
+            if (lacks) return { ok: false, detail: `${lacks} - Claude Code's '${step.name}' at ${step.scope} scope was kept; plan again` };
+            return removeAndVerify(call, context, step.name, step.scope);
+        }
         case 'mcp-replace': {
             const file = path.join(context.tmp, ROLLBACK_FILE);
             fs.mkdirSync(context.tmp, { recursive: true });
@@ -129,7 +149,7 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
         if (filled && filled.note) { report.keys.push(filled.note); log(`   key: ${filled.note}`); }
         if (stepResult.ok)
         {
-            report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail });
+            report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail, ...(stepResult.cursor ? { cursor: stepResult.cursor } : {}) });
             const key = lists.regKey(step);
             if (key) report.appliedKeys.add(key);
             if (step.op === 'cursor-write') report.cursorFiles.add(step.file);
@@ -149,13 +169,22 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     const builtInventory = inventory.buildInventory({ project, env });
     for (const expected of plan.expect || [])
     {
+        if (expected.app === 'cursor')
+        {
+            // the entry read says whose it is: another server's, or the user's own, is not the one expected
+            const entry = cursorMcp.cursorEntryOf(expected.name, expected.scope, cursorPlace(project, env));
+            const match = entry ? cursorMcp.cursorMatch(entry, context.catalog) : null;
+            const got = match && (!expected.row || match.rowId === expected.row) ? match : null;
+            report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: got !== null, route: got?.route ?? null, row: got?.rowId ?? null, app: 'cursor' });
+            continue;
+        }
         const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
         report.readback.push({ kind: 'mcp', name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
     }
     // a plan that adds or moves no server (update's 'Not now' on Cursor writes the list alone) has nothing to read back
     if (report.readback.length) log('', 'Read back:');
     for (const readbackEntry of report.readback)
-        log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.row ? ` (${readbackEntry.row})` : ''}`);
+        log(`  ${readbackEntry.found ? 'ok ' : 'MISSING'} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || '?'} route${readbackEntry.app === 'cursor' ? ', in Cursor' : readbackEntry.row ? ` (${readbackEntry.row})` : ''}`);
     // what was written and read back: with a package to fetch, fetch.ts fetches it and then asks the CLI for the status;
     // with none (a hosted URL, a rename, a move), the status is asked here
     const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
@@ -172,8 +201,15 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     // a hosted keyed server fetches nothing: its status is asked now, so a refused key is named here (spec F3)
     const reconnect = (plan.reconnect || []).filter((reconnectEntry) => scopeOf.has(reconnectEntry.name));
     const now = new Set(reconnect.map((reconnectEntry) => reconnectEntry.name));
-    const toFetch = report.toFetch.filter((fetchStep) => scopeOf.has(fetchStep.name)).map((fetchStep) => ({ ...fetchStep, scope: scopeOf.get(fetchStep.name) }));
-    report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh);
+    // a Cursor-only server has no registration step: it is handed on, at its own scope, once Cursor's file was written
+    const toFetch = report.toFetch.flatMap((fetchStep) =>
+    {
+        if (fetchStep.app === 'cursor')
+            return fetchStep.scope && report.cursorFiles.has(cursorMcp.fileFor(familyOf(fetchStep.scope), cursorPlace(project, env))) ? [fetchStep] : [];
+        return scopeOf.has(fetchStep.name) ? [{ ...fetchStep, scope: scopeOf.get(fetchStep.name) }] : [];
+    });
+    const apps = appsWritten(report.applied);
+    report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh, apps);
     let statuses: Status[] = [];
     if (!report.fetch.fetch.length) statuses = serverStatus(fresh, { cwd: project, env, runCli, log });
     else
@@ -188,7 +224,12 @@ export function apply(plan: ApplyPlan, { env = process.env, tmp, runCli = cli.ru
     if (reconnect.length) log('', ...reconnectLines(reconnect, statuses, project));
     // update and fix pass `restart: false` and print one restart line of their own after every apply they ran, so a
     // nested apply's line never says 'restart now' before the fetch it waits on, and the output holds one restart line
-    if (!report.failed && restart) log('', `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`);
+    if (!report.failed && restart)
+    {
+        const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}; a project-scope server also needs the trust prompt on the next session start.`;
+        const line = restartLine(apps, claudeText, Boolean(report.fetchFile));
+        if (line) log('', line);
+    }
     return report;
 }
 

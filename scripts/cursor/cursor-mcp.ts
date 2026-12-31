@@ -1,6 +1,7 @@
 // CURSOR'S FILES - <project>/.cursor/mcp.json and ~/.cursor/mcp.json, written from the lists (spec D2, 0.5.0). Cursor's
 // MCP page (cursor.com/docs/context/mcp, read 2026-12-08) names no command that writes them - its Terminal UI's
-// `mcp add` writes that app's own config.toml - so this is the one writer of those files besides the user: it replaces
+// `mcp add` writes that app's own config.toml - so writeCursor here is the one write of those files besides the user's,
+// for this step and for cursor-relocate. cursorWrite replaces
 // only the names it manages, keeps every other entry with its keys and values in their order, and refuses a file it
 // does not recognise - a symbolic link, text that is not JSON (comments and trailing commas included), or no mcpServers
 // object - writing nothing. A write goes through a temporary file and a rename, and is read back.
@@ -19,13 +20,16 @@ import { mcpRemotePackage } from '../entries/sign-in.ts';
 import * as kept from '../core/kept.ts';
 import * as keys from '../keys/keys.ts';
 import { load } from '../catalog/catalog.ts';
-import { matchesFingerprint } from '../inventory/fingerprint.ts';
+import { catalogMatch, matchesFingerprint } from '../inventory/fingerprint.ts';
+import { familyOf } from '../entries/locations.ts';
 import { FAMILIES, FILES } from '../roots/roots.ts';
-import { CLAUDE_ONLY_KEYS, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
-import type { Env, Outcome, ServerEntry, ServerMap } from '../core/types.ts';
+import { withHeldKey } from './kept-key.ts';
+import { fillKeptValues, unfilledNote } from './kept-fill.ts';
+import { CLAUDE_ONLY_KEYS, CURSOR_APP, CURSOR_COMMANDS, CURSOR_FILE, CURSOR_FOLDER, WINDOWS_COMMAND_EXTENSIONS } from './constants.ts';
+import type { Env, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
-import type { CursorCtx, CursorDoc, CursorOf, CursorPlace, CursorRead, CursorWriteStep, ListSource, Managed } from './types.ts';
+import type { CursorApp, CursorCtx, CursorDoc, CursorOf, CursorOutcome, CursorPlace, CursorRead, CursorWriteStep, ListSource, Managed } from './types.ts';
 
 // The Cursor file of a scope family: the project's for project and local scope, the home's for user scope.
 export function fileFor(family: string, context: CursorPlace): string
@@ -60,6 +64,13 @@ export function readCursor(file: string): CursorRead
     return { state: 'ok', doc, servers: serversIn(doc), lineEnd: lineEnd, text };
 }
 
+// The entry Cursor's file of the scope's family holds under `name`, or undefined.
+export function cursorEntryOf(name: string, scope: string, place: CursorPlace): ServerEntry | undefined
+{
+    const read = readCursor(fileFor(familyOf(scope), place));
+    return read.state === 'ok' && Object.hasOwn(read.servers, name) ? read.servers[name] : undefined;
+}
+
 // Why a file is left as it is, or null when it can be written.
 export function refusal(read: CursorRead): string | null
 {
@@ -79,7 +90,7 @@ export function managedSet(sources: ListSource[]): Map<string, Managed>
     {
         const rank = (server: ListServer) => (server.scope === 'local' ? 0 : 1);
         const mine = (source.servers || []).filter((server) => (server.clients || []).includes('cursor') && (source.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null });
+        for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null, ...((server.clients || []).includes('claude') ? {} : { cursorOnly: true }) });
     }
     return out;
 }
@@ -134,9 +145,25 @@ export function compose(doc: CursorDoc | null, managed: Map<string, Managed>, { 
 
 const textOf = (doc: unknown, lineEnd: string): string => `${JSON.stringify(doc, null, 2)}\n`.replace(/\n/g, lineEnd);
 
-// The cursor-write step: the managed set from its lists, composed into the file, written, read back. A name the file
+// The one write of a Cursor file: the document with the file's line ending and mode, through a temporary file and a
+// rename, then read back. Null when the file already holds that text; else the servers read back, null when not read.
+export function writeCursor(file: string, doc: unknown, read: CursorRead): { servers: Record<string, unknown> | null } | null
+{
+    const text = textOf(doc, read.lineEnd);
+    if (read.state === 'ok' && read.text === text) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
+    let mode: number | undefined;
+    try { mode = fs.statSync(file).mode & 0o777; } catch { /* a new file takes the default */ }
+    replaceFile(file, text, mode);
+    const back = readCursor(file);
+    return { servers: back.state === 'ok' ? back.doc.mcpServers : null };
+}
+
+// The cursor-write step: the managed set from its lists, composed into the file, written, read back. A value the list
+// masks is taken back first (kept-fill.ts), and a server still short of one is not written. A name the file
 // holds as the user's own (not in `before`) is replaced only when `replace` names it.
-export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | undefined): Outcome
+export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | undefined): CursorOutcome
 {
     const read = readCursor(step.file);
     const why = refusal(read);
@@ -147,29 +174,50 @@ export function cursorWrite(step: CursorWriteStep, context: CursorCtx | null | u
     // a managed name the file holds in a shape Cursor does not read is named, never overwritten or read on
     const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
     if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(', ')} ${misshapen.length > 1 ? 'are' : 'is'} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? 'them' : 'it'} there; left as it is` };
-    const notes = fillStdioKeys(managed, context);
+    const held = read.doc ? serversIn(read.doc) : {};
+    const catalog = context?.catalog || load();
     const before = step.before || [];
-    const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
+    const notes = fillStdioKeys(managed, context, held, { before, only: step.only });
+    const registrationOf = (name: string, scope: string) => (context?.env ? account.readRegistration(name, scope, context.project || process.cwd(), context.env) : undefined);
+    const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
+    // an entry the file already holds as planned is no one else's: the same plan applied again writes it again
+    const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
     // `only`: the names this write may change (fix's client-drift); every other managed name keeps the file's value
     const only = step.only;
     const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
-    const skip = [...new Set([...(step.skip || []), ...theirs, ...others])];
+    const marked = unfilled.map(({ name }) => name);
+    const skip = [...new Set([...(step.skip || []), ...theirs, ...others, ...marked])];
+    notes.push(...unfilled.filter(({ name }) => !step.skip?.includes(name) && !theirs.includes(name)).map((entry) => unfilledNote(entry, step.file)));
+    // Claude Code's copy of each goes after this write, so one that would not be written stops it before anything is
+    // a skipped name Cursor holds as planned but for its key values is not missed
+    const asPlanned = (name: string): boolean =>
+    {
+        const planned = managed.get(name);
+        const own = held[name];
+        if (!planned || !Object.hasOwn(held, name) || !own || marked.includes(name)) return false;
+        const row = planned.row === null ? undefined : catalog.byId.get(planned.row);
+        return deepEqual(kept.maskCredentials(own, row), kept.maskCredentials(planned.entry, row));
+    };
+    const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || (skip.includes(name) && !asPlanned(name)));
+    const said = notes.length ? `; ${notes.join('; ')}` : '';
+    if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(', ')} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again${said}` };
     const order = (context && context.catalog && context.catalog.order) || [];
     const doc = compose(read.doc, managed, { before, skip, order });
-    const text = textOf(doc, read.lineEnd);
-    const said = notes.length ? `; ${notes.join('; ')}` : '';
-    if (read.state === 'ok' && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}` };
-    fs.mkdirSync(path.dirname(step.file), { recursive: true });
-    // the file's own mode is kept: ~/.cursor/mcp.json can hold a stdio route's key (D6), and a user's 0600 stays 0600
-    let mode: number | undefined;
-    try { mode = fs.statSync(step.file).mode & 0o777; } catch { /* a new file takes the default */ }
-    replaceFile(step.file, text, mode);
-    const back = readCursor(step.file);
-    const written = back.state === 'ok' ? back.doc.mcpServers : null;
+    const back = writeCursor(step.file, doc, read);
+    if (!back) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
+    const written = back.servers;
     const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
     if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(', ')} did not read back as written` };
-    const kept = theirs.length ? ` - ${theirs.join(', ')} left as your own` : '';
-    return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? '' : 's'} from the list)${kept}${said}` };
+    const count = [...managed.keys()].filter((name) => !theirs.includes(name) && !marked.includes(name)).length;
+    const ownKept = theirs.length ? ` - ${theirs.join(', ')} left as your own` : '';
+    return { ok: true, detail: `wrote ${step.file} (${count} server${count === 1 ? '' : 's'} from the list)${ownKept}${said}`, cursor: changeOf(servers, written) };
+}
+
+// What a write did: Cursor asks to approve an entry that is new or differs, and nothing for one taken out.
+function changeOf(before: Record<string, unknown>, after: Record<string, unknown> | null): CursorApp
+{
+    const asks = Object.entries(after ?? {}).some(([name, entry]) => !Object.hasOwn(before, name) || !deepEqual(before[name], entry));
+    return asks ? CURSOR_APP.written : CURSOR_APP.removed;
 }
 
 // ---- stdio routes that hold their key (spec D6) -----------------------------------------------------------------------
@@ -186,14 +234,18 @@ export function stdioKeyed(entry: ServerEntry, row: CatalogRow | null | undefine
 // (the list's own folder) under the list's key name, as apply's fillStep writes ~/.claude.json's copy; the list keeps
 // kept.MARKER. When the key files lack it - a 0.2.x/0.3.x key kept in the registration, the old key files read for
 // names only - the value comes from Claude Code's registration as read, beside which Cursor's copy sits (D6). With
-// neither, the name is written empty, with fillStep's note. Changes `managed` in place. -> [note]
-function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined): string[]
+// neither, a server set up for Cursor only keeps the value Cursor's file (`held`) already has for the same row's server:
+// its key can be there alone. With none there either, the name is written empty, with fillStep's note. `only`: the names
+// the write may change; a key of any other server is neither filled nor noted, since that copy is left as it is. Changes
+// `managed` in place. -> [note]
+function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null | undefined, held: ServerMap, { before, only }: { before: string[]; only: string[] | undefined }): string[]
 {
     const catalog = (context && context.catalog) || load();
     const notes: string[] = [];
     for (const [name, managedServer] of managed)
     {
         const { row: rowId, route: routeId } = managedServer;
+        if (only && !only.includes(name)) continue;
         if (managedServer.scope !== 'user' || !managedServer.key || !managedServer.list || rowId === null || !routeId) continue;
         const row = catalog.byId.get(rowId);
         const route = row ? row.routes[routeId] : undefined;
@@ -204,9 +256,14 @@ function fillStdioKeys(managed: Map<string, Managed>, context: CursorCtx | null 
         {
             const registration = context && context.env ? account.readRegistration(name, 'user', context.project || process.cwd(), context.env) : undefined;
             const back = registration ? kept.restore(managedServer.entry, registration, row) : null;
-            const restored = back && back.entry !== undefined ? back.entry : null;
+            // a value the registration lacks besides the key is filled after this, so the key alone decides
+            const restored = back ? back.entry ?? back.partial : null;
             const filled = restored ? keys.tokenFields(restored, route).map((field) => keys.valueAt(restored, field.at)) : [];
             if (restored && filled.length && filled.every((value) => typeof value === 'string' && value.trim() && !value.includes(kept.MARKER))) { managed.set(name, { ...managedServer, entry: restored }); continue; }
+            // a renamed server's copy is under the old name, which this write takes out
+            const copies = managedServer.cursorOnly ? [name, ...before.filter((other) => !managed.has(other))].flatMap((at) => { const copy = Object.hasOwn(held, at) ? held[at] : undefined; return copy && cursorMatch(copy, catalog)?.rowId === rowId ? [copy] : []; }) : [];
+            const same = copies.length && copies[0] ? withHeldKey(managedServer.entry, copies[0], route) : null;
+            if (same) { managed.set(name, { ...managedServer, entry: same }); continue; }
         }
         managed.set(name, { ...managedServer, entry: keys.fillKeys(managedServer.entry, row, routeId, 'user', { [route.tokenVar]: found ? found.value : '' }) });
         if (!found) notes.push(`${managedServer.key} for '${name}' (user) is in none of ${files.join(', ')} - written empty: fill ${managedServer.key} in ${files[0]}, then run /alfred-tools:configure and keep ${managedServer.key} as the key's name - it writes the key in`);
@@ -224,6 +281,15 @@ export function matchesRow(entry: ServerEntry, row: CatalogRow | null | undefine
     if (!bridge) return fingerprints.some((fingerprint) => matchesFingerprint(entry, fingerprint));
     const asHttp = { type: 'http', url: bridge.template };
     return fingerprints.some((fingerprint) => (fingerprint.bridge ? matchesFingerprint(entry, fingerprint) : matchesFingerprint(asHttp, fingerprint)));
+}
+
+// The catalog row and route a Cursor entry stands for, or null: as the inventory reads a registration, with the bridge
+// that carries a hosted keyed route's key read as the URL it fills.
+export function cursorMatch(entry: ServerEntry, catalog: Catalog): { rowId: string; route: string } | null
+{
+    const direct = catalogMatch(entry, catalog);
+    const bridge = direct ? null : bridgeParts(entry);
+    return direct ?? (bridge ? catalogMatch({ type: 'http', url: bridge.template }, catalog) : null);
 }
 
 // The Cursor file of a family as the inventory gives it: its state, every name it holds, and the entries of the names

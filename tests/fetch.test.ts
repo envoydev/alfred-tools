@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { world, writeJson, FETCH_NPX as NPX, FETCH_UVX as UVX, stepOf } from './helpers.ts';
 import { fetchStep } from '../scripts/entries/names.ts';
-import { writeJob, fetchJob, runFetchJob, fetchSpawnArgs } from '../scripts/apply/fetch.ts';
+import { writeJob, fetchJob, runFetchJob, fetchSpawnArgs, nextLines } from '../scripts/apply/fetch.ts';
 import { cmdArg } from '../scripts/core/cmd-line.ts';
 import type { CliResult } from '../scripts/core/types.ts';
 
@@ -199,4 +199,54 @@ test('Windows passes one quoted command line', () => {
     assert.deepStrictEqual(fetchSpawnArgs(['uvx', '--help'], 'linux'), { file: 'uvx', args: ['--help'], shell: false });
     // the caller's shim value, from the file the name resolved to, wins over the name: a Volta npm.exe is one level
     assert.deepStrictEqual(fetchSpawnArgs(['npm', 'exec', 'a&b'], 'win32', false), { file: 'npm ^"exec^" ^"a^&b^"', args: [], shell: true });
+});
+
+// ---- a server set up for Cursor only (spec D7) ------------------------------------------------------------------------
+
+test('the next-fetch lines leave the status part out when no Claude Code server is checked', () => {
+    const step = { ...stepOf('pw', NPX, 'playwright-chrome'), scope: 'project', app: 'cursor' as const };
+    assert.strictEqual(nextLines('/t/fetch.json', fetchJob('/p', [step], [], ['cursor']))[1], '  fetches @playwright/mcp@0.0.83 and starts each once');
+    assert.strictEqual(nextLines('/t/fetch.json', fetchJob('/p', [step], ['a', 'b']))[1], '  fetches @playwright/mcp@0.0.83 and starts each once, then reports the status of a, b (claude mcp get)');
+});
+
+test('a step for Cursor starts the entry in Cursor\'s file and ends on Cursor\'s restart line', async () => {
+    const w = world();
+    try
+    {
+        writeJson(path.join(w.project, '.cursor', 'mcp.json'), { mcpServers: { pw: NPX } });
+        const step = { ...stepOf('pw', NPX, 'playwright-chrome'), scope: 'project', app: 'cursor' as const };
+        const job = fetchJob(w.project, [step], [], ['cursor']);
+        const started: unknown[][] = [];
+        const lines: string[] = [];
+        const res = await runFetchJob(job, {
+            env: w.env,
+            runFetch: () => ({ status: 0 }),
+            start: async (entry, o) => { started.push([entry.args![1], o.cwd]); return { ok: true, ms: 900 }; },
+            log: (...parts) => lines.push(parts.join(' ')),
+        });
+        assert.deepStrictEqual(started, [['@playwright/mcp@0.0.83', w.project]]);
+        assert.deepStrictEqual(res.warnings, []);
+        assert.strictEqual(lines.at(-1)?.trim(), 'Done. Restart Cursor, and approve the server when it asks.');
+        assert.deepStrictEqual(w.calls(), []);
+    }
+    finally { w.clean(); }
+});
+
+test('a job with no apps ends on Claude Code\'s line, and appending joins the two lists of apps', async () => {
+    const w = world();
+    try
+    {
+        const lines: string[] = [];
+        await runFetchJob({ version: 1, project: w.project, fetch: [], check: [] }, { env: w.env, log: (...parts) => lines.push(parts.join(' ')) });
+        assert.strictEqual(lines.at(-1)?.trim(), 'Done. Restart Claude Code now so the registrations load.');
+        const file = path.join(w.dir, 'tmp', 'fetch.json');
+        writeJob(file, fetchJob(w.project, [], [], ['cursor']));
+        writeJob(file, fetchJob(w.project, [], []), { append: true });
+        const joined = JSON.parse(fs.readFileSync(file, 'utf8'));
+        assert.deepStrictEqual([...joined.apps].sort(), ['claude', 'cursor']);
+        lines.length = 0;
+        await runFetchJob(joined, { env: w.env, log: (...parts) => lines.push(parts.join(' ')) });
+        assert.strictEqual(lines.at(-1)?.trim(), 'Done. Restart Claude Code now so the registrations load. Restart Cursor, and approve the server when it asks.');
+    }
+    finally { w.clean(); }
 });

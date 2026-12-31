@@ -526,6 +526,27 @@ picked approach, each this session's call under auto-run, 2026-11-19:
 - **G5 (a)** - the two rule keys (`rules.ageGateDays`, `rules.cutoff`) removed; `AGE_DAYS` in
   `scripts/catalog/registry.ts` is the gate's one home.
 
+## App choice
+
+Added 2026-12-29. The spec is `docs/superpowers/specs/2026-12-29-app-choice-design.md` (machine-local).
+
+**The request** (2026-12-29): 'Implement an approach to select which agent will plugin be used during install,
+configuration, uninstall. I want be able to select Claude Code, Cursor or select both for installation for both.'
+
+**The design.** Install, configure and remove each offer Claude Code, Cursor or both.
+
+- Install asks once a run; configure asks per server, right after who looks after it, so the later questions fit the
+  answer. A server can move between any two of the three states. Remove asks which app for a server in both.
+- A Cursor-only server is in the list (`clients: ['cursor']`, format unchanged) and Cursor's file, with no `claude mcp`
+  call. It has Project and Global scope; one already at Local may stay, and a keyed local route is Global.
+- `inventory.registrations` stays Claude Code's. A reader opts in to Cursor-only servers with `managedServers`, so none
+  calls the CLI for one by accident.
+- A server that leaves Claude Code has that copy removed last, once Cursor's is written. No change leaves a server in no
+  app: what used to drop Cursor with a note is a plan error for a Cursor-only choice.
+- Update moves a Cursor-only server's pin, and update and fix name the app to restart. The other registration rows of
+  fix (paths, cut-offs, serena's context) do not read Cursor-only servers yet.
+- Not done: the plugin does not run inside Cursor, and 'Leave it on its own' is not offered for a Cursor-only server.
+
 ## The install command - `commands/install.md`
 
 `disable-model-invocation: true`. Mirror alfred-code's configure walk (`../alfred-code/setup-plugin/references/walk.md`):

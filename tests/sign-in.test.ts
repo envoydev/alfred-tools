@@ -436,3 +436,20 @@ test('sign-in refuses the unnamed form of 0.12 or earlier: its saved client woul
     }
     finally { w.clean(); }
 });
+
+test('with no registration, sign-in starts the shared form Cursor\'s file holds', async () => {
+    const w = world();
+    try
+    {
+        const root = path.join(w.project, '.alfred-tools');
+        const missing = await signIn('atlassian', 'project', { env: w.env, project: w.project, run: never });
+        assert.deepStrictEqual(missing, { ok: false, line: 'no server \'atlassian\' at project scope' });
+        writeJson(path.join(w.project, '.cursor', 'mcp.json'), { mcpServers: { atlassian: entryAt(root) } });
+        const ran: string[][] = [];
+        const result = await signIn('atlassian', 'project', { env: w.env, project: w.project, run: async (_command, args) => { ran.push(args); return { status: 3, error: null, signal: null }; } });
+        assert.strictEqual(ran.length, 1);
+        assert.ok(ran[0]?.includes('mcp-remote-client') && ran[0].includes(URL_OF), String(ran[0]));
+        assert.match(result.line, /exit 3/);
+    }
+    finally { w.clean(); }
+});

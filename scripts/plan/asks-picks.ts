@@ -99,7 +99,13 @@ export function pickQuestions(inventory: Inventory, catalog: Catalog, existing: 
             const user = have.filter((installed) => installed.scope === 'user');
             const fromOf = (installed: Installed) => fromHere(inventory, required(installed.from, `${installed.name}: an inherited server is read with its folder`));
             const tags = inherited.map((installed) => `inherited from ${fromOf(installed)} as ${installed.name}, ${installed.approval}`);
-            if (user.length) tags.push(row.kind === 'mcp' ? `installed for every project as ${user.map((installed) => installed.name).join(', ')}` : 'installed for every project');
+            if (user.length && row.kind !== 'mcp') tags.push('installed for every project');
+            // a copy set up for Cursor only says so: Claude Code has no server under that name
+            for (const cursorOnly of row.kind === 'mcp' ? [false, true] : [])
+            {
+                const names = user.filter((installed) => Boolean(installed.cursorOnly) === cursorOnly).map((installed) => installed.name);
+                if (names.length) tags.push(`installed for every project as ${names.join(', ')}${cursorOnly ? ', for Cursor only' : ''}`);
+            }
             if (row.kind === 'mcp') tags.push(...alsoProvided(inventory, row.id, connectors).map((provider) => provider.tag));
             const stays = [...(user.length ? ['the one for every project'] : []), ...inherited.map((installed) => `the one inherited from ${fromOf(installed)}`)];
             const keep = `${stays.join(' and ')} ${stays.length > 1 ? 'stay' : 'stays'}${user.length ? '' : stays.length > 1 ? ' in their folders' : ' in its folder'}`;
@@ -123,7 +129,7 @@ export function installedItems(inventory: Inventory, catalog: Catalog, describe:
     for (const group of catalog.groups)
         for (const row of catalog.tools.filter((toolRow) => toolRow.group === group.id))
             for (const installed of installedOf(inventory, row.id).filter((candidate) => candidate.scope !== 'inherited' && !leftAlone(inventory, candidate)))
-                items.push({ group: group, row, target: installed, label: `${installed.name} (${row.label}, ${installed.scope})`, description: describe(row, installed) });
+                items.push({ group: group, row, target: installed, label: `${installed.name} (${row.label}, ${installed.scope})${installed.cursorOnly ? ' - Cursor only' : ''}`, description: describe(row, installed) });
     return items;
 }
 

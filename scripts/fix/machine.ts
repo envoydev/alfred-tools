@@ -6,22 +6,26 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as common from './common.ts';
+import { cursorCopyRuns, cursorOnlyRuns } from '../inventory/cursor-only.ts';
 import * as rename from './rename.ts';
 import { rootOfEntry } from '../entries/locations.ts';
 import { bridgeParts } from '../entries/entry.ts';
+import { clientNameParts } from '../entries/launcher.ts';
 import { fetchStep } from '../entries/names.ts';
 import { pathFor } from '../entries/platform.ts';
+import { serverKey } from '../mcps-list/mcps-list.ts';
 import * as declines from '../core/declines.ts';
 import { errorMessage } from '../core/guards.ts';
 import { ALFRED_DATA } from '../core/constants.ts';
 import { GITIGNORE_ALL } from '../apply/constants.ts';
 import { CSHARP_SERVER, FIX_ID, NODE_MODULES_OF_SERVER, TYPESCRIPT_SERVER } from './constants.ts';
 import * as cli from '../core/claude-cli.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import * as inventory from '../inventory/inventory.ts';
 import { pluginLspServers } from '../inventory/existing.ts';
 import * as hud from '../hud/hud-statusline.ts';
 import type { InvRegistration } from '../inventory/types.ts';
-import type { Finding, FixCtx, MachineFixResult, RunResult } from './types.ts';
+import type { Finding, FixCtx, MachineFixResult, NpxServer, RunResult } from './types.ts';
 import type { PathApi } from '../core/types.ts';
 import { removeTree } from '../core/tree.ts';
 
@@ -306,30 +310,53 @@ function npmCacheOf(context: FixCtx, registration: InvRegistration, memo: Map<st
 // Every server that starts in this folder, a parent folder's included: the npx cache is the machine's, so fix run in a
 // child folder repairs the parent's server too. One rejected here, or a parent's that a nearer server of its name
 // shadows, does not start here.
-const startsHere = (context: FixCtx, registration: InvRegistration) => common.isManaged(registration) && registration.approval !== 'rejected' && !(registration.scope === 'inherited' && registration.shadowed)
-    && registration.rowId !== null && common.fixRowOf(context, 'npx-cache-entry').tool.includes(registration.rowId);
+const startsInClaude = (registration: InvRegistration) => common.isManaged(registration) && registration.approval !== 'rejected' && !(registration.scope === 'inherited' && registration.shadowed);
+const onListedRow = (context: FixCtx, registration: InvRegistration) => registration.rowId !== null && common.fixRowOf(context, 'npx-cache-entry').tool.includes(registration.rowId);
+
+// The servers whose download a run looks at, each with the app that runs it and the entry that app runs: Claude Code's,
+// then Cursor's copies of the servers in both apps, then the Cursor-only ones. A server in both apps is read in both
+// forms whatever its row, so the app of neither is left out.
+function npxServers(context: FixCtx): NpxServer[]
+{
+    const copies = cursorCopyRuns(context.inventory);
+    const both = new Set(copies.map((copy) => serverKey(copy)));
+    const claude = context.inventory.registrations.filter((registration) => startsInClaude(registration) && (onListedRow(context, registration) || both.has(serverKey(registration))));
+    // every Cursor server, whatever its row: a hosted keyed one's bridge runs mcp-remote through npx
+    const cursor = [...copies, ...cursorOnlyRuns(context.inventory)];
+    return [...claude.map((registration) => ({ app: 'claude' as const, registration })), ...cursor.map((registration) => ({ app: CURSOR_APP.written, registration }))];
+}
 
 export function npxCacheEntryDetect(context: FixCtx): Finding[]
 {
     const pathApi = pathFor(context.platform);
     const memo = new Map<string, string | null>();
-    const seen = new Set<string>();
-    const out: Finding[] = [];
-    for (const registration of context.inventory.registrations)
+    // one finding per broken folder, and every server that fails on it
+    const broken = new Map<string, { what: string; users: NpxServer[] }>();
+    for (const user of npxServers(context))
     {
-        // npx, or a bridge (0.4.0), which runs its pinned mcp-remote through npx
-        if (!startsHere(context, registration) || (common.launcher(registration.entry) !== 'npx' && !bridgeParts(registration.entry))) continue;
+        const { registration } = user;
+        // npx, or a start that goes through the root's mcp-bridge.js and runs npx from there: a URL bridge (0.4.0), or a
+        // sign-in under the client name the bridge adds (0.13.6)
+        if (common.launcher(registration.entry) !== 'npx' && !bridgeParts(registration.entry) && !clientNameParts(registration.entry)) continue;
         const step = fetchStep(registration.name, registration.entry, registration.rowId);
         if (!step) continue;
         const cache = npmCacheOf(context, registration, memo);
         if (!cache) continue;
         const folder = pathApi.join(cache, '_npx', crypto.createHash('sha512').update(step.what).digest('hex').slice(0, 16));
-        if (seen.has(folder) || !context.machine.exists(folder) || context.machine.exists(pathApi.join(folder, 'package.json'))) continue;
-        seen.add(folder);
-        // the finding carries no env: a key can sit in it, and --detect --json prints findings
-        out.push(common.finding('npx-cache-entry', registration, `npx's cache folder for ${step.what}, ${folder}, has no package.json - every start fails with ENOENT until it is removed`, { proposal: { path: folder, what: step.what } }));
+        const known = broken.get(folder);
+        if (known) known.users.push(user);
+        else if (context.machine.exists(folder) && !context.machine.exists(pathApi.join(folder, 'package.json'))) broken.set(folder, { what: step.what, users: [user] });
     }
-    return out;
+    return [...broken].flatMap(([folder, { what, users }]) =>
+    {
+        const [first] = users;
+        if (!first) return [];
+        // `apps` says whose start a shared folder stops, where Cursor is one of them
+        const apps = users.some((user) => user.app === CURSOR_APP.written) ? [...new Set(users.map((user) => user.app))] : null;
+        const where = users.every((user) => user.app === CURSOR_APP.written) ? ' in Cursor' : '';
+        // the finding carries no env: a key can sit in it, and --detect --json prints findings
+        return [common.finding('npx-cache-entry', first.registration, `npx's cache folder for ${what}, ${folder}, has no package.json - every start${where} fails with ENOENT until it is removed`, { proposal: { path: folder, what }, ...(apps ? { apps } : {}) })];
+    });
 }
 
 // Remove that folder, never another: it must be a 16-hex folder directly under an _npx folder.
@@ -340,10 +367,14 @@ export function npxCacheEntryFix(finding: Finding, context: FixCtx): MachineFixR
     if (!NPX_FOLDER.test(pathApi.basename(folder)) || pathApi.basename(pathApi.dirname(folder)) !== '_npx') return { ok: false, detail: `${folder} is not an npx cache folder - left as it is` };
     try { removeTree(folder); }
     catch (caught) { return { ok: false, detail: `could not remove ${folder}: ${errorMessage(caught)}` }; }
-    const registration = context.inventory.registrations.find((candidate) => candidate.name === finding.name && candidate.scope === finding.scope && !candidate.shadowed);
-    const step = registration ? fetchStep(registration.name, registration.entry, registration.rowId) : null;
-    // a parent's server is read from the parent's .mcp.json and started here, as this folder's session starts it
-    const where = registration && registration.scope === 'inherited' ? { scope: 'project', from: registration.from } : { scope: registration && registration.scope };
-    return { ok: true, detail: `removed ${folder} - npx installs ${common.fieldOf(finding, 'proposal').what} into it again`, fetch: step ? { ...step, ...where } : null };
+    // the server the finding named, in the app that fetches the finding's package: the Claude Code entry of a server in
+    // both apps can be another launch than Cursor's
+    const what = common.proposalOf(finding, 'what');
+    const stepOf = ({ registration }: NpxServer) => fetchStep(registration.name, registration.entry, registration.rowId);
+    const server = npxServers(context).find((candidate) => candidate.registration.name === finding.name && candidate.registration.scope === finding.scope && stepOf(candidate)?.what === what);
+    const step = server ? stepOf(server) : null;
+    // a parent's server is read from the parent's .mcp.json and started here, as this folder's session starts it;
+    // Cursor's is read from Cursor's file
+    const where = server && server.registration.scope === 'inherited' ? { scope: 'project', from: server.registration.from } : { scope: server?.registration.scope, ...(server?.app === CURSOR_APP.written ? { app: CURSOR_APP.written } : {}) };
+    return { ok: true, detail: `removed ${folder} - npx installs ${what} into it again`, fetch: step ? { ...step, ...where } : null };
 }
-

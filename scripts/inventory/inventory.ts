@@ -18,6 +18,7 @@ import { ALFRED_CODE_PLUGIN, INVENTORY_VERSION, MARKETPLACE_LIST_UNREAD, PLUGIN_
 import { isMarketplaceListRow, isMcpJsonDoc, isPluginListRow, isSettingsDoc } from './guards.ts';
 import { catalogMatch } from './fingerprint.ts';
 import { markRetired } from './retired.ts';
+import { managedServers } from './cursor-only.ts';
 import * as existing from './existing.ts';
 import { workspaceOf } from '../roots/workspace.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
@@ -300,9 +301,9 @@ export const fromHere = (inventory: { project: string }, dir: string): string =>
 export function installedOf(inventory: Inventory, rowId: string): Installed[]
 {
     return [
-        ...inventory.registrations.filter((registration) => registration.rowId === rowId && !registration.alfredRetired).map((registration): Installed => (registration.scope === 'inherited'
+        ...managedServers(inventory).filter((registration) => registration.rowId === rowId && !registration.alfredRetired).map((registration): Installed => (registration.scope === 'inherited'
             ? { kind: 'mcp', name: registration.name, scope: registration.scope, from: registration.from, route: registration.route, entry: registration.entry, approval: registration.approval }
-            : { kind: 'mcp', name: registration.name, scope: registration.scope, route: registration.route, entry: registration.entry })),
+            : { kind: 'mcp', name: registration.name, scope: registration.scope, route: registration.route, entry: registration.entry, ...(registration.cursorOnly ? { cursorOnly: true } : {}) })),
         ...inventory.plugins.filter((pluginRow) => pluginRow.rowId === rowId && !pluginRow.alfredRetired).map((pluginRow): Installed => ({ kind: 'plugin', name: pluginRow.id, scope: pluginRow.scope, version: pluginRow.version, enabled: pluginRow.enabled })),
     ];
 }
@@ -346,7 +347,7 @@ export function targetOf(inventory: Inventory, key: string | null | undefined): 
     if (!match) return null;
     const [, kind = '', name, scope] = match;
     const item = kind === 'mcp'
-        ? inventory.registrations.find((registration) => registration.name === name && registration.scope === scope)
+        ? managedServers(inventory).find((registration) => registration.name === name && registration.scope === scope)
         : inventory.plugins.find((pluginRow) => pluginRow.id === name && pluginRow.scope === scope);
     return item ? { kind, item } : null;
 }

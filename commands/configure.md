@@ -129,10 +129,10 @@ the fault. What each step is:
 - **A root folder**: another root re-adds each registration of that family pointing into the new root; it moves no data
   and no key value, and names both.
 - **A registration**: its first question is 'Who looks after <name>?'. 'Leave it on its own' ends this pick: configure,
-  update and fix skip it from now on. 'alfred-tools' goes on to its route, scope and name, location and extras, key name
-  and settings (for macos-control also 'Turn off the Shell tool', unless its `--config` names your own file), then
-  'Set up <name> for which apps?'. A change of the apps alone makes no `claude` call: the plan writes the list and
-  Cursor's file.
+  update and fix skip it from now on. 'alfred-tools' goes on to 'Set up <name> for which apps?' (both, Claude Code only
+  or Cursor only), then its route, scope and name, location and extras, key name and settings (for macos-control also
+  'Turn off the Shell tool', unless its `--config` names your own file). A Cursor-only server starts at the apps
+  question.
 
 <!-- shared:typed-values -->
 
@@ -150,10 +150,11 @@ These labels are answered by a value typed next, one plain line each (see the Ru
   `<key>,<key>` - `analysis`, `coverage`, `dependency-risks`, `duplications`, `issues`, `measures`, `projects`,
   `quality-gates`, `rules`, `security-hotspots`.
 
-A bridge route (sentry's 'Bridge') adds one 'URL name' question per value its URL takes from `.mcps-secrets`. A change
-takes effect when the server starts again: say to restart Claude Code or reconnect in `/mcp`. Configure keeps a server's
-form: a launcher stays one, re-pathed with its root; a server that still holds its key keeps it until
-`/alfred-tools:fix` moves it (`key-to-launcher`).
+'Cursor only' offers Project and Global scope (a server already at Local may keep it); a local route that needs a key
+is Global there.
+
+Configure keeps a server's form: a launcher stays one, re-pathed with its root; a server that still holds its key keeps
+it until `/alfred-tools:fix` moves it (`key-to-launcher`).
 
 A scope change on an MCP server is a move: a copy for every project moved to Local is gone from the other projects. To
 keep it there and add this project's own copy, use `/alfred-tools:install`; say so when a Global registration moves.
@@ -206,8 +207,8 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --skip <tmp>/inventory.json <tmp>/pic
 node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" <tmp>/inventory.json <tmp>/answers.json --out <tmp>/plan.json --data "${CLAUDE_PLUGIN_DATA}"
 ```
 
-Paste the output verbatim in a fenced block. A root change notes that the user copies the old `.mcps-secrets` values to the new one - say it again
-after the apply. Exit 1 means plan errors: show them and rewind the pick each names (below), never go around them.
+Paste the output verbatim in a fenced block. Say a root change's `.mcps-secrets` note again after the apply. Exit 1
+means plan errors: show them and rewind the pick each names (below), never go around them.
 
 <!-- shared:cursor-name -->
 
@@ -217,8 +218,8 @@ follows whether the entry there is the same server:
 
 ```ask cursor-name-taken
 Cursor's <file> already has a server named <name> that alfred-tools did not write. What should happen?
-- 'Replace it with the plugin's (Recommended)' - Cursor gets the same entry as Claude Code; the old one is dropped, not saved
-- 'Keep Cursor's own' - <name> is set up for Claude Code only, and Cursor's entry stays as it is
+- 'Replace it with the plugin's (Recommended)' - Cursor gets the plugin's entry; the old one is dropped, not saved
+- 'Keep Cursor's own' - Cursor's entry stays as it is, and the plugin's <name> is not set up for Cursor
 ```
 
 Record each answer's value (`replace` or `keep`) in `<tmp>/answers.json` under `"cursorNames"`, keyed `<name>@<file>`
@@ -239,8 +240,8 @@ Apply this plan?
 
 <!-- /shared:apply-ask -->
 
-'Change something', or a plan error, runs this, where `<pick>` is a target key - for a plan error, the target whose
-`targets.<key>.row` the error names:
+A removal has no `picks.json`: for 'Change something' or its plan error, go back to step 9. Otherwise either one runs
+this, where `<pick>` is a target key - for a plan error, the target whose `targets.<key>.row` the error names:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --rewind <tmp>/inventory.json <tmp>/picks.json <tmp>/answers.json <pick> --data "${CLAUDE_PLUGIN_DATA}"
@@ -293,19 +294,18 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 <!-- /shared:fetch -->
 
 An npx server that fails at every start with `ENOENT` afterwards started beside the download: `/alfred-tools:fix`
-repairs it. End with the restart line: a changed registration loads on the next session start (a project-scope server
-also needs the trust prompt).
+repairs it. End by pasting the apply's restart line, then fetch's, when the scripts print them.
 
 **Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
 starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
-breaks a start); the scope is the registration's:
+breaks a start); the scope is the server's:
 
 <!-- shared:sign-in -->
 
 ```ask signInNow
 Sign in to <name> now?
-- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
+- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root for each app
+- 'At the next session start' - its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it
 ```
 
 Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool
@@ -318,7 +318,8 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
+reconnects the server after the browser sign-in. Cursor only: restart Cursor if the server is not connected after
+the sign-in.
 
 <!-- /shared:sign-in -->
 
@@ -330,7 +331,15 @@ Remove what?
 - 'Cancel' - nothing is removed
 ```
 
-'Pick which': ask the `remove` calls from step 3's output as printed. Each option's description is the exact command,
-from which you read the target: `claude mcp remove <name> -s <scope>` is `{"kind": "mcp", "name": ..., "scope": ...}`.
-'None of these', or nothing picked: say so and stop. Put them in `answers.json` under `"remove"` and go to step 7. Data
-folders and key files stay; the plan names them.
+'Pick which': ask `remove.calls` from step 3; `remove.keys` gives each label's target. 'None of these' or nothing:
+say so and stop. For a pick in `remove.both`, ask once:
+
+```ask removeApps
+Remove from which apps?
+- 'Both apps (Recommended)' - each picked server is removed everywhere
+- 'From Claude Code' - the server stays in Cursor
+- 'From Cursor' - the server stays in Claude Code
+```
+
+Put them in `answers.json` `"remove"`, each with `"clients": ["claude"]` or `["cursor"]` for a 'From'
+answer; go to step 7. Data folders and key files stay.

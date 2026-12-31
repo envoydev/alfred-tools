@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseAskBlocks, problemsOf, staticAsk } from './ask-blocks.ts';
 import { present } from './helpers.ts';
 import { logicalRoot } from '../scripts/entries/locations.ts';
-import { STATIC } from '../scripts/plan/asks-other.ts';
+import { STATIC, cursorNameQuestion } from '../scripts/plan/asks-other.ts';
 
 const block = (body: string, id: string | null = 'menu') => present(parseAskBlocks(`\`\`\`ask${id ? ` ${id}` : ''}\n${body}\n\`\`\``)[0], 'the ask block');
 const GOOD = "What do you want to change?\n- 'Change tools (Recommended)' - a\n- 'Remove tools' - b\n- 'Done' - d";
@@ -105,6 +105,13 @@ test('staticAsk fills a STATIC function\'s own placeholders', () => {
     }
 });
 
+test('configure carries the apps question of a removal', () => {
+    const blocks = parseAskBlocks(fs.readFileSync(path.join(import.meta.dirname, '..', 'commands', 'configure.md'), 'utf8')).filter((b) => b.id === 'removeApps');
+    assert.strictEqual(blocks.length, 1);
+    assert.deepStrictEqual(problemsOf(present(blocks[0], 'the block')), []);
+    assert.deepStrictEqual(present(blocks[0], 'the block').options.map((o) => o.label), STATIC.removeApps.options.map((o) => o.label));
+});
+
 test('STATIC.prereqInstalled asks whether a prerequisite installed by hand is there now', () => {
     assert.deepStrictEqual(STATIC.prereqInstalled('playwright-chrome', 'Google Chrome'), {
         id: 'prereq-installed-playwright-chrome', header: 'Installed?', multiSelect: false, question: 'Is Google Chrome installed for playwright-chrome now?',
@@ -112,4 +119,10 @@ test('STATIC.prereqInstalled asks whether a prerequisite installed by hand is th
             { label: 'Check again (Recommended)', description: 'run the prerequisite check again' },
             { label: 'Skip this tool', description: 'leave it out of the plan' } ] });
     assert.match(present(staticAsk('prereqInstalled'), 'prereqInstalled').question, /^Is <m> installed for <n> now\?$/);
+});
+
+test('the two ask texts are true for every choice of apps', () => {
+    assert.strictEqual(STATIC.signInNow.options[1]?.description, 'its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it');
+    const { question } = cursorNameQuestion({ file: '/p/.cursor/mcp.json', name: 'serena', sameRow: true });
+    assert.deepStrictEqual(question.options.map((option) => option.description), ['Cursor gets the plugin\'s entry; the old one is dropped, not saved', 'Cursor\'s entry stays as it is, and the plugin\'s serena is not set up for Cursor']);
 });

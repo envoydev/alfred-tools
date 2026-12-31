@@ -27,6 +27,7 @@ import { keepWritten } from '../proof/matrix-keep.ts';
 import { makeCtx, checkUpdates } from '../../scripts/update/check.ts';
 import { applyUpdates } from '../../scripts/update/apply.ts';
 import * as inventory from '../../scripts/inventory/inventory.ts';
+import { cursorOnlyCase } from './cursor-only-case.ts';
 import { NETWORK, START_MS, approveProjectServers, cliLaunch, expand, runCli, skipAll, stop, which, trust, fill } from './matrix-helpers.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-cursor-'));
@@ -368,6 +369,8 @@ test('M7 a workspace under Cursor CLI: each child lists the root\'s serena, the 
     }
     assert.deepStrictEqual(hh.realUntouched().changed, [], 'the real home and account are untouched');
 });
+
+test('M8 Cursor only: install, both to Cursor only, remove', { skip: skipAll, timeout: START_MS }, (t) => cursorOnlyCase(t, new Harness({ root: path.join(root, 'm8') })));
 
 // The last release before 0.5.0 (0.4.0, main at 2026-11-13): M6 installs with its own code, taken from git
 const V040 = '2e6e0ead8a83c1fc52b89bb86c25563adf1a585b';

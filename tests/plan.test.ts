@@ -868,7 +868,7 @@ test('--questions takes the route answered so far: it decides the recommended sc
     assert.strictEqual((asks.allQuestions(i, { rows: ['serena'] }, catalog).tools as ToolsKeyed).serena!.route, null, 'a one-route row has no route ask');
 });
 
-test('the remove asks carry what to remove in their descriptions, in a form the walk can read back', () => {
+test('the remove asks say the apps and the scope of each server', () => {
     const i = inventoryFor(MAC, {
         registrations: [
             { name: 'proj-serena', scope: 'local', entry: { command: 'uvx' }, rowId: 'serena', route: 'local', own: false, alfredRetired: false },
@@ -876,10 +876,10 @@ test('the remove asks carry what to remove in their descriptions, in a form the 
         ],
         plugins: [pluginRow({ id: 'claude-hud@claude-hud', plugin: 'claude-hud', scope: 'user', version: '0.13.1', enabled: true })],
     });
-    const options = removeQuestions(i, catalog).flat().flatMap((q) => q.options);
+    const options = removeQuestions(i, catalog).calls.flat().flatMap((q) => q.options);
     assert.strictEqual(options.length, 2, 'an old plugin is not removed here');
-    for (const o of options) assert.match(o.description, /^claude mcp remove \S+ -s (local|project|user)$/);
-    assert.deepStrictEqual(options.map((o) => o.description), ['claude mcp remove proj-serena -s local', 'claude mcp remove context7 -s project']);
+    for (const o of options) assert.match(o.description, /^in (Claude Code|Cursor|Claude Code and Cursor), (local|project|user) scope$/);
+    assert.deepStrictEqual(options.map((o) => o.description), ['in Claude Code, local scope', 'in Claude Code, project scope']);
 });
 
 test('location: alfred-code data on disk is a second answer, not the recommended one, and absent without the folder', () => {
@@ -961,7 +961,7 @@ test('configure never lists an inherited server', () => {
     const i = inventoryFor(MAC, { registrations: [inheritedC7(), own] });
     const ch = changeQuestions(i, catalog);
     assert.deepStrictEqual(Object.values(ch.keys), ['mcp:c7~local']);
-    assert.deepStrictEqual(removeQuestions(i, catalog).flat().flatMap((q) => q.options.map((o) => o.label)).filter((l) => /inherited/.test(l)), []);
+    assert.deepStrictEqual(removeQuestions(i, catalog).calls.flat().flatMap((q) => q.options.map((o) => o.label)).filter((l) => /inherited/.test(l)), []);
     assert.strictEqual(inventoryLib.targetOf(i, 'mcp:context7~inherited'), null);
     assert.ok(plan(i, { change: { 'mcp:context7~inherited': { row: 'context7', name: 'x' } } }, planOptions('/h')).errors.length > 0, 'a change keyed on it is refused');
 });

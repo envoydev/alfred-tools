@@ -15,7 +15,7 @@ import type { EnsureKeyNameStep, ExcludeFileStep, ListCtx, PathStep, PlanOut, Pl
 // The roots a registration step writes into (spec D2-D4): its helper's - the scope's family root, with the bridge beside
 // it for a bridge route - its key file's and its data folder's. Only a step that is planned uses a root, so a plan with no
 // change writes no file. `keyNames` (a bridge's key and URL names) replaces the one `keyName` when given.
-export function useRoots(context: { platform: string; roots?: Roots | null | undefined; uses: ListCtx['uses'] }, scope: string, { helper, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data }: RootUses): void
+export function useRoots(context: { platform: string; roots?: Roots | null | undefined; uses: ListCtx['uses'] }, scope: string, { helper, bridge, serenaContext, exclude, keyFile, keyName, keyNames, data, cursorOnly }: RootUses): void
 {
     const pathApi = pathFor(context.platform);
     const rootOf = (family: Family): string | undefined => context.roots?.[family] || undefined;
@@ -31,8 +31,8 @@ export function useRoots(context: { platform: string; roots?: Roots | null | und
     };
     const family = roots.familyOf(scope);
     const root = rootOf(family);
-    if (helper && root) context.uses.push({ family, root, helper: true, bridge: Boolean(bridge), committed: scope === 'project' });
-    if (serenaContext && root) context.uses.push({ family, root, serenaContext, committed: scope === 'project' });
+    if (helper && root) context.uses.push({ family, root, helper: true, bridge: Boolean(bridge), committed: scope === 'project', ...(cursorOnly ? { cursorOnly } : {}) });
+    if (serenaContext && root) context.uses.push({ family, root, serenaContext, committed: scope === 'project', ...(cursorOnly ? { cursorOnly } : {}) });
     if (exclude && root) context.uses.push({ family, root, exclude, committed: scope === 'project' });
     const keyHolder = holder(keyFile);
     // a key file comes with its key name (RootUses): one without it uses no root for a key
@@ -57,6 +57,8 @@ export function fileSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
             const rootWrite: RootWrite = byRoot.get(rootUse.root) || { family, root: rootUse.root, helper: false, bridge: false, serenaContext: new Set(), exclude: null, keys: new Map() };
             byRoot.set(rootUse.root, rootWrite);
             if (rootUse.helper) rootWrite.helper = true;
+            if (rootUse.helper && !rootUse.cursorOnly) rootWrite.helperForClaude = true;
+            if (rootUse.serenaContext && !rootUse.cursorOnly) rootWrite.contextForClaude = true;
             if (rootUse.bridge) rootWrite.bridge = true;
             if (rootUse.serenaContext) rootWrite.serenaContext.add(rootUse.serenaContext);
             if (rootUse.exclude) rootWrite.exclude = rootUse.exclude;
@@ -91,7 +93,10 @@ export function fileSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         {
             const { state } = roots.helperState(pathApi.join(rootWrite.root, roots.FILES.helper), exists);
             if (state === 'absent' || state === 'lower')
-                helpers.push({ op: 'write-helper', path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which reads a hosted key from .mcps-secrets each time Claude Code connects` });
+            {
+                const reader = rootWrite.helperForClaude ? 'reads a hosted key from .mcps-secrets each time Claude Code connects' : 'mcp-bridge.js reads .mcps-secrets through each time the server starts';
+                helpers.push({ op: 'write-helper', path: rootWrite.root, why: `${rootWrite.root}: mcp-headers.js, which ${reader}` });
+            }
             else if (state === 'higher') out.notes.push(`mcp-headers.js in ${rootWrite.root} is newer than this plugin - update alfred-tools`);
             else if (state === 'edited') out.notes.push(`mcp-headers.js in ${rootWrite.root} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
         }
@@ -107,7 +112,7 @@ export function fileSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         {
             const { state } = roots.shippedState('serenaContext', pathApi.join(folder, roots.FILES.serenaContext), exists);
             if (state === 'absent' || state === 'lower')
-                helpers.push({ op: 'write-serena-context', path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in Claude Code and Cursor` });
+                helpers.push({ op: 'write-serena-context', path: folder, why: `${folder}: serena-context.yml, the context serena runs with - code navigation only, in ${rootWrite.contextForClaude ? 'Claude Code and Cursor' : 'Cursor'}` });
             else if (state === 'higher') out.notes.push(`serena-context.yml in ${folder} is newer than this plugin - update alfred-tools`);
             else if (state === 'edited') out.notes.push(`serena-context.yml in ${folder} changed since alfred-tools wrote it - left as it is; /alfred-tools:fix (helper-stale) rewrites it`);
         }

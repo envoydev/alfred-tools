@@ -1,6 +1,6 @@
 // The key questions: which key a hosted route reads, and the name it is kept under.
 import { isInside, pathFor } from '../entries/platform.ts';
-import { rootOf } from '../entries/locations.ts';
+import { familyOf, rootOf } from '../entries/locations.ts';
 import { settingsOf } from '../entries/entry.ts';
 import { excludeArgAt, excludeRecommended, hasForeignExclude, userConfigPath } from '../entries/exclude.ts';
 import { routeField } from '../catalog/rows.ts';
@@ -10,10 +10,11 @@ import { readRegistration } from '../core/account.ts';
 import { ALL_SCOPES } from '../core/constants.ts';
 import { PREFIX, RECOMMENDED_SUFFIX } from './record-constants.ts';
 import { plainLabel } from './record-resolve.ts';
+import { required } from './required.ts';
 import type { Env, ServerEntry } from '../core/types.ts';
-import type { Machine } from '../entries/types.ts';
+import type { Current, Machine } from '../entries/types.ts';
 import type { CatalogRoute, CatalogRow } from '../catalog/types.ts';
-import type { AskCtx, Asked, HostedSettingsAnswer, KeyState, NameAt } from './types.ts';
+import type { AskCtx, Asked, HostedSettingsAnswer, KeyState, NameAt, ScopeLimits } from './types.ts';
 
 // record-constants.ts is the suffix's home; the builders here, plan/walk.ts and update/asks.ts read it through this file.
 export { RECOMMENDED_SUFFIX };
@@ -206,14 +207,49 @@ export function heldKey(entry: ServerEntry, route: CatalogRoute | null | undefin
     return typeof value === 'string' && value !== '' && !keys.PLACEHOLDER.test(value) ? value : null;
 }
 
+// The pick's apps are Cursor alone: Cursor has no private per-project file, and no Claude Code file is written.
+export const isCursorOnly = (clients: string[] | null | undefined): boolean => clients?.length === 1 && clients[0] === 'cursor';
+
+// A route that runs as a process on this machine with its key, if any, in its registration.
+export const isStdioRoute = (route: CatalogRoute | undefined, routeId: string): boolean => routeId !== 'remote' && route !== undefined && route.runtime !== 'bridge';
+
+// What scopesFor and scopeOf need of a pick: the apps answered, and what the server has now (`current`, in the apps
+// `has`) - none for an install. The plan and the walk build it here, so a question and the plan never disagree.
+export function scopeLimits(clients: string[], current: Partial<Current> | null = null, has: string[] = []): ScopeLimits
+{
+    return { clients, now: current?.scope ? { scope: current.scope, clients: has, keyed: Boolean(current.token) } : null };
+}
+
+// A route with an optional key that runs keyless at `scope`, so neither its key nor the key's name is asked: a route run
+// here at project scope, and for Cursor only a stdio route at Local, which is the project's file too (spec D3).
+export function runsKeyless(route: CatalogRoute | undefined, routeId: string, scope: string | undefined, clients: string[] | undefined): boolean
+{
+    if (route?.authMode !== 'optional-token') return false;
+    return (scope === 'project' && routeId !== 'remote') || (scope === 'local' && isCursorOnly(clients) && isStdioRoute(route, routeId));
+}
+
+// What a Cursor-only server is offered (spec D3): Cursor's two files are Project and Global. Local stays only for a
+// server already there, a keyed stdio route reaches Cursor at Global alone, and a server in both apps keeps its scope
+// family - unless that leaves nothing, and the plan then refuses.
+function cursorScopes(route: CatalogRoute | undefined, stdio: boolean, now: ScopeLimits['now']): string[]
+{
+    const optionalKey = stdio && route?.authMode === 'optional-token';
+    const keepsLocal = now?.scope === 'local' && !(optionalKey && now.keyed);
+    const own = stdio && route?.authMode === 'token' ? ['user'] : ALL_SCOPES.filter((scope) => scope !== 'local' || keepsLocal);
+    if (!now || !(now.clients.includes('claude') && now.clients.includes('cursor'))) return own;
+    const family = own.filter((scope) => familyOf(scope) === familyOf(now.scope));
+    return family.length ? family : own;
+}
+
 // Every scope for every row (the user's ruling, 2026-11-10: 'It must give options as user/project/local'). The one left
 // out: project for a stdio route that needs a key, which holds it written in - the committed .mcp.json never carries one.
-export function scopesFor(row: CatalogRow, routeId: string): string[]
+export function scopesFor(row: CatalogRow, routeId: string, limits?: ScopeLimits): string[]
 {
     const route = row.routes && row.routes[routeId];
     // a bridge holds names only, never a key (0.4.0)
-    const stdioKey = routeId !== 'remote' && route && route.runtime !== 'bridge' && route.authMode === 'token';
-    return ALL_SCOPES.filter((scope) => scope !== 'project' || !stdioKey);
+    const stdio = isStdioRoute(route, routeId);
+    if (isCursorOnly(limits?.clients)) return cursorScopes(route, stdio, limits?.now);
+    return ALL_SCOPES.filter((scope) => scope !== 'project' || !(stdio && route?.authMode === 'token'));
 }
 
 // Project for every route scopesFor offers it to, Local for the one it does not (a stdio route that needs a key: it holds
@@ -221,9 +257,10 @@ export function scopesFor(row: CatalogRow, routeId: string): string[]
 // request of 2026-11-18: 'install scope is not consolidated'); this reverses 2026-11-11's Global for a hosted keyed
 // route. The cost (R1, M1): a session started in a child folder runs no parent folder's helper, so such a server
 // connects there without its key - scopeQuestion and the plan note say so (CHILD_NO_KEY), and `configure` moves it to
-// Global. A user who then picks OAuth or no key keeps the scope picked.
-export function recommendedScope(row: CatalogRow, routeId: string): string
+// Global. A user who then picks OAuth or no key keeps the scope picked. For Cursor only, with no Project: the first one.
+export function recommendedScope(row: CatalogRow, routeId: string, limits?: ScopeLimits): string
 {
-    return scopesFor(row, routeId).includes('project') ? 'project' : 'local';
+    const offered = scopesFor(row, routeId, limits);
+    if (offered.includes('project')) return 'project';
+    return isCursorOnly(limits?.clients) ? required(offered[0], `${row.id}: its ${routeId} route offers no scope`) : 'local';
 }
-

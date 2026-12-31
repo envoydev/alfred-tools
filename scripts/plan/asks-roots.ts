@@ -1,9 +1,8 @@
-import { installedOf } from '../inventory/inventory.ts';
 import * as roots from '../roots/roots.ts';
 import { markFirst } from './asks-keys.ts';
 import { PREFIX } from './record-constants.ts';
 import { ROOT_HEADER, ROOT_TEXT } from './constants.ts';
-import { scopeOrder } from './asks-tool.ts';
+import { pickScope } from './asks-tool.ts';
 import type { Catalog, CatalogRow } from '../catalog/types.ts';
 import type { Family } from '../roots/types.ts';
 import type { Inventory } from '../inventory/types.ts';
@@ -22,19 +21,17 @@ export function needsRoot(row: CatalogRow, routeId: string): boolean
 }
 
 // The families the questions input needs a root for: each pick at its answered (else recommended) scope.
-function rootFamilies(inventory: Inventory, picks: Picks | null | undefined, catalog: Catalog, context: AskCtx): Family[]
+function rootFamilies(inventory: Inventory, picks: Picks | null | undefined, catalog: Catalog): Family[]
 {
     const out = new Set<string>();
     const routes = (picks && picks.routes) || {};
-    const scopes = (picks && picks.scopes) || {};
     for (const id of (picks && picks.rows) || [])
     {
         const row = catalog.byId.get(id);
         if (!row) continue;
         const routeId = routes[id] || row.recommendedRoute;
         if (!needsRoot(row, routeId)) continue;
-        const scope = scopes[id] || scopeOrder(row, { route: routeId, context: context, copyOf: installedOf(inventory, id) })[0];
-        out.add(roots.familyOf(scope));
+        out.add(roots.familyOf(pickScope(row, inventory, picks, routeId)));
     }
     return roots.FAMILIES.filter((family) => out.has(family));
 }
@@ -58,7 +55,7 @@ export function rootQuestion(inventory: Inventory, family: Family, context: AskC
 export function rootsBlock(inventory: Inventory, picks: Picks | null | undefined, catalog: Catalog, context: AskCtx): { questions: Question[]; answers: Record<string, Record<string, unknown>> }
 {
     const out: { questions: Question[]; answers: Record<string, Record<string, unknown>> } = { questions: [], answers: {} };
-    for (const family of rootFamilies(inventory, picks, catalog, context))
+    for (const family of rootFamilies(inventory, picks, catalog))
     {
         const rootAsk = rootQuestion(inventory, family, { ...context, catalog });
         out.questions.push(rootAsk.question);

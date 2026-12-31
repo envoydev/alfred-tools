@@ -5,8 +5,10 @@ import assert from 'node:assert';
 import { resolveSkipTarget, rewindPick, skipPick } from '../scripts/plan/record.ts';
 import { rewindQuestion } from '../scripts/plan/asks-other.ts';
 import { sendsToOther } from './ask-texts.ts';
-import { advanceTo, inv, MAC, record, start } from './record-helpers.ts';
+import { advanceTo, installed, inv, MAC, record, start, stepOf } from './record-helpers.ts';
 import type { State } from './record-helpers.ts';
+import { emptyInventory, inWorld, planIn } from './cursor-only-helpers.ts';
+import type { World } from './types.ts';
 import type { Answers, Picks, RecordResult } from '../scripts/plan/types.ts';
 
 const inventory = inv(MAC);
@@ -65,17 +67,16 @@ test('rewinding settings drops every step', () => {
     assert.strictEqual(after.answers.clients, undefined);
 });
 
-test('rewinding clients drops only that step', () => {
+test('rewinding clients drops that step and each step that depends on the apps', () => {
     const state = everything(['gitlab']);
     const after = files(rewindPick(state.picks, state.answers, 'clients'));
-    assert.deepStrictEqual(Object.keys(after.picks.recorded!), Object.keys(state.picks.recorded!).filter((id) => id !== 'clients'));
-    assert.strictEqual(after.picks.walk, 'each');
-    assert.strictEqual(after.picks.recorded!['clients'], undefined);
-    assert.ok(!after.picks.done!.includes('clients'));
-    assert.strictEqual(after.picks.clients, undefined);
-    assert.strictEqual(after.answers.clients, undefined);
-    assert.strictEqual(after.picks.recorded!['gitlab:questions']!.tool, 'gitlab');
-    assert.ok(after.picks.done!.includes('gitlab:questions'));
+    const kept = Object.keys(state.picks.recorded!).filter((id) => id !== 'clients' && !/^root:|:(first|questions|keys)$/.test(id));
+    assert.deepStrictEqual(Object.keys(after.picks.recorded!), kept);
+    assert.ok(kept.includes('settings'), kept.join(', '));
+    assert.deepStrictEqual(after.picks.done, state.picks.done!.filter((id) => kept.includes(id)));
+    assert.deepStrictEqual([after.picks.walk, after.picks.rows], ['each', ['gitlab']]);
+    assert.deepStrictEqual([after.picks.clients, after.answers.clients, after.picks.scopes?.['gitlab']], [undefined, undefined, undefined]);
+    assert.deepStrictEqual([after.picks.roots ?? {}, after.answers.roots ?? {}], [{}, {}]);
 });
 
 test('rewinding a pick skipped before any of its steps were recorded un-skips it', () => {
@@ -228,3 +229,58 @@ test('a row id names the one configure target of that row, and is refused when s
     assert.deepStrictEqual(resolveSkipTarget(picks, 'sentry', rowOf), { refused: "'sentry' names 2 targets (mcp:s~user, mcp:s~local): skip one by its key" });
     assert.deepStrictEqual(resolveSkipTarget(picks, 'memory', rowOf), { refused: "'memory' is not a pick of this run" });
 });
+
+test('rewind drops the apps answer', () =>
+{
+    const registration = installed('gitlab', { scope: 'user' });
+    const key = `mcp:${registration.name}~user`;
+    const state = advanceTo(start(inv(MAC, { registrations: [registration] }), { targets: [key] }), 'done');
+    assert.deepStrictEqual(state.picks.apps, { [key]: ['claude'] });
+    const after = files(rewindPick(state.picks, state.answers, key));
+    assert.strictEqual(after.picks.apps?.[key], undefined);
+});
+
+// the walk to its end, a label named per question in the place of its first option: the end state and what was asked
+function walkOn(from: State, labels: Record<string, string>): { state: State; asked: string[] }
+{
+    let state = from;
+    const asked: string[] = [];
+    for (let count = 0; count < 60; count++)
+    {
+        const { step } = stepOf(state);
+        if (step.id === 'done') return { state, asked };
+        asked.push(...(step.call ?? []).map((question) => question.id));
+        state = record(state, labels);
+    }
+    throw new Error(`no end: ${asked.join(', ')}`);
+}
+
+// rows installed for `first`, then the apps answered again with `second`; each walk takes `labels`, else the first option
+function changedApps(w: World, rows: string[], first: string, second: string, labels: Record<string, string>): { state: State; asked: string[] }
+{
+    const before = walkOn(start(emptyInventory(w), { rows }), { ...labels, clients: first, settings: rows.length === 1 ? `Set ${rows[0]} up` : 'Set each tool' }).state;
+    const rewound = files(rewindPick(before.picks, before.answers, 'clients'));
+    const after = walkOn({ inventory: before.inventory, picks: rewound.picks, answers: rewound.answers }, { 'route-github': 'Local', 'route-context7': 'Local', clients: second });
+    assert.deepStrictEqual(planIn(w, after.state.inventory, after.state.answers).errors, []);
+    return after;
+}
+
+const LOCAL_ROUTES = { 'route-github': 'Local', 'route-context7': 'Local' };
+
+test('apps changed from Claude Code only to Cursor only: each scope is asked again and the plan has no error', inWorld((w) =>
+{
+    const rows = ['github', 'context7', 'memory', 'playwright-chrome'];
+    const { state, asked } = changedApps(w, rows, 'Claude Code only', 'Cursor only', { ...LOCAL_ROUTES, 'scope-context7': 'Local', 'scope-memory': 'Local', 'scope-playwright-chrome': 'Local' });
+    for (const row of ['context7', 'memory', 'playwright-chrome']) assert.ok(asked.includes(`scope-${row}`), `${row}: ${asked.join(', ')}`);
+    // one scope left: no question
+    assert.ok(!asked.includes('scope-github'), asked.join(', '));
+    assert.ok(!Object.values(state.picks.scopes ?? {}).includes('local'), JSON.stringify(state.picks.scopes));
+}));
+
+test('apps changed from Cursor only to Claude Code only: the scope is asked and no unused root stays in the file', inWorld((w) =>
+{
+    const { state, asked } = changedApps(w, ['github'], 'Cursor only', 'Claude Code only', LOCAL_ROUTES);
+    assert.ok(asked.includes('scope-github'), asked.join(', '));
+    assert.deepStrictEqual(Object.keys(state.picks.roots ?? {}), ['project']);
+    assert.deepStrictEqual(Object.keys(state.answers.roots ?? {}), ['project']);
+}));

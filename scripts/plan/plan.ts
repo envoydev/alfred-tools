@@ -19,10 +19,13 @@ import * as roots from '../roots/roots.ts';
 import * as existing from '../inventory/existing.ts';
 import * as mcpOrder from '../mcps-list/mcp-order.ts';
 import { cursorSteps } from './cursor-steps.ts';
+import { cursorOnlyCheck } from './cursor-only-check.ts';
 import { changedOutside } from './repair-tail.ts';
 import { denyReadSteps, startTimeoutSteps } from './effects.ts';
 import { makeCtx } from './context.ts';
 import { planMcp } from './pick.ts';
+import { gainingFamilies } from './cursor-only-lists.ts';
+import { isCursorOnly } from './asks-keys.ts';
 import { fileSteps } from './root-files.ts';
 import { retireContextSteps, rewritesOf } from './retire-context.ts';
 import { planChange, planRemove, planExisting, planRootChange, movedLists } from './change.ts';
@@ -73,6 +76,9 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
     context.clientsFor = new Map();
     context.formFor = new Map();
     context.clientsOnly = [];
+    context.cursorOnlyChanges = [];
+    context.replaced = new Map();
+    context.cursorNames = answers.cursorNames || {};
     if (answers.clients && Object.keys(answers.picks || {}).length) out.apps = answers.clients;
     for (const [rowId, pick] of Object.entries(answers.picks || {}))
     {
@@ -80,7 +86,7 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
         if (!row) { out.errors.push(`unknown tool '${rowId}'`); continue; }
         planMcp(row, { ...(pick || {}), clients: answers.clients, keyName: keyNames[rowId], settings: settings[rowId], urlNames: urlNamesOf[rowId] || (pick || {}).urlNames }, inventory, context, catalog, out);
         // a claude.ai connector or an enabled plugin's server provides it too (spec F4)
-        for (const provider of alsoProvided(inventory, rowId, connectors)) out.notes.push(existing.twoServers(row.label, provider.owner));
+        for (const provider of isCursorOnly(answers.clients) ? [] : alsoProvided(inventory, rowId, connectors)) out.notes.push(existing.twoServers(row.label, provider.owner));
     }
     // a target answered 'Leave it on its own' gets no change (Ruling 9)
     const leftNow = new Set(Object.entries(answers.existing || {}).filter(([, choice]) => choice === CHOICE.own).map(([key]) => key));
@@ -89,9 +95,16 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
         if (leftNow.has(key)) { out.unchanged.push(`${key}: left on its own`); continue; }
         planChange(key, { ...(pick || {}), keyName: keyNames[key], settings: settings[key], urlNames: urlNamesOf[key] || (pick || {}).urlNames }, inventory, context, catalog, out);
     }
-    for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, out);
+    for (const removeAnswer of answers.remove || []) planRemove(removeAnswer, inventory, context, catalog, out);
     planExisting(answers, inventory, context, catalog, out, connectors);
     planRootChange(answers, inventory, context, catalog, out);
+    // no order writes both gains before both drops, so nothing is planned
+    if (gainingFamilies(context).length > 1)
+    {
+        out.errors.push('two servers set up for Cursor only change scope in opposite directions - configure one, apply, then configure the other');
+        out.steps = [];
+        return out;
+    }
     // the file steps first, the records last (D8): a failed add leaves files a re-run finds in place
     // a root change's moved list is the list from here on: its writes and Cursor's read it at its new path
     const listInv = movedLists(inventory, context.rootMoves);
@@ -103,14 +116,26 @@ export function plan(inventory: Inventory, answers: Answers, options: PlanOption
     out.steps = [...ignores, ...moves, ...files.before.filter((step) => step.op !== 'root-ignore'), ...out.steps, ...retire, ...files.after];
     // Cursor's files from the lists, after the list-write steps they read (spec D2)
     const cursor = cursorSteps(listInv, { ...context, catalog }, out, answers);
+    // a removal is not done while a workspace member's file still runs the server
+    if (out.held) { out.errors.push(...out.held); delete out.held; }
+    // Claude Code's copy goes only for a server one of these writes puts into Cursor's file
+    const uncovered = out.errors.length ? [] : cursorOnlyCheck(listInv, context, out.steps, cursor);
+    if (uncovered.length)
+    {
+        out.errors.push(...uncovered);
+        out.steps = [];
+        return out;
+    }
     // the settings guards, last before the list-write steps: the start limit's settings-env (MCP_TIMEOUT), then the read guard's
     // deny-read (ruling 13) - one step each, both in Claude Code's settings file
-    const guards = [...startTimeoutSteps(out.steps, context, out), ...denyReadSteps(out.steps, context, out)];
+    const closing = context.closing || [];
+    const guards = [...startTimeoutSteps(out.steps, context, out), ...denyReadSteps([...out.steps, ...closing], context, out)];
     if (guards.length) { const at = out.steps.findIndex((step) => step.op === 'list-write'); out.steps.splice(at < 0 ? out.steps.length : at, 0, ...guards); }
     // each name Cursor's file holds that no answer settles: its question, which the command asks before planning again
     if (out.taken) { out.cursorNames = out.taken.map((taken) => cursorNameQuestion(taken)); delete out.taken; }
-    // .mcp.json in the catalog's order, last of all (spec F5, F8)
-    out.steps = mcpOrder.withOrderStep([...out.steps, ...cursor], inventory.project, mcpOrder.ownProjectNames(inventory, answers.existing));
+    // Claude Code's copy of a server that leaves it goes once Cursor's is written; then .mcp.json in the catalog's order,
+    // last of all (spec F5, F8)
+    out.steps = mcpOrder.withOrderStep([...out.steps, ...cursor, ...closing], inventory.project, mcpOrder.ownProjectNames(inventory, answers.existing));
     out.noop = out.steps.length === 0 && out.errors.length === 0;
     return out;
 }

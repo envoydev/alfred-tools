@@ -914,7 +914,7 @@ function restore(entry, source, row) {
   const sourceArgs = source && Array.isArray(source.args) ? source.args : [];
   const used = /* @__PURE__ */ new Set();
   let error = null;
-  const fill = (node, path22) => {
+  const fill2 = (node, path22) => {
     if (typeof node === "string") {
       if (!node.includes(MARKER)) return node;
       if (path22.length === 2 && path22[0] === "args") {
@@ -937,15 +937,19 @@ function restore(entry, source, row) {
   };
   const fillChildren = (node, path22) => {
     if (Array.isArray(node)) node.forEach((item, i) => {
-      node[i] = fill(item, [...path22, i]);
+      node[i] = fill2(item, [...path22, i]);
     });
-    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill(value, [...path22, key]);
+    else if (isRecord(node)) for (const [key, value] of Object.entries(node)) node[key] = fill2(value, [...path22, key]);
   };
   const out = structuredClone(entry);
   fillChildren(out, []);
-  return error ? { error } : { entry: out };
+  return error ? { error, partial: out } : { entry: out };
 }
 var holdsKept = (node) => JSON.stringify(node === void 0 ? null : node).includes(MARKER);
+function markerPaths(node, path22 = []) {
+  if (typeof node === "string") return node.includes(MARKER) ? [path22.join(".")] : [];
+  return node && typeof node === "object" ? Object.keys(node).flatMap((key) => markerPaths(childAt(node, key), [...path22, key])) : [];
+}
 
 // scripts/roots/roots.ts
 import fs8 from "node:fs";
@@ -1182,6 +1186,12 @@ exclude = [${tools.map((tool) => JSON.stringify(tool)).join(", ")}]
 `;
 
 // scripts/entries/entry.ts
+var PLAIN_ARG = /^[A-Za-z0-9_./:@+,=-]+$/;
+function shellArg(text, style) {
+  const normalized = style === "win32" ? slashes(text) : text;
+  if (PLAIN_ARG.test(normalized)) return normalized;
+  return style === "posix" ? `'${normalized.replace(/'/g, "'\\''")}'` : `"${normalized}"`;
+}
 function helperArgv(command) {
   const out = [];
   let current = null;
@@ -1494,10 +1504,6 @@ function markRetired(inventory, catalog) {
   }
 }
 
-// scripts/inventory/existing.ts
-import fs10 from "node:fs";
-import path12 from "node:path";
-
 // scripts/mcps-list/mcps-list.ts
 import fs9 from "node:fs";
 import path11 from "node:path";
@@ -1571,9 +1577,13 @@ function mergeList(list, { upserts = [], drops = [], own, cursorOffer } = {}) {
   if (offer === "declined") doc.cursorOffer = "declined";
   return doc;
 }
+function unwritable(read) {
+  if (!read || read.state !== "newer" && read.state !== "unreadable") return null;
+  return { why: read.note.replace(/ - read as empty$/, ""), remedy: `${read.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
+}
 function writeList(file, doc, read) {
-  if (read && (read.state === "newer" || read.state === "unreadable"))
-    return { ok: true, detail: `${read.note.replace(/ - read as empty$/, "")} - left as it is; ${read.state === "newer" ? "update alfred-tools" : "check its permissions"}, then run the command again` };
+  const blocked = unwritable(read);
+  if (blocked) return { ok: true, detail: `${blocked.why} - left as it is; ${blocked.remedy}` };
   const servers = doc.servers || [];
   const own = doc.own || [];
   if (!servers.length && !own.length) {
@@ -1604,14 +1614,14 @@ function valueOf(entry, field, tokenVar) {
   if (after === void 0 || !value.startsWith(before) || !value.endsWith(after)) return null;
   return value.slice(before.length, value.length - after.length);
 }
-function fromRegistration(registration, row, clients, files = []) {
+function fromRegistration(registration, row, clients, files = [], listedKey = null) {
   const route = row && row.routes && registration.route ? row.routes[registration.route] : null;
   let key = launcherParts(registration.entry)?.keyName ?? null;
   const [field] = tokenFields(registration.entry, route);
   const tokenVar = route && route.tokenVar;
   if (field && tokenVar) {
     const value = valueOf(registration.entry, field, tokenVar);
-    key = value && nameOfValue(files, value) || tokenVar;
+    key = value && nameOfValue(files, value) || key || listedKey || tokenVar;
   }
   return { name: registration.name, scope: registration.scope, row: row ? row.id : null, route: registration.route, clients: clients.slice(), entry: maskCredentials(registration.entry, row), key };
 }
@@ -1661,6 +1671,8 @@ function ownOf({ entries, keep, live: live2 }) {
 }
 
 // scripts/inventory/existing.ts
+import fs10 from "node:fs";
+import path12 from "node:path";
 var CHOICES = { mcp: [CHOICE.own, CHOICE.manage], plugin: [CHOICE.own, CHOICE.add], connector: [CHOICE.own, CHOICE.add] };
 var readJsonFile = (file) => {
   try {
@@ -1868,10 +1880,61 @@ function workspaceOf(project, env = process.env) {
 import fs12 from "node:fs";
 import path14 from "node:path";
 
+// scripts/cursor/kept-key.ts
+function withHeldKey(entry, held, route) {
+  const targets = tokenFields(entry, route);
+  const values = tokenFields(held, route).map((field) => valueAt(held, field.at));
+  const filled = values.filter((value) => typeof value === "string" && Boolean(value.trim()) && !value.includes(MARKER));
+  if (!targets.length || filled.length !== values.length || values.length !== targets.length) return null;
+  const out = { ...entry, ...entry.args ? { args: [...entry.args] } : {}, ...entry.env ? { env: { ...entry.env } } : {}, ...entry.headers ? { headers: { ...entry.headers } } : {} };
+  for (const [index, { at: [where, at2] }] of targets.entries()) {
+    const value = filled[index] ?? "";
+    if (where === "args") {
+      if (out.args) out.args[Number(at2)] = value;
+    } else {
+      const fields = out[where];
+      if (fields) fields[String(at2)] = value;
+    }
+  }
+  return out;
+}
+
+// scripts/cursor/kept-fill.ts
+function ofRow(entry, rowId, sources) {
+  if (rowId === null) return true;
+  const bridge = bridgeParts(entry);
+  const match = catalogMatch(entry, sources.catalog) ?? (bridge ? catalogMatch({ type: "http", url: bridge.template }, sources.catalog) : null);
+  return match?.rowId === rowId;
+}
+function fill(entry, source, row) {
+  const back = restore(entry, source, row);
+  return back.error === void 0 ? back.entry : back.partial;
+}
+function fillKeptValues(managed, sources, only) {
+  const unfilled = [];
+  const leaving = sources.before.filter((name) => !managed.has(name));
+  for (const [name, server] of managed) {
+    if (!holdsKept(server.entry) || only && !only.includes(name)) continue;
+    const row = server.row === null ? void 0 : sources.catalog.byId.get(server.row);
+    let entry = server.entry;
+    for (const at2 of [name, ...leaving]) {
+      const copy = Object.hasOwn(sources.held, at2) ? sources.held[at2] : void 0;
+      if (copy && holdsKept(entry) && ofRow(copy, server.row, sources)) entry = fill(entry, copy, row);
+    }
+    const registration = holdsKept(entry) ? sources.registrationOf(name, server.scope) : void 0;
+    if (registration && ofRow(registration, server.row, sources)) entry = fill(entry, registration, row);
+    managed.set(name, { ...server, entry });
+    if (holdsKept(entry)) unfilled.push({ name, fields: markerPaths(entry) });
+  }
+  return unfilled;
+}
+var unfilledNote = ({ name, fields }, file) => `'${name}': ${fields.join(", ")} holds a value the list does not keep, and neither ${file} nor Claude Code's registration has it - that entry is not written; add it to Cursor's entry by hand, or remove the server and install it again`;
+
 // scripts/cursor/constants.ts
 var CURSOR_FOLDER = ".cursor";
 var CURSOR_FILE = "mcp.json";
 var CLAUDE_ONLY_KEYS = [ALWAYS_LOAD_KEY];
+var CURSOR_APP = { written: "cursor", removed: "cursor-removed", unchanged: "cursor-unchanged" };
 
 // scripts/cursor/cursor-mcp.ts
 function fileFor(family, context) {
@@ -1907,6 +1970,10 @@ function readCursor(file) {
   if (!isCursorDoc(doc)) return { state: "shape", doc: null, lineEnd };
   return { state: "ok", doc, servers: serversIn2(doc), lineEnd, text };
 }
+function cursorEntryOf(name, scope, place) {
+  const read = readCursor(fileFor(familyOf(scope), place));
+  return read.state === "ok" && Object.hasOwn(read.servers, name) ? read.servers[name] : void 0;
+}
 function refusal(read) {
   if (read.state === "symlink") return "is a symbolic link - alfred-tools writes no file through a link; replace it with the file itself";
   if (read.state === "bad") return read.error ? `cannot be read (${read.error})` : "is not JSON (Cursor reads comments and trailing commas, alfred-tools does not) - remove them, then run the command again";
@@ -1918,7 +1985,7 @@ function managedSet(sources) {
   for (const source of sources) {
     const rank = (server) => server.scope === "local" ? 0 : 1;
     const mine = (source.servers || []).filter((server) => (server.clients || []).includes("cursor") && (source.scopes || []).includes(server.scope)).sort((first, second) => rank(first) - rank(second));
-    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null });
+    for (const server of mine) if (!out.has(server.name)) out.set(server.name, { entry: forCursor(server.cursorEntry || server.entry), scope: server.scope, list: source.file, row: server.row, route: server.route, key: server.key || null, ...(server.clients || []).includes("claude") ? {} : { cursorOnly: true } });
   }
   return out;
 }
@@ -1953,6 +2020,19 @@ function compose(doc, managed, { before = [], skip = [], order = [] } = {}) {
 }
 var textOf = (doc, lineEnd) => `${JSON.stringify(doc, null, 2)}
 `.replace(/\n/g, lineEnd);
+function writeCursor(file, doc, read) {
+  const text = textOf(doc, read.lineEnd);
+  if (read.state === "ok" && read.text === text) return null;
+  fs12.mkdirSync(path14.dirname(file), { recursive: true });
+  let mode;
+  try {
+    mode = fs12.statSync(file).mode & 511;
+  } catch {
+  }
+  replaceFile(file, text, mode);
+  const back = readCursor(file);
+  return { servers: back.state === "ok" ? back.doc.mcpServers : null };
+}
 function cursorWrite(step, context) {
   const read = readCursor(step.file);
   const why = refusal(read);
@@ -1962,40 +2042,53 @@ function cursorWrite(step, context) {
   const servers = read.doc ? read.doc.mcpServers : {};
   const misshapen = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !isServerEntry(servers[name]));
   if (misshapen.length) return { ok: false, detail: `${step.file}: ${misshapen.join(", ")} ${misshapen.length > 1 ? "are" : "is"} not in the shape Cursor reads (a string command or url, args a list of strings, env and headers maps of strings) - correct or remove ${misshapen.length > 1 ? "them" : "it"} there; left as it is` };
-  const notes = fillStdioKeys(managed, context);
+  const held = read.doc ? serversIn2(read.doc) : {};
+  const catalog = context?.catalog || load();
   const before = step.before || [];
-  const theirs = [...managed.keys()].filter((name) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name));
+  const notes = fillStdioKeys(managed, context, held, { before, only: step.only });
+  const registrationOf = (name, scope) => context?.env ? readRegistration(name, scope, context.project || process.cwd(), context.env) : void 0;
+  const unfilled = fillKeptValues(managed, { catalog, held, before, registrationOf }, step.only);
+  const theirs = [...managed].filter(([name, server]) => Object.hasOwn(servers, name) && !before.includes(name) && !(step.replace || []).includes(name) && !deepEqual(servers[name], server.entry)).map(([name]) => name);
   const only = step.only;
   const others = only ? [...managed.keys()].filter((name) => !only.includes(name)) : [];
-  const skip = [.../* @__PURE__ */ new Set([...step.skip || [], ...theirs, ...others])];
+  const marked = unfilled.map(({ name }) => name);
+  const skip = [.../* @__PURE__ */ new Set([...step.skip || [], ...theirs, ...others, ...marked])];
+  notes.push(...unfilled.filter(({ name }) => !step.skip?.includes(name) && !theirs.includes(name)).map((entry) => unfilledNote(entry, step.file)));
+  const asPlanned = (name) => {
+    const planned = managed.get(name);
+    const own = held[name];
+    if (!planned || !Object.hasOwn(held, name) || !own || marked.includes(name)) return false;
+    const row = planned.row === null ? void 0 : catalog.byId.get(planned.row);
+    return deepEqual(maskCredentials(own, row), maskCredentials(planned.entry, row));
+  };
+  const missed = (step.mustWrite || []).filter((name) => !managed.has(name) || skip.includes(name) && !asPlanned(name));
+  const said = notes.length ? `; ${notes.join("; ")}` : "";
+  if (missed.length) return { ok: false, detail: `${step.file}: ${missed.join(", ")} would not be written - the file holds an entry of your own under the name, or the list no longer has it; nothing was written, plan again${said}` };
   const order = context && context.catalog && context.catalog.order || [];
   const doc = compose(read.doc, managed, { before, skip, order });
-  const text = textOf(doc, read.lineEnd);
-  const said = notes.length ? `; ${notes.join("; ")}` : "";
-  if (read.state === "ok" && read.text === text) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}` };
-  fs12.mkdirSync(path14.dirname(step.file), { recursive: true });
-  let mode;
-  try {
-    mode = fs12.statSync(step.file).mode & 511;
-  } catch {
-  }
-  replaceFile(step.file, text, mode);
-  const back = readCursor(step.file);
-  const written = back.state === "ok" ? back.doc.mcpServers : null;
+  const back = writeCursor(step.file, doc, read);
+  if (!back) return { ok: true, detail: `${step.file} already holds these servers - left as it is${said}`, cursor: CURSOR_APP.unchanged };
+  const written = back.servers;
   const wrong = written === null ? [...managed.keys()] : [...managed].filter(([name, server]) => !skip.includes(name) && !deepEqual(written[name], server.entry)).map(([name]) => name);
   if (wrong.length) return { ok: false, detail: `${step.file}: ${wrong.join(", ")} did not read back as written` };
-  const kept = theirs.length ? ` - ${theirs.join(", ")} left as your own` : "";
-  return { ok: true, detail: `wrote ${step.file} (${managed.size - theirs.length} server${managed.size - theirs.length === 1 ? "" : "s"} from the list)${kept}${said}` };
+  const count = [...managed.keys()].filter((name) => !theirs.includes(name) && !marked.includes(name)).length;
+  const ownKept = theirs.length ? ` - ${theirs.join(", ")} left as your own` : "";
+  return { ok: true, detail: `wrote ${step.file} (${count} server${count === 1 ? "" : "s"} from the list)${ownKept}${said}`, cursor: changeOf(servers, written) };
+}
+function changeOf(before, after) {
+  const asks = Object.entries(after ?? {}).some(([name, entry]) => !Object.hasOwn(before, name) || !deepEqual(before[name], entry));
+  return asks ? CURSOR_APP.written : CURSOR_APP.removed;
 }
 function stdioKeyed(entry, row, routeId) {
   const route = row && row.routes && routeId ? row.routes[routeId] : null;
   return Boolean(route && route.tokenVar && tokenFields(entry, route).length);
 }
-function fillStdioKeys(managed, context) {
+function fillStdioKeys(managed, context, held, { before, only }) {
   const catalog = context && context.catalog || load();
   const notes = [];
   for (const [name, managedServer] of managed) {
     const { row: rowId, route: routeId } = managedServer;
+    if (only && !only.includes(name)) continue;
     if (managedServer.scope !== "user" || !managedServer.key || !managedServer.list || rowId === null || !routeId) continue;
     const row = catalog.byId.get(rowId);
     const route = row ? row.routes[routeId] : void 0;
@@ -2005,10 +2098,19 @@ function fillStdioKeys(managed, context) {
     if (!found) {
       const registration = context && context.env ? readRegistration(name, "user", context.project || process.cwd(), context.env) : void 0;
       const back = registration ? restore(managedServer.entry, registration, row) : null;
-      const restored = back && back.entry !== void 0 ? back.entry : null;
+      const restored = back ? back.entry ?? back.partial : null;
       const filled = restored ? tokenFields(restored, route).map((field) => valueAt(restored, field.at)) : [];
       if (restored && filled.length && filled.every((value) => typeof value === "string" && value.trim() && !value.includes(MARKER))) {
         managed.set(name, { ...managedServer, entry: restored });
+        continue;
+      }
+      const copies = managedServer.cursorOnly ? [name, ...before.filter((other) => !managed.has(other))].flatMap((at2) => {
+        const copy = Object.hasOwn(held, at2) ? held[at2] : void 0;
+        return copy && cursorMatch(copy, catalog)?.rowId === rowId ? [copy] : [];
+      }) : [];
+      const same = copies.length && copies[0] ? withHeldKey(managedServer.entry, copies[0], route) : null;
+      if (same) {
+        managed.set(name, { ...managedServer, entry: same });
         continue;
       }
     }
@@ -2016,6 +2118,11 @@ function fillStdioKeys(managed, context) {
     if (!found) notes.push(`${managedServer.key} for '${name}' (user) is in none of ${files.join(", ")} - written empty: fill ${managedServer.key} in ${files[0]}, then run /alfred-tools:configure and keep ${managedServer.key} as the key's name - it writes the key in`);
   }
   return notes;
+}
+function cursorMatch(entry, catalog) {
+  const direct = catalogMatch(entry, catalog);
+  const bridge = direct ? null : bridgeParts(entry);
+  return direct ?? (bridge ? catalogMatch({ type: "http", url: bridge.template }, catalog) : null);
 }
 function cursorOf(file, marked, catalog) {
   const read = readCursor(file);
@@ -2404,6 +2511,38 @@ ${FOLDER_KEY}: ${wanted.value}
   return { wrote: true, detail: `wrote ${file} with ${FOLDER_KEY}` };
 }
 
+// scripts/plan/start-timeout-constants.ts
+var SETTINGS_ENV_KEY = "env";
+
+// scripts/plan/constants.ts
+var CURSOR_RESTART = "Restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_AFTER_FETCH = "After the fetch reports, restart Cursor, and approve the server when it asks.";
+var CURSOR_RESTART_PLAIN = "Restart Cursor.";
+var CURSOR_RESTART_PLAIN_AFTER_FETCH = "After the fetch reports, restart Cursor.";
+
+// scripts/plan/record-constants.ts
+var WALK_QUESTION = { settings: "settings", clients: "clients" };
+var WALK_PICK_LABEL = { [WALK_QUESTION.clients]: "Apps", [WALK_QUESTION.settings]: "Settings" };
+
+// scripts/plan/render.ts
+function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
+  if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
+  return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
+}
+function appsWritten(steps) {
+  const claude = steps.some((step) => step.op.startsWith("mcp-"));
+  const writes = steps.filter((step) => step.op === "cursor-write").map((step) => step.cursor ?? CURSOR_APP.written);
+  const cursor = Object.values(CURSOR_APP).find((app) => writes.includes(app));
+  return [...claude ? ["claude"] : [], ...cursor ? [cursor] : []];
+}
+function restartLine(apps, claudeText, afterFetch = false) {
+  const approve = afterFetch ? CURSOR_RESTART_AFTER_FETCH : CURSOR_RESTART;
+  const plain = afterFetch ? CURSOR_RESTART_PLAIN_AFTER_FETCH : CURSOR_RESTART_PLAIN;
+  const cursorText = apps.includes(CURSOR_APP.written) ? approve : apps.includes(CURSOR_APP.removed) ? plain : "";
+  if (cursorText) return apps.includes("claude") ? `${claudeText} ${cursorText}` : cursorText;
+  return apps.includes(CURSOR_APP.unchanged) && !apps.includes("claude") ? "" : claudeText;
+}
+
 // scripts/apply/constants.ts
 var GITIGNORE_ALL = "*\n";
 var COMMONJS_PACKAGE_JSON = '{"type":"commonjs"}\n';
@@ -2411,7 +2550,7 @@ var ROLLBACK_FILE = "rollback.json";
 
 // scripts/apply/fetch.ts
 var VERSION = 1;
-var fetchJob = (project, fetch, check) => ({ version: VERSION, project, fetch, check: [...new Set(check)] });
+var fetchJob = (project, fetch, check, apps) => ({ version: VERSION, project, fetch, check: [...new Set(check)], ...apps?.length ? { apps } : {} });
 function writeJob(file, job, { append = false } = {}) {
   fs15.mkdirSync(path17.dirname(file), { recursive: true });
   const read = append && fs15.existsSync(file) ? JSON.parse(fs15.readFileSync(file, "utf8")) : null;
@@ -2420,14 +2559,20 @@ function writeJob(file, job, { append = false } = {}) {
     const keptStep = maskCredentials({ args: step.argv, env: step.env }, null);
     return { ...step, argv: keptStep.args, env: keptStep.env };
   });
-  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])] } : { ...job, fetch };
+  const out = prior ? { ...prior, fetch: [...prior.fetch, ...fetch], check: [.../* @__PURE__ */ new Set([...prior.check, ...job.check])], ...joinedApps(prior, job) } : { ...job, fetch };
   fs15.writeFileSync(file, `${JSON.stringify(out, null, 2)}
 `);
   return file;
 }
+function joinedApps(prior, job) {
+  const before = prior["apps"];
+  if (!Array.isArray(before) && !job.apps) return {};
+  const appsOfPrior = Array.isArray(before) ? before.filter((app) => typeof app === "string") : ["claude"];
+  return { apps: [.../* @__PURE__ */ new Set([...appsOfPrior, ...job.apps ?? ["claude"]])] };
+}
 var nextLines = (file, job) => [
   `Fetch next, in the background (a first download can take minutes): ${file}`,
-  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once, then reports the status of ${job.check.join(", ")} (claude mcp get)`
+  `  fetches ${job.fetch.map((step) => step.what).join(", ")} and starts each once${job.check.length ? `, then reports the status of ${job.check.join(", ")} (claude mcp get)` : ""}`
 ];
 function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }) {
   if (names.length) log("", "Status, from the CLI:");
@@ -2438,15 +2583,6 @@ function serverStatus(names, { cwd, env, runCli = runClaude, log = console.log }
     log(`  ${name}: ${out}`);
     return { name, out, issue: lines.find((line) => /^Issue:/i.test(line)) || null };
   });
-}
-
-// scripts/plan/start-timeout-constants.ts
-var SETTINGS_ENV_KEY = "env";
-
-// scripts/plan/render.ts
-function reconnectLine({ name, variable, file, filled, anonymous, hint = null }) {
-  if (filled) return `${name}: connects with its key at the next session start; in a session already running, /mcp -> ${name} -> Reconnect`;
-  return `${name}: fill ${variable} in ${file}${hint ? ` (${hint})` : ""}, then Reconnect it in /mcp - until then ${anonymous ? "it runs without the key, at lower rate limits" : "it connects without the key, and /mcp shows needs authentication"}`;
 }
 
 // scripts/mcps-list/mcp-order.ts
@@ -2541,6 +2677,137 @@ function orderFile(file, catalog, own = /* @__PURE__ */ new Set(), { read = fs16
   return { ok: true, changed: true, detail: `ordered ${file}: the catalog servers first, your own after them - no value changed` };
 }
 
+// scripts/fix/constants.ts
+var NAME_MODE = { move: "move", bridge: "bridge", plain: "plain" };
+var NAME_MODE_ORDER = [NAME_MODE.move, NAME_MODE.bridge, NAME_MODE.plain];
+var FIX_ID = {
+  context7KeyEnv: "context7-key-env",
+  context7AlwaysLoad: "context7-always-load",
+  sentryAuthEnv: "sentry-auth-env",
+  keyToLauncher: "key-to-launcher",
+  retiredServer: "retired-server",
+  macosConfig: "macos-config",
+  startTimeout: "start-timeout",
+  serenaContext: "serena-context",
+  serenaProjectFolder: "serena-project-folder",
+  listImport: "list-import",
+  retiredPlugin: "retired-plugin",
+  lspBinary: "lsp-binary",
+  readGuard: "read-guard",
+  clientDrift: "client-drift",
+  helperForeign: "helper-foreign",
+  helperForeignFile: "helper-foreign-file",
+  helperMissing: "helper-missing",
+  signInName: "sign-in-name",
+  atlassianV2: "atlassian-v2",
+  cursorBridge: "cursor-bridge",
+  projectMoved: "project-moved",
+  serenaLanguageServers: "serena-empty-language-servers"
+};
+var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
+var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
+var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
+var JOINED_FLAG = /^(--?[A-Za-z][^=]*)=([\s\S]*)$/;
+var USER_FILES = [FILES.list, FILES.secrets, FILES.record, ".secrets"];
+var literal = (name) => name.replaceAll(".", "\\.");
+var PLUGIN_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)}|(?:[^/]+/)?${literal(FILES.serenaContext)})(?=$|['"\\s])`);
+var SCRIPT_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)})(?=$|['"\\s])`);
+var UNUSED_FOLDER_FILES = /* @__PURE__ */ new Set([".gitignore", FILES.serenaContext]);
+var SYSTEM_FILES = /* @__PURE__ */ new Set([".DS_Store"]);
+var HOME_WRITTEN = /^(?:~|\$\{(?:HOME|USERPROFILE)\})(?=[\\/]|$)/;
+var NEW_POSIX_PATH = /^[/~$]/;
+var NEW_WINDOWS_PATH = /^(?:[A-Za-z]:|[\\/~$])/;
+var PARENT_STEP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+var LEFT_OVER_FILES = /* @__PURE__ */ new Set(["package.json", ".gitignore", ...SYSTEM_FILES]);
+
+// scripts/fix/moved-paths.ts
+var comparable = (text, platform) => platform === "win32" ? slashes(text).toLowerCase() : text;
+function folderOf(written, machine) {
+  const expands = HOME_WRITTEN.test(written);
+  const folder = expands ? absOf(written, machine) : written;
+  return folder !== "" && !folder.includes("${") && pathFor(machine.platform).isAbsolute(folder) ? pathFor(machine.platform).normalize(folder) : null;
+}
+function pathParts(value, machine, rels = [], whole = [machine.project]) {
+  const windows = machine.platform === "win32";
+  const delimiter = windows ? ";" : ":";
+  const cuts = [];
+  for (let at2 = value.indexOf(delimiter); at2 >= 0; at2 = value.indexOf(delimiter, at2 + 1)) {
+    const rest = value.slice(at2 + 1);
+    if (!windows && rest.startsWith("//")) continue;
+    const start = (cuts.at(-1) ?? -1) + 1;
+    if (whole.some((folder) => at2 < start + folder.length && isUnder(value.slice(start), folder, machine.platform))) continue;
+    if (rels.some((rel) => slashes(rest).startsWith(`/${slashes(rel)}/`))) continue;
+    if (rest === "" || rest.startsWith(delimiter) || (windows ? NEW_WINDOWS_PATH : NEW_POSIX_PATH).test(rest)) cuts.push(at2);
+  }
+  return [...cuts, value.length].map((end, i) => {
+    const before = cuts[i - 1];
+    const start = before === void 0 ? 0 : before + 1;
+    const written = value.slice(start, end);
+    return { start, end, written, folder: folderOf(written, machine) };
+  });
+}
+function isUnder(inner, outer, platform) {
+  const folder = comparable(slashes(outer).replace(/(?<=.)\/+$/, ""), platform);
+  const text = comparable(slashes(inner), platform);
+  return text === folder || text.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+}
+function relocatePart({ written, folder }, move, platform) {
+  if (folder === null || !isUnder(folder, move.from, platform)) return written;
+  if (isUnder(move.to, move.from, platform) && isUnder(folder, move.to, platform)) return written;
+  const from = comparable(move.from.replace(/(?<=.)[\\/]+$/, ""), platform);
+  const tail = written.slice(from.length);
+  const asWritten = comparable(written, platform).startsWith(from) && /^(?:[\\/]|$)/.test(tail) && !PARENT_STEP.test(tail);
+  const moved = move.to + (asWritten ? tail : folder.slice(from.length));
+  return platform === "win32" && written.includes("/") && !written.includes("\\") ? slashes(moved) : moved;
+}
+function relocateValue(value, move, machine) {
+  let out = "";
+  let last = 0;
+  for (const part of pathParts(value, machine, [], [machine.project, move.from])) {
+    out += value.slice(last, part.start) + relocatePart(part, move, machine.platform);
+    last = part.end;
+  }
+  return out + value.slice(last);
+}
+function relocateEntry(entry, move, machine) {
+  const one = (value) => relocateValue(value, move, machine);
+  const argument = (value) => {
+    const [, flag, joined] = JOINED_FLAG.exec(value) ?? [];
+    return flag !== void 0 && joined !== void 0 ? `${flag}=${one(joined)}` : one(value);
+  };
+  const out = { ...entry };
+  if (typeof entry.command === "string") out.command = one(entry.command);
+  if (Array.isArray(entry.args)) out.args = entry.args.map((value) => typeof value === "string" ? argument(value) : value);
+  if (entry.env) out.env = Object.fromEntries(Object.entries(entry.env).map(([key, value]) => [key, typeof value === "string" ? one(value) : value]));
+  if (typeof entry.headersHelper === "string") {
+    const words = helperArgv(entry.headersHelper);
+    const moved = words.map(argument);
+    if (moved.some((word, i) => word !== words[i])) out.headersHelper = moved.map((word) => shellArg(word, machine.platform === "win32" ? "win32" : "posix")).join(" ");
+  }
+  return out;
+}
+
+// scripts/cursor/cursor-relocate.ts
+function cursorRelocate(step, context) {
+  const read = readCursor(step.file);
+  const why = refusal(read);
+  if (why) return { ok: false, detail: `${step.file} ${why} - left as it is` };
+  if (read.state !== "ok") return { ok: true, detail: `${step.file} is not there - left`, cursor: CURSOR_APP.unchanged };
+  const machine = { platform: process.platform, project: context.project, home: homeDir(context.env) };
+  const servers = { ...read.doc.mcpServers };
+  const changed = step.names.filter((name) => {
+    const entry = Object.hasOwn(read.servers, name) ? read.servers[name] : void 0;
+    if (!entry) return false;
+    const moved = relocateEntry(entry, step, machine);
+    servers[name] = moved;
+    return !deepEqual(moved, entry);
+  });
+  if (!changed.length) return { ok: true, detail: `${step.file} names ${step.from} no more - left as it is`, cursor: CURSOR_APP.unchanged };
+  const back = writeCursor(step.file, { ...read.doc, mcpServers: servers }, read);
+  if (back && !deepEqual(back.servers, servers)) return { ok: false, detail: `${step.file}: ${changed.join(", ")} did not read back as written` };
+  return { ok: true, detail: `wrote ${step.file} (${changed.join(", ")}: ${step.from} -> ${step.to})`, cursor: CURSOR_APP.written };
+}
+
 // scripts/apply/cli-steps.ts
 var quote = (text) => /^[A-Za-z0-9_\-./:=@,+]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 var restoreLine = (name, scope, entry) => `claude mcp add-json ${quote(name)} ${quote(JSON.stringify(entry))} -s ${scope}`;
@@ -2550,6 +2817,13 @@ function restoreBy(context, step, name, scope, entry) {
 }
 var rowOf = (context, step) => step.row ? context.catalog.byId.get(step.row) || null : null;
 var readRegistration2 = readRegistration;
+function heldByClaude(context, server, keyFiles, stopped) {
+  const entry = readRegistration2(server.name, server.scope, context.project, context.env);
+  if (!entry) return null;
+  const match = stopped ? matchEntry(entry, context.catalog) : null;
+  const { row, route } = match ? { row: match.rowId, route: match.route } : server;
+  return fromRegistration({ name: server.name, scope: server.scope, route, entry }, rowOf(context, { row }), server.clients || ["claude"], keyFiles, stopped?.listedKey);
+}
 function makeRunner({ project, env, runCli }) {
   return (argv) => {
     const result = runCli(argv, { cwd: project, env });
@@ -2604,18 +2878,28 @@ function fillStep(step, context) {
   const to = step.op === "mcp-move" ? step.to : { name: step.name, scope: step.scope };
   const where = `'${to.name}' (${to.scope})`;
   const { name, files } = key;
-  const fill = (value) => ({ ...step, entry: fillKeys(step.entry, row, routeId, to.scope, { [tokenVar]: value }) });
+  const fill2 = (value) => ({ ...step, entry: fillKeys(step.entry, row, routeId, to.scope, { [tokenVar]: value }) });
   const found = valueIn(files, name);
-  if (found) return { step: fill(found.value), note: `${name} for ${where} from ${found.file}` };
+  if (found) return { step: fill2(found.value), note: `${name} for ${where} from ${found.file}` };
   const old = "old" in step ? step.old : void 0;
   const held = old ? tokenFields(old, route).map((field) => valueAt(old, field.at)).find((candidate) => typeof candidate === "string" && candidate !== "" && !PLACEHOLDER.test(candidate) && !candidate.includes(MARKER)) : void 0;
-  if (typeof held === "string") return { step: fill(held), note: `${name} for ${where} is in none of ${files.join(", ")} - the key it holds is kept; fill ${name} in ${files[0]} to replace it` };
-  return { step: fill(""), note: `${name} for ${where} is in none of ${files.join(", ")} - written empty: fill ${name} in ${files[0]}, then run /alfred-tools:configure and keep ${name} as the key's name - it writes the key in` };
+  if (typeof held === "string") return { step: fill2(held), note: `${name} for ${where} is in none of ${files.join(", ")} - the key it holds is kept; fill ${name} in ${files[0]} to replace it` };
+  return { step: fill2(""), note: `${name} for ${where} is in none of ${files.join(", ")} - written empty: fill ${name} in ${files[0]}, then run /alfred-tools:configure and keep ${name} as the key's name - it writes the key in` };
 }
 
 // scripts/apply/file-steps.ts
 import fs17 from "node:fs";
 import path18 from "node:path";
+
+// scripts/apply/list-after-stop.ts
+function afterStop(was, claude) {
+  if (!claude) return was ? { ...was, clients: ["cursor"] } : null;
+  const { cursorEntry: _cursorEntry, ...held } = claude;
+  if (!was) return { ...held, clients: ["claude"] };
+  return { ...held, clients: ["claude", "cursor"], cursorEntry: was.cursorEntry ?? was.entry };
+}
+
+// scripts/apply/file-steps.ts
 var import_mcp_headers3 = __toESM(require_mcp_headers(), 1);
 var import_mcp_bridge3 = __toESM(require_mcp_bridge(), 1);
 var appendLines = (text, lines) => {
@@ -2768,16 +3052,27 @@ function listWrite(step, context, { failure = false } = {}) {
   }
   const applied = context.report && context.report.appliedKeys || /* @__PURE__ */ new Set();
   const cursorDone = context.report && context.report.cursorFiles || /* @__PURE__ */ new Set();
+  const unwritten = (cursorFile) => failure && Boolean(cursorFile) && !cursorDone.has(cursorFile);
   const upserts = [];
+  const drops = [];
+  const settle = (key, was, claude) => {
+    const left = afterStop(was, claude);
+    if (left) upserts.push(left);
+    else drops.push(key);
+  };
   for (const upsert of step.upserts || []) {
     if (upsert.after && !applied.has(upsert.after)) continue;
-    let server = { ...upsert.server };
-    if (upsert.after) {
-      const got = readRegistration2(server.name, server.scope, context.project, context.env);
-      if (!got) continue;
-      server = { ...server, ...fromRegistration({ name: server.name, scope: server.scope, route: server.route, entry: got }, rowOf(context, server), server.clients || ["claude"], upsert.keyFiles || []) };
+    if (upsert.was !== void 0 && unwritten(upsert.cursorFile)) {
+      settle(serverKey(upsert.server), upsert.was, heldByClaude(context, upsert.server, upsert.keyFiles || [], { listedKey: upsert.was?.key ?? upsert.server.key }));
+      continue;
     }
-    if (failure && upsert.cursorFile && !cursorDone.has(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== "cursor");
+    let server = { ...upsert.server };
+    if (upsert.after && server.entry === null) {
+      const held = heldByClaude(context, server, upsert.keyFiles || []);
+      if (!held) continue;
+      server = { ...server, ...held };
+    }
+    if (unwritten(upsert.cursorFile)) server.clients = (server.clients || []).filter((client) => client !== "cursor");
     const { form } = server;
     delete server.form;
     const forCursor2 = (server.clients || []).includes("cursor");
@@ -2792,7 +3087,11 @@ function listWrite(step, context, { failure = false } = {}) {
     if (entry === null) continue;
     upserts.push({ ...server, entry });
   }
-  const drops = (step.drops || []).filter((drop) => !drop.after || applied.has(drop.after)).map((drop) => drop.key);
+  for (const drop of step.drops || []) {
+    if (drop.after && !applied.has(drop.after)) continue;
+    if (drop.was && unwritten(drop.cursorFile)) settle(drop.key, drop.was, heldByClaude(context, drop.was, [], { listedKey: drop.was.key }));
+    else drops.push(drop.key);
+  }
   const doc = mergeList(base, { upserts, drops, own: step.own ? ownOf(step.own) : void 0, cursorOffer: step.cursorOffer });
   return writeList(step.file, doc, read);
 }
@@ -2920,7 +3219,8 @@ function retireShipped(step) {
 function failureLists(plan, report, context, log = () => {
 }) {
   const out = [];
-  for (const step of plan.steps.filter((planStep) => planStep.op === "list-write")) {
+  const unmoved = new Set(plan.steps.flatMap((planStep, i) => planStep.op === "move-root-file" && !report.applied.some((applied) => applied.i === i + 1) ? [planStep.to] : []));
+  for (const step of plan.steps.filter((planStep) => planStep.op === "list-write" && !unmoved.has(planStep.file))) {
     let result;
     try {
       result = listWrite(step, { ...context, report }, { failure: true });
@@ -3135,6 +3435,12 @@ function retireHelper(step, context, options = {}) {
 }
 
 // scripts/apply/run.ts
+function cursorLacks({ file, name, entry }, context) {
+  if (!context.report?.cursorFiles.has(file)) return `${file} was not written by this run`;
+  const read = readCursor(file);
+  return read.state === "ok" && deepEqual(read.servers[name], entry) ? null : `${file} does not hold '${name}' as planned`;
+}
+var cursorPlace = (project, env) => ({ platform: process.platform, project, env });
 function runStep(step, context, call) {
   switch (step.op) {
     case "ensure-dir": {
@@ -3179,6 +3485,8 @@ function runStep(step, context, call) {
       return serenaFolderMove(step);
     case "cursor-write":
       return cursorWrite(step, context);
+    case "cursor-relocate":
+      return cursorRelocate(step, context);
     case "deny-read":
       return denyRead(step.file, step.rules || []);
     case "settings-env":
@@ -3190,8 +3498,11 @@ function runStep(step, context, call) {
       return recordRoot(step, context.data);
     case "mcp-add":
       return addAndVerify(call, context, step.name, step.scope, step.entry, rowOf(context, step));
-    case "mcp-remove":
+    case "mcp-remove": {
+      const lacks = step.cursorHolds ? cursorLacks(step.cursorHolds, context) : null;
+      if (lacks) return { ok: false, detail: `${lacks} - Claude Code's '${step.name}' at ${step.scope} scope was kept; plan again` };
       return removeAndVerify(call, context, step.name, step.scope);
+    }
     case "mcp-replace": {
       const file = path21.join(context.tmp, ROLLBACK_FILE);
       fs21.mkdirSync(context.tmp, { recursive: true });
@@ -3247,7 +3558,7 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
       log(`   key: ${filled.note}`);
     }
     if (stepResult.ok) {
-      report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail });
+      report.applied.push({ i: i + 1, op: step.op, detail: stepResult.detail, ...stepResult.cursor ? { cursor: stepResult.cursor } : {} });
       const key = regKey(step);
       if (key) report.appliedKeys.add(key);
       if (step.op === "cursor-write") report.cursorFiles.add(step.file);
@@ -3264,12 +3575,19 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   }
   const builtInventory = buildInventory({ project, env });
   for (const expected of plan.expect || []) {
+    if (expected.app === "cursor") {
+      const entry = cursorEntryOf(expected.name, expected.scope, cursorPlace(project, env));
+      const match = entry ? cursorMatch(entry, context.catalog) : null;
+      const got2 = match && (!expected.row || match.rowId === expected.row) ? match : null;
+      report.readback.push({ kind: "mcp", name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: got2 !== null, route: got2?.route ?? null, row: got2?.rowId ?? null, app: "cursor" });
+      continue;
+    }
     const got = builtInventory.registrations.find((registration) => registration.name === expected.name && registration.scope === expected.scope);
     report.readback.push({ kind: "mcp", name: expected.name, scope: expected.scope, expectedRoute: expected.route, found: Boolean(got), route: got ? got.route : null, row: got ? got.rowId : null });
   }
   if (report.readback.length) log("", "Read back:");
   for (const readbackEntry of report.readback)
-    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
+    log(`  ${readbackEntry.found ? "ok " : "MISSING"} ${readbackEntry.name} - ${readbackEntry.scope} scope, ${readbackEntry.route || "?"} route${readbackEntry.app === "cursor" ? ", in Cursor" : readbackEntry.row ? ` (${readbackEntry.row})` : ""}`);
   const done = new Set(report.applied.map((appliedStep) => appliedStep.i));
   const written = plan.steps.flatMap((planStep, i) => {
     if (!done.has(i + 1)) return [];
@@ -3281,8 +3599,13 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
   const scopeOf = new Map(written.map((endpoint) => [endpoint.name, endpoint.scope]));
   const reconnect = (plan.reconnect || []).filter((reconnectEntry) => scopeOf.has(reconnectEntry.name));
   const now = new Set(reconnect.map((reconnectEntry) => reconnectEntry.name));
-  const toFetch = report.toFetch.filter((fetchStep) => scopeOf.has(fetchStep.name)).map((fetchStep) => ({ ...fetchStep, scope: scopeOf.get(fetchStep.name) }));
-  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh);
+  const toFetch = report.toFetch.flatMap((fetchStep) => {
+    if (fetchStep.app === "cursor")
+      return fetchStep.scope && report.cursorFiles.has(fileFor(familyOf(fetchStep.scope), cursorPlace(project, env))) ? [fetchStep] : [];
+    return scopeOf.has(fetchStep.name) ? [{ ...fetchStep, scope: scopeOf.get(fetchStep.name) }] : [];
+  });
+  const apps = appsWritten(report.applied);
+  report.fetch = fetchJob(project, toFetch, toFetch.length ? fresh.filter((name) => !now.has(name)) : fresh, apps);
   let statuses = [];
   if (!report.fetch.fetch.length) statuses = serverStatus(fresh, { cwd: project, env, runCli, log });
   else {
@@ -3293,7 +3616,11 @@ function apply(plan, { env = process.env, tmp, runCli = runClaude, log = console
     }
   }
   if (reconnect.length) log("", ...reconnectLines(reconnect, statuses, project));
-  if (!report.failed && restart) log("", `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`);
+  if (!report.failed && restart) {
+    const claudeText = `Restart Claude Code (or run /reload-plugins for plugins) so the new registrations load${report.fetchFile ? " - after the fetch reports, so a session start does not download the same package beside it" : ""}; a project-scope server also needs the trust prompt on the next session start.`;
+    const line = restartLine(apps, claudeText, Boolean(report.fetchFile));
+    if (line) log("", line);
+  }
   return report;
 }
 var REFUSED = /Server rejected the Authorization header minted by the configured headersHelper \(HTTP 40[13]\)/;

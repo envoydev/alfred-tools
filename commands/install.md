@@ -1,5 +1,5 @@
 ---
-description: "Install preferred MCP servers that are not installed yet, for Claude Code and Cursor: pick, set up, one confirmed plan"
+description: "Install preferred MCP servers that are not installed yet, for Claude Code, Cursor or both: pick, set up, one confirmed plan"
 argument-hint: "[tool id]"
 disable-model-invocation: true
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/tmpdir.mjs"), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/inventory.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/table.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/prereq.mjs" *)
@@ -117,16 +117,16 @@ second the settings question, then one tool's steps at a time. Until `next.id` i
 
 It records the answers and prints the next step; exit 2 names what to fix.
 
-The apps question is asked once a run, for every tool picked ('Claude Code and Cursor' is recommended when Cursor is
-found):
+The apps question is asked once a run, for every tool picked:
 
 ```ask clients
 Which apps should these servers be set up for?
 - 'Claude Code and Cursor (Recommended)' - each server is written to .mcp.json or your account and to Cursor's mcp.json
 - 'Claude Code only' - Cursor is left as it is
+- 'Cursor only' - each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files
 ```
 
-'Use the recommended settings' ends the walk at once, with every recommended answer.
+'Cursor only' offers Project and Global scope, never Local: Cursor has no private per-project file.
 
 <!-- shared:typed-values -->
 
@@ -147,8 +147,7 @@ These labels are answered by a value typed next, one plain line each (see the Ru
 A bridge route (sentry's 'Bridge') asks one 'URL name' question per value its URL takes from `.mcps-secrets`, beside the
 key name. A URL value is a plain name the user writes in `.mcps-secrets`, never a key.
 
-macos-control also asks, in its keys step, 'Turn off the Shell tool' or 'Keep every tool', answered as printed (no typed
-value). The recommendation is Off, unless `~/.macos-mcp/config.toml` exists.
+macos-control's Shell question, in its keys step, takes no typed value.
 
 ## 5. Prerequisites
 
@@ -213,8 +212,8 @@ follows whether the entry there is the same server:
 
 ```ask cursor-name-taken
 Cursor's <file> already has a server named <name> that alfred-tools did not write. What should happen?
-- 'Replace it with the plugin's (Recommended)' - Cursor gets the same entry as Claude Code; the old one is dropped, not saved
-- 'Keep Cursor's own' - <name> is set up for Claude Code only, and Cursor's entry stays as it is
+- 'Replace it with the plugin's (Recommended)' - Cursor gets the plugin's entry; the old one is dropped, not saved
+- 'Keep Cursor's own' - Cursor's entry stays as it is, and the plugin's <name> is not set up for Cursor
 ```
 
 Record each answer's value (`replace` or `keep`) in `<tmp>/answers.json` under `"cursorNames"`, keyed `<name>@<file>`
@@ -245,8 +244,9 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/plan.mjs" --rewind <tmp>/inventory.json <tmp>/p
 Run it without `<pick>` for 'Change something', when `--rewind <pick>` exits 2, or when the error names no pick: it
 prints one question to ask as printed, and `answers.rewind` maps each label to its pick. `''` is 'Change nothing' - put
 the apply ask again with the plan as it was. `'another'` - ask for the pick in one plain line and take the tool id from
-what is typed. With the pick chosen it drops that pick's recorded steps and prints the walk's next step. Run step 4's
-loop again to `done` from that `next`, then steps 5 and 6's plan again, then the apply ask.
+what is typed. With the pick chosen it drops that pick's recorded steps (`clients`: each tool's scope, key and root
+steps too) and prints the walk's next step. Run step 4's loop again to `done` from that `next`, then steps 5 and 6's
+plan again, then the apply ask.
 
 A plan that says 'Nothing to do': show that and stop without asking.
 
@@ -272,17 +272,17 @@ reconnects.
 
 <!-- /shared:key-lines -->
 
-A local route that needs a key starts at Local or Global through `mcp-bridge.js --run`, which reads the key from
-`.mcps-secrets` each time; the registration holds its name only. A Project- or Local-scope server with a key helper connects with its key only once the trust prompt is accepted - say
-so. A bridge reads its key and URL names each time the server starts: repeat the plan's 'fill ... in ...' note, and say
-that after a change to them the user restarts Claude Code or reconnects the server in `/mcp`. Close with one line: a
-later change or remove is `/alfred-tools:configure`.
+A local route that needs a key starts at Local or Global (Cursor only: Global) through `mcp-bridge.js --run`, which
+reads the key from `.mcps-secrets` each time; the registration holds its name only. A bridge reads its key and URL names
+each time the server starts: repeat the plan's 'fill ... in ...' note. Close with one line: a later change or remove is
+`/alfred-tools:configure`.
 
 ## 8. Fetch
 
-With no `Fetch next` line there is nothing to download (hosted routes only): end with the restart line below. When the
-apply output has `Fetch next, in the background (...): <file>`, run, with the Bash tool's `run_in_background`, and tell
-the user it is running:
+With no `Fetch next` line there is nothing to download (hosted routes only): end with the apply's restart line, when it
+prints one.
+When the apply output has `Fetch next, in the background (...): <file>`, run, with the Bash tool's `run_in_background`,
+and tell the user it is running:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/dist/fetch.mjs" "<file>"
@@ -299,9 +299,8 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 
 A session started before it reports begins the same download beside it, and two at once breaks a start: an npx server
 then fails at every start with `ENOENT` until `/alfred-tools:fix` repairs it. After a `warn` line the registration
-stays, and its first session start does the download or first-run work and may time out once - say so. End with the
-restart line: the new registrations load on the next session start, and a project-scope server also needs the trust
-prompt then.
+stays, and its first session start does the download or first-run work and may time out once - say so. End by pasting
+the apply's restart line, then fetch's, when the scripts print them.
 
 **Sign-in.** For each server the plan named in an `OAuth:` line that says its browser opens to sign in the first time it
 starts (the shared sign-in), ask once fetch has reported (sign-in.mjs and fetch both start npx, and two at once
@@ -311,8 +310,8 @@ breaks a start); the scope is the one the user picked for that server:
 
 ```ask signInNow
 Sign in to <name> now?
-- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
+- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root for each app
+- 'At the next session start' - its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it
 ```
 
 Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool
@@ -325,6 +324,7 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
+reconnects the server after the browser sign-in. Cursor only: restart Cursor if the server is not connected after
+the sign-in.
 
 <!-- /shared:sign-in -->

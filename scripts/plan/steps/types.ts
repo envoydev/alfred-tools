@@ -42,6 +42,12 @@ export interface McpMoveStep extends Omit<McpAddStep, 'op' | 'name' | 'scope'>
     to: Endpoint; // stored - do not rename
     old: ServerEntry; // stored - do not rename
 }
+export interface CursorHolds
+{
+    file: string; // stored - do not rename
+    name: string; // stored - do not rename
+    entry: ServerEntry; // stored - do not rename
+}
 export interface McpRemoveStep
 {
     op: 'mcp-remove'; // stored - do not rename
@@ -49,6 +55,8 @@ export interface McpRemoveStep
     scope: string; // stored - do not rename
     old: ServerEntry; // stored - do not rename
     row: string | null; // stored - do not rename
+    // what Cursor's file must hold before the remove, for a server that ends Cursor only
+    cursorHolds?: CursorHolds; // stored - do not rename
     why: string; // stored - do not rename
 }
 export type RegistrationStep = McpAddStep | McpReplaceStep | McpMoveStep | McpRemoveStep;
@@ -64,11 +72,14 @@ export interface ListUpsert
     after: string | null; // stored - do not rename
     cursorFile: string | null; // stored - do not rename
     keyFiles?: string[]; // stored - do not rename
+    was?: ListServer | null; // stored - do not rename - the server as listed when Cursor had it; null: Cursor did not have it
 }
 export interface ListDrop
 {
     key: string; // stored - do not rename
     after: string | null; // stored - do not rename
+    was?: ListServer; // stored - do not rename - the server as listed when Cursor had it
+    cursorFile?: string | null; // stored - do not rename - the Cursor file that loses it
 }
 // The own part of a list-write: lists.ownOf's input.
 export interface OwnPlan
@@ -89,9 +100,16 @@ export interface ListWriteStep
     cursorOffer?: string; // stored - do not rename
     why: string; // stored - do not rename
 }
+// A server this plan takes out of Cursor: the plan names it, the apply reads nothing from it.
+export interface LeavingServer
+{
+    name: string; // stored - do not rename
+    scope: string; // stored - do not rename
+}
 export interface CursorWritePlanStep extends CursorWriteFields
 {
     op: 'cursor-write'; // stored - do not rename
+    leaves?: LeavingServer[]; // stored - do not rename
     reapprove?: string[]; // stored - do not rename
     why: string; // stored - do not rename
 }
@@ -218,7 +236,18 @@ export interface RecordRootStep
     root: string; // stored - do not rename
     why: string; // stored - do not rename
 }
-export type PlanStep = RegistrationStep | (FetchStep & { scope?: string }) | ListWriteStep | CursorWritePlanStep | PathStep | ExcludeFileStep | MoveRootFileStep | FileStep | RetireShippedStep | RetireHelperStep | EnsureKeyNameStep | SerenaBaseModesStep | SerenaConfigInitStep | SerenaProjectFolderStep | SerenaFolderMoveStep | DenyReadStep | SettingsEnvStep | RecordRootStep | OrderStep;
+// project-moved: the named servers of one Cursor file re-pointed from the old project folder to the new one. It holds
+// names and folders, never an entry.
+export interface CursorRelocateStep
+{
+    op: 'cursor-relocate'; // stored - do not rename
+    file: string; // stored - do not rename
+    names: string[]; // stored - do not rename
+    from: string; // stored - do not rename
+    to: string; // stored - do not rename
+    why: string; // stored - do not rename
+}
+export type PlanStep = RegistrationStep | FetchStep | ListWriteStep | CursorWritePlanStep | CursorRelocateStep | PathStep | ExcludeFileStep | MoveRootFileStep | FileStep | RetireShippedStep | RetireHelperStep | EnsureKeyNameStep | SerenaBaseModesStep | SerenaConfigInitStep | SerenaProjectFolderStep | SerenaFolderMoveStep | DenyReadStep | SettingsEnvStep | RecordRootStep | OrderStep;
 
 // The lines a plan prints beside its steps.
 export interface KeyLine
@@ -249,6 +278,7 @@ interface OAuthBase
     row: string; // stored - do not rename
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
+    app?: 'cursor'; // stored - do not rename - the server is Cursor's alone
 }
 // A server on the shared sign-in names the root that keeps it; one signed in through /mcp names none.
 export type OAuthLine = OAuthBase & ({ signin?: undefined; root?: undefined } | {
@@ -268,6 +298,7 @@ export interface Expect
     name: string; // stored - do not rename
     scope: string; // stored - do not rename
     route: string | null; // stored - do not rename
+    app?: 'cursor'; // stored - do not rename - read back from Cursor's file
 }
 // A name Cursor's file holds that no answer settles.
 export interface Taken
@@ -295,6 +326,7 @@ export interface Plan
     outside?: string[]; // stored - do not rename
     apps?: string[]; // stored - do not rename
     taken?: Taken[]; // stored - do not rename
+    held?: string[]; // PlanOut's: made errors before the plan is returned
     cursorNames?: Asked[]; // stored - do not rename
     noop?: boolean; // stored - do not rename
 }

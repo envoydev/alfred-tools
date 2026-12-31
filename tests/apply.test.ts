@@ -1385,7 +1385,7 @@ test('list-write takes the entry from the registration as read back', () => {
         const file = path.join(w.project, '.alfred-tools', 'mcps.json');
         const r = runSteps(w, [
             { op: 'mcp-add', name: 'a', scope: 'local', entry: memEntry('mcp-memory-service'), row: 'memory', route: 'local' },
-            { op: 'list-write', file, family: 'project', upserts: [upsert('a', 'local', { entry: { command: 'stale' } })], drops: [], own: null },
+            { op: 'list-write', file, family: 'project', upserts: [upsert('a', 'local')], drops: [], own: null },
         ]);
         assert.strictEqual(r.report.failed, null, r.text);
         const s = listOf(file)!.servers[0]!;

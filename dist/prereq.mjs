@@ -813,8 +813,40 @@ var FOLDER_LINE = new RegExp(`^${FOLDER_KEY}[ \\t]*:(.*?)(\\r?)$`);
 // scripts/fix/constants.ts
 var NAME_MODE = { move: "move", bridge: "bridge", plain: "plain" };
 var NAME_MODE_ORDER = [NAME_MODE.move, NAME_MODE.bridge, NAME_MODE.plain];
+var FIX_ID = {
+  context7KeyEnv: "context7-key-env",
+  context7AlwaysLoad: "context7-always-load",
+  sentryAuthEnv: "sentry-auth-env",
+  keyToLauncher: "key-to-launcher",
+  retiredServer: "retired-server",
+  macosConfig: "macos-config",
+  startTimeout: "start-timeout",
+  serenaContext: "serena-context",
+  serenaProjectFolder: "serena-project-folder",
+  listImport: "list-import",
+  retiredPlugin: "retired-plugin",
+  lspBinary: "lsp-binary",
+  readGuard: "read-guard",
+  clientDrift: "client-drift",
+  helperForeign: "helper-foreign",
+  helperForeignFile: "helper-foreign-file",
+  helperMissing: "helper-missing",
+  signInName: "sign-in-name",
+  atlassianV2: "atlassian-v2",
+  cursorBridge: "cursor-bridge",
+  projectMoved: "project-moved",
+  serenaLanguageServers: "serena-empty-language-servers"
+};
+var DRIFT_WAITING = /* @__PURE__ */ new Set([FIX_ID.keyToLauncher, FIX_ID.signInName, FIX_ID.atlassianV2, FIX_ID.cursorBridge]);
 var TYPESCRIPT_SERVER = { command: "typescript-language-server", install: "npm install -g typescript@6", tsserver: ["lib", "tsserver.js"], module: "typescript-language-server", package: "typescript", modules: "node_modules" };
 var NODE_MODULES_OF_SERVER = new RegExp(`^(.*[\\\\/]${TYPESCRIPT_SERVER.modules})[\\\\/]${TYPESCRIPT_SERVER.module}(?:[\\\\/]|$)`);
+var USER_FILES = [FILES.list, FILES.secrets, FILES.record, ".secrets"];
+var literal = (name) => name.replaceAll(".", "\\.");
+var PLUGIN_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)}|(?:[^/]+/)?${literal(FILES.serenaContext)})(?=$|['"\\s])`);
+var SCRIPT_PATH = new RegExp(`^(?:${literal(FILES.helper)}|${literal(FILES.bridge)})(?=$|['"\\s])`);
+var UNUSED_FOLDER_FILES = /* @__PURE__ */ new Set([".gitignore", FILES.serenaContext]);
+var SYSTEM_FILES = /* @__PURE__ */ new Set([".DS_Store"]);
+var LEFT_OVER_FILES = /* @__PURE__ */ new Set(["package.json", ".gitignore", ...SYSTEM_FILES]);
 
 // scripts/inventory/constants.ts
 var MARKETPLACE_LIST_UNREAD = { scope: "marketplaces", file: "claude plugin marketplace list --json" };
@@ -857,7 +889,8 @@ function javaHome(context) {
 function isAnswersFile(value) {
   const isPick = (pick) => pick === null || isRecord(pick) && [pick["row"], pick["route"]].every((field) => field === void 0 || typeof field === "string");
   const isPickMap = (map) => map === void 0 || isRecord(map) && Object.values(map).every(isPick);
-  return isRecord(value) && isPickMap(value["picks"]) && isPickMap(value["change"]);
+  const isRemovals = (list) => list === void 0 || Array.isArray(list) && list.every((removal) => isRecord(removal) && (removal["clients"] === void 0 || isTextList(removal["clients"])));
+  return isRecord(value) && isPickMap(value["picks"]) && isPickMap(value["change"]) && isRemovals(value["remove"]);
 }
 
 // scripts/prereq/constants.ts

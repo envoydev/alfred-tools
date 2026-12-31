@@ -10,7 +10,7 @@ import type { Family, Workspace } from '../roots/types.ts';
 import type { CursorRead, Managed } from '../cursor/types.ts';
 import type { LocationAnswer } from './files/types.ts';
 import type { Question } from './questions/types.ts';
-import type { CursorWritePlanStep, ListDrop, ListUpsert, OwnPlan, PlanStep, Taken } from './steps/types.ts';
+import type { CursorWritePlanStep, ListDrop, ListUpsert, OwnPlan, PlannedServer, PlanStep, Taken } from './steps/types.ts';
 
 export type * from './files/types.ts';
 export type * from './questions/types.ts';
@@ -69,6 +69,7 @@ export interface RootUse
     serenaContext?: string; // the folder the context file goes in: serena's home, or the root
     exclude?: string[]; // the tools macos-mcp's exclude file in the root leaves out
     committed?: boolean;
+    cursorOnly?: boolean; // the helper or context is for a server set up for Cursor only
     key?: { file: string; name: string; names?: string[] };
 }
 export interface RootMove
@@ -91,6 +92,20 @@ export interface MadeCtx extends Machine
     alfredHere?: boolean;
     readLive: (name: string, scope: string) => ServerEntry | undefined;
 }
+// What limits the scopes a pick is offered: the apps it ends with and, for configure, what the server has now.
+export interface ScopeLimits
+{
+    clients?: string[] | undefined;
+    now?: { scope: string; clients: string[]; keyed: boolean } | null | undefined;
+}
+// A change planMcp records for a server that ends, or stays, set up for Cursor only.
+export interface CursorOnlyChange
+{
+    key: string; // mcp:<name>~<scope> it ends under
+    from: string | null; // the key it has now, null for a fresh one
+    server: PlannedServer | null; // null: the server leaves the list
+    leavesClaude: ServerEntry | null; // Claude Code's entry now, when its copy is removed at the end
+}
 // What the list and Cursor steps read: the machine and its roots, the root uses they add to, and what planMcp recorded.
 export interface ListCtx extends Machine
 {
@@ -98,9 +113,14 @@ export interface ListCtx extends Machine
     clientsFor?: Map<string, string[]> | undefined;
     formFor?: Map<string, string | null> | undefined;
     clientsOnly?: ClientsOnly[] | null | undefined;
+    imported?: Set<string> | undefined; // the keys listSteps imported, which no change of the plan names
+    cursorOnlyChanges?: CursorOnlyChange[] | undefined;
+    replaced?: Map<string, string> | undefined; // the new key of a Cursor-only server that Claude Code gains -> its old key
+    closing?: PlanStep[] | undefined; // the steps that run after Cursor's files are written
+    cursorNames?: Record<string, string> | undefined; // answers.cursorNames
     recordEntries?: Record<string, OwnEntry[]> | undefined;
     recordLive?: Live | undefined;
-    normalizeCopy?: ((entry: ServerEntry) => ServerEntry) | undefined;
+    normalizeCopy?: ((entry: ServerEntry, list?: string | null) => ServerEntry) | undefined; // `list`: the file the copy comes from
     rootMoves?: RootMove[] | undefined; // the root files a root change moves (planRootChange)
 }
 // The plan's own context: makeCtx's, the changes it plans, and what planMcp records for the lists.
@@ -126,6 +146,7 @@ export interface PlanOut
     notes: string[];
     errors: string[];
     taken?: Taken[] | undefined;
+    held?: string[] | undefined; // names a member's refused file keeps running: plan() makes each an error
 }
 // What a repair's tail is given: where it runs, the catalog, and the notes it adds to (fix.ts and update.ts).
 export interface RepairCtx
@@ -149,6 +170,9 @@ export interface RootWrite
     serenaContext: Set<string>; // the folders the context file goes in
     exclude: string[] | null; // the tools macos-mcp's exclude file in the root leaves out
     committed?: boolean;
+    // a server Claude Code has needs the helper, or serena's context: the plan's line says so
+    helperForClaude?: boolean;
+    contextForClaude?: boolean;
     keys: Map<string, string[]>;
 }
 // What a registration step uses of its roots (useRoots).
@@ -162,6 +186,7 @@ export interface RootUses
     keyName?: string | null | undefined;
     keyNames?: string[];
     data?: string | null;
+    cursorOnly?: boolean; // the server the helper or context is for is set up for Cursor only
 }
 // A list as a plan finds it: its servers and own entries, or none with why.
 export interface FoundList
@@ -171,6 +196,8 @@ export interface FoundList
     state?: string | undefined;
 }
 // What a plan writes to one list file.
+// What the Cursor-only changes add to one list file.
+export type FamilyListPlan = Pick<ListPlan, 'family' | 'upserts' | 'drops'> & { file: string };
 // What a repair's tail takes beyond its steps: the entries to refill or re-point, the apps and forms to keep, and the re-pointing.
 export interface RepairOptions
 {
@@ -247,6 +274,7 @@ export interface ToolOpts
     context?: AskCtx | null | undefined;
     catalog?: Catalog | undefined;
     copyOf?: Installed[] | undefined;
+    limits?: ScopeLimits | undefined;
 }
 
 // A place a location question offers: its side, the root folder, and a label, description or answer of its own.
@@ -270,6 +298,7 @@ export interface DriftAsk
     keyGuard?: boolean | undefined;
     keyEmpty?: boolean | undefined;
     rowGone?: boolean | undefined;
+    onCursorOnly?: boolean | undefined;
     inherited?: string | null | undefined;
 }
 
@@ -286,14 +315,31 @@ export interface ToolAsk
 // How a plan settles the names a Cursor file already holds that its list does not mark for Cursor: 'keep' runs `onKeep`,
 // 'replace' is pushed to `replace`, and no answer is a plan error.
 export type SettleTaken = (taken: Taken[], replace: string[], onKeep: (takenEntry: Taken) => void) => void;
-// What memberSteps reads of the project's list change: the workspace, the root's list file and its servers before and after,
-// the upserts, and how a taken name is settled.
-// What memberSteps returns: the member steps, and each member file's managed set after the write.
+// The server that takes a name over in a Cursor file: its scope, and its folder when a folder above lists it.
+export interface Handover
+{
+    scope: string;
+    folder: string | undefined;
+}
+// What tells the servers that leave Cursor: the managed set before the write, the path of the family's own list as read
+// (`list`), that list's servers after the write, the keys this plan renames or moves, and the keys that stay in Cursor.
+export interface LeavingInput
+{
+    before: Map<string, Managed>;
+    list: string;
+    after: ListServer[];
+    moves: Map<string, string>;
+    staying: Set<string>;
+}
+// What memberSteps returns: the member steps, and each member file's managed set before and after the write.
 export interface MemberPlan
 {
     steps: CursorWritePlanStep[];
+    had: Map<string, Map<string, Managed>>;
     managed: Map<string, Map<string, Managed>>;
 }
+// What memberSteps reads of the project's list change: the workspace, the root's list file and its servers before and after,
+// the upserts, and how a taken name is settled.
 export interface MemberInput
 {
     record: Workspace;

@@ -211,8 +211,9 @@ export function keyToLauncherCursorSteps(finding: Finding, context: FixCtx, _inp
     // a stale cursorEntry would be written to Cursor in place of the launcher
     const moved: PlannedServer = { ...server, entry: launched };
     delete moved.cursorEntry;
-    const write: ListWriteStep = { op: 'list-write', file: list, family, upserts: [{ server: moved, after: null, cursorFile: null }], drops: [], own: null, why: `${list}: ${why}` };
     const cursorFile = cursorMcp.fileFor(family, { platform: context.platform, project: context.inventory.project, home: context.home, env: context.env ?? {} });
+    // `was`: the server as listed goes back when Cursor's file was not written
+    const write: ListWriteStep = { op: 'list-write', file: list, family, upserts: [{ server: moved, after: null, cursorFile, was: server }], drops: [], own: null, why: `${list}: ${why}` };
     const cursorWrite: CursorWritePlanStep = { op: 'cursor-write', file: cursorFile, family, lists: [{ file: list, scopes: SCOPES.global }], before: [finding.name], only: [finding.name], skip: [], replace: [], why: `${cursorFile}: ${why}` };
     return [...files.before, write, cursorWrite, ...files.after];
 }
@@ -257,11 +258,12 @@ export function restoreLauncherSteps(step: McpReplaceStep | McpAddStep, context:
 // drifted entry into the list, and an answer of 'leave' keeps it - a silent 'keep' - so only the other answers settle it.
 // A registration waits on its Claude Code drift; a list entry kept for Cursor alone, which Claude Code has no copy of, on
 // Cursor's, since its copy is rewritten from the list. sign-in-name waits on either app's: the repair tail leaves a
-// Cursor copy edited by hand, which would keep the old client while the list says the named one.
+// Cursor copy edited by hand, which would keep the old client while the list says the named one. cursor-bridge rewrites
+// Cursor's copy from the list, so any drift of the server holds it.
 function openDriftsOf(finding: Finding, found: Finding[]): Finding[]
 {
     const drifts = found.filter((candidate) => candidate.id === FIX_ID.clientDrift && candidate.name === finding.name && candidate.scope === finding.scope);
-    if (finding.id === FIX_ID.signInName || finding.id === FIX_ID.atlassianV2) return drifts;
+    if (finding.id === FIX_ID.signInName || finding.id === FIX_ID.atlassianV2 || finding.id === FIX_ID.cursorBridge) return drifts;
     return finding.id === FIX_ID.keyToLauncher ? drifts.filter((candidate) => candidate.app === 'claude' || finding.listOnly === true) : [];
 }
 

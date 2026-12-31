@@ -106,11 +106,18 @@ export function mergeList(list: Omit<McpsList, 'version'> | null | undefined, { 
     return doc;
 }
 
+// A list that is never written over - a newer version's, or one that cannot be read: why, and what the user does.
+export function unwritable(read: ListRead | null | undefined): { why: string; remedy: string } | null
+{
+    if (!read || (read.state !== 'newer' && read.state !== 'unreadable')) return null;
+    return { why: read.note.replace(/ - read as empty$/, ''), remedy: `${read.state === 'newer' ? 'update alfred-tools' : 'check its permissions'}, then run the command again` };
+}
+
 // Writes `doc` over `file`, `read` being readList(file) as the plan or apply found it.
 export function writeList(file: string, doc: { version?: number | undefined; servers?: ListServer[] | undefined; own?: OwnEntry[] | undefined; cursorOffer?: string | undefined }, read: ListRead | null | undefined): Outcome
 {
-    if (read && (read.state === 'newer' || read.state === 'unreadable'))
-        return { ok: true, detail: `${read.note.replace(/ - read as empty$/, '')} - left as it is; ${read.state === 'newer' ? 'update alfred-tools' : 'check its permissions'}, then run the command again` };
+    const blocked = unwritable(read);
+    if (blocked) return { ok: true, detail: `${blocked.why} - left as it is; ${blocked.remedy}` };
     const servers = doc.servers || [];
     const own = doc.own || [];
     if (!servers.length && !own.length)
@@ -145,8 +152,8 @@ function valueOf(entry: ServerEntry, field: TokenField, tokenVar: string): strin
 
 // A list item from a registration as read: `entry` kept (every key value the kept marker), `key` the variable a stdio key
 // field holds, named by the key files that hold its value when given (`files`, keys.stdioChain's), else the route's own
-// variable; null when the entry holds no key field.
-export function fromRegistration(registration: Registration, row: CatalogRow | null | undefined, clients: string[], files: string[] = []): ListServer
+// variable, or `listedKey` (the name the list held, after a stop) before it; null when the entry holds no key field.
+export function fromRegistration(registration: Registration, row: CatalogRow | null | undefined, clients: string[], files: string[] = [], listedKey: string | null = null): ListServer
 {
     const route = row && row.routes && registration.route ? row.routes[registration.route] : null;
     // a launcher holds its key's name, never a value
@@ -157,7 +164,7 @@ export function fromRegistration(registration: Registration, row: CatalogRow | n
     if (field && tokenVar)
     {
         const value = valueOf(registration.entry, field, tokenVar);
-        key = (value && keys.nameOfValue(files, value)) || tokenVar;
+        key = (value && keys.nameOfValue(files, value)) || key || listedKey || tokenVar;
     }
     return { name: registration.name, scope: registration.scope, row: row ? row.id : null, route: registration.route, clients: clients.slice(), entry: kept.maskCredentials(registration.entry, row), key };
 }

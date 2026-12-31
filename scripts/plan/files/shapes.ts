@@ -12,12 +12,14 @@ export const isPicksFile = (value: unknown): value is Picks => isRecord(value)
     && (value['walk'] === undefined || typeof value['walk'] === 'string');
 
 // An answers file: an object whose `picks` and `change`, where present, map each id to null or an object whose `row` and
-// `route`, where present, are strings (prereq.ts reads it the same way).
+// `route`, where present, are strings (prereq.ts reads it the same way), and whose `remove`, where present, lists objects
+// whose `clients`, where present, are names.
 export function isAnswersFile(value: unknown): value is Answers
 {
     const isPick = (pick: unknown): boolean => pick === null || (isRecord(pick) && [pick['row'], pick['route']].every((field) => field === undefined || typeof field === 'string'));
     const isPickMap = (map: unknown): boolean => map === undefined || (isRecord(map) && Object.values(map).every(isPick));
-    return isRecord(value) && isPickMap(value['picks']) && isPickMap(value['change']);
+    const isRemovals = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((removal) => isRecord(removal) && (removal['clients'] === undefined || isTextList(removal['clients']))));
+    return isRecord(value) && isPickMap(value['picks']) && isPickMap(value['change']) && isRemovals(value['remove']);
 }
 
 export const isStepFile = (value: Record<string, unknown>): value is Record<string, unknown> & StepFile => typeof value['id'] === 'string' && isRecord(value['answers']);

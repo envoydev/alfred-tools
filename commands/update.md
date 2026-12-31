@@ -194,7 +194,7 @@ foreground with `timeout: 600000`, and again if the limit stops it.
 
 <!-- /shared:fetch -->
 
-A first download can take minutes, and the new version's first-run work would otherwise run inside Claude Code's
+A first download and first-run work can take longer than Claude Code's
 30-second limit. A session start beside it downloads the same package at the same time (an npx server then fails at
 every start with `ENOENT` until `/alfred-tools:fix` repairs it). After a `warn` line the registration is updated, and
 its first start downloads the pin and may time out once. End with the restart line when the script prints one (new
@@ -209,8 +209,8 @@ For each server the report named as `now the shared sign-in ... sign-in not done
 
 ```ask signInNow
 Sign in to <name> now?
-- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root and serves Claude Code and Cursor
-- 'At the next session start' - its first start then opens the browser inside Claude Code's 30-second limit, and /mcp reconnects it after
+- 'Sign in now (Recommended)' - opens your browser and waits up to five minutes; the sign-in is kept in the root for each app
+- 'At the next session start' - its first start opens the browser; in Claude Code it has 30 seconds, then /mcp reconnects it
 ```
 
 Then, for 'Sign in now', run `node "${CLAUDE_PLUGIN_ROOT}/dist/sign-in.mjs" "<name>" "<scope>"` with the Monitor tool
@@ -223,7 +223,8 @@ its output file for the link line. The sign-in returns to `http://localhost:<por
 running the client: over SSH, forward that port first with `ssh -L <port>:localhost:<port> <host>` (the port is in the
 link's `redirect_uri`), or open the link in a browser on that machine. On a failure say why, and that the user can run
 it again or let the first session start open the browser. 'At the next session start': say so, and that `/mcp`
-reconnects the server after the browser sign-in.
+reconnects the server after the browser sign-in. Cursor only: restart Cursor if the server is not connected after
+the sign-in.
 
 <!-- /shared:sign-in -->
 

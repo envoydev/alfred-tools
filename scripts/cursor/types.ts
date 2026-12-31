@@ -1,7 +1,15 @@
 // The shapes cursor/ reads and writes: Cursor's mcp.json as read, the servers the lists set up for it, a write step.
-import type { Env, ServerEntry, ServerMap } from '../core/types.ts';
+import type { Env, Outcome, ServerEntry, ServerMap } from '../core/types.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
+import type { CURSOR_APP } from './constants.ts';
+
+export type CursorApp = (typeof CURSOR_APP)[keyof typeof CURSOR_APP];
+// A cursor-write's outcome, with what it did to the file once it succeeded.
+export interface CursorOutcome extends Outcome
+{
+    cursor?: CursorApp;
+}
 
 // Cursor's <folder>/.cursor/mcp.json: Cursor's own file, its key read by name.
 export interface CursorDoc
@@ -25,6 +33,7 @@ export interface Managed
     row: string | null;
     route: string | null | undefined;
     key: string | null;
+    cursorOnly?: boolean; // set up for Cursor and not for Claude Code
 }
 
 // A list Cursor's file is written from: the file, the scopes it gives, and its servers.
@@ -33,6 +42,24 @@ export interface ListSource
     file: string;
     scopes: string[];
     servers: ListServer[];
+    folder?: string | undefined; // the workspace folder above that the list belongs to
+}
+
+// Where a masked value is taken back from: the file's entries, the names it held for the list, and Claude Code's
+// registrations.
+export interface KeptSources
+{
+    catalog: Catalog;
+    held: ServerMap;
+    before: string[];
+    registrationOf: (name: string, scope: string) => ServerEntry | undefined;
+}
+
+// A server whose entry still holds the marker: the fields that do, by path.
+export interface Unfilled
+{
+    name: string;
+    fields: string[];
 }
 
 // The cursor-write step.
@@ -45,6 +72,8 @@ export interface CursorWriteStep
     skip?: string[];
     replace?: string[];
     only?: string[];
+    // names this write fails without writing anything for, when it cannot write each of them
+    mustWrite?: string[]; // stored - do not rename
 }
 
 // What a Cursor write is given: the catalog, and where Claude Code's registration of a server is read from.

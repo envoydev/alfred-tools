@@ -12,14 +12,18 @@ marketplace change. So `main` stays release-only.
 
 - `/alfred-tools:install` - manual (`disable-model-invocation: true`); adds only tools not installed in this project
   and asks nothing about a server already set up (one it recognises is managed; a claude.ai connector or another
-  plugin's server is a label in the pick list): pick tools, then which apps (Claude Code and Cursor, or Claude Code
-  only; since 0.5.0), then one tool at a time its route, scope and name, root, location, key and key name, and
+  plugin's server is a label in the pick list): pick tools, then which apps (Claude Code and Cursor, Claude Code only
+  or Cursor only), then one tool at a time its route, scope and name, root, location, key and key name, and
   settings. A tool installed for every project is offered as this project's own copy beside it; install never
   changes, moves or removes a registration.
 - `/alfred-tools:configure` - manual; changes or removes what is installed, one registration at a time (keyed
   `mcp:<name>~<scope>`; plugins left configure with the catalog's plugin rows in 0.5.0), a server left on its own, or a
   root folder (`root:<family>`), every question recommending what it has now; its first question about a server is
-  who looks after it. The user's ruling (2026-10-27): install is install, configure is configure.
+  who looks after it (not asked for a Cursor-only one), then its apps. Removing a server in both apps asks which app. A
+  Cursor-only server is in the list and Cursor's file alone, at Project or Global scope (one already at Local may stay;
+  a keyed local route is Global). Readers opt in to it through `managedServers` (`scripts/inventory/cursor-only.ts`);
+  `inventory.registrations` is Claude Code's. The user's ruling (2026-10-27): install is install, configure is
+  configure.
 - `/alfred-tools:fix` - manual; detects known problems and applies the recorded fix.
 - `/alfred-tools:update` - manual; updates installed plugins, pinned catalog servers and the copied files
   (`mcp-headers.js`, `mcp-bridge.js`, `serena-context.yml`) that are behind, to releases at least 7 days old, and
@@ -93,7 +97,7 @@ Node 24 and on Windows on 24.13.0, which has Windows bugs that later releases fi
   never write them - with one exception (the user's ruling, 2026-11-11, 'Reorder-only write'): after its CLI calls,
   `scripts/mcps-list/mcp-order.ts` rewrites `.mcp.json` with the same servers and values in `catalog.order`, the user's own after
   them, checks that nothing but the order changed, and writes through a temporary file.
-- **Cursor's two files are written by `scripts/cursor/cursor-mcp.ts`** (0.5.0, the user's ruling 2, 2026-11-12), a second
+- **Cursor's two files are written by `scripts/cursor/cursor-mcp.ts`** (its `writeCursor`, which `cursor-relocate.ts` calls too; 0.5.0, the user's ruling 2, 2026-11-12), a second
   exception: Cursor has no CLI that adds a server (`docs/sources.md`, F11, re-checked 2026-12-08: `agent mcp` offers `login`, `list`,
   `list-tools`, `enable`, `disable`), so the `cursor-write` step writes
   `<project>/.cursor/mcp.json` and `~/.cursor/mcp.json` from the list, through a temporary file, keeping every entry the
@@ -144,13 +148,14 @@ Node 24 and on Windows on 24.13.0, which has Windows bugs that later releases fi
   the server to Global with configure; the scope question and the plan say so. The bridge (0.4.0) reads the key and
   the URL's names through the helper's reader, and passes the key to mcp-remote in its environment only.
 - **A sign-in is mcp-remote's, kept in the root** (0.5.0, the user's rulings 12 and 13, 2026-11-13). A keyless OAuth
-  route set up for both apps runs mcp-remote with `MCP_REMOTE_CONFIG_DIR` set to the root, so one sign-in in
-  `<root>/sign-in/mcp-remote-v1/` serves Claude Code and Cursor, its OAuth client registered with no app name, except GitLab
-  ('Claude Code') and Atlassian (the name the user writes in `.mcps-secrets` as `ATLASSIAN_CLIENT_NAME`, added by the
-  bridge at each start, since 0.13.6), both of which refuse an empty name (0.13.3,
-  ruling 15; 'Claude Code' in 0.13.1-0.13.2, ruling 14: mcp-remote's own name, 'MCP CLI Proxy', showed beside the
-  user's on what it wrote). The plugin never reads, prints or copies those files; the
-  root's `.gitignore` covers the folder, and where git would commit it the server is set up for Claude Code only.
+  route set up for Cursor, alone or with Claude Code, runs mcp-remote with `MCP_REMOTE_CONFIG_DIR` set to the root, so one
+  sign-in in `<root>/sign-in/mcp-remote-v1/` serves Claude Code and Cursor, its OAuth client registered with no app
+  name, except GitLab ('Claude Code') and Atlassian (the name the user writes in `.mcps-secrets` as
+  `ATLASSIAN_CLIENT_NAME`, added by the bridge at each start, since 0.13.6), both of which refuse an empty name (0.13.3,
+  ruling 15; 'Claude Code' in 0.13.1-0.13.2, ruling 14: mcp-remote's own name, 'MCP CLI Proxy', showed beside the user's
+  on what it wrote). The plugin never reads, prints or copies those files; the root's `.gitignore` covers the folder,
+  and where git would commit it a server for both apps is set up for Claude Code only, and a Cursor-only one is a plan
+  error.
   Two `permissions.deny` rules in the user's Claude Code settings keep sessions out: `Read(//**/mcp-remote-v1/**)` and
   `Read(//**/.mcps-secrets)`. They reach Claude Code's file tools and the Bash file commands it recognizes (`cat`,
   `head`, `tail`, `sed`), not a `grep -r` run from a folder above or a script that opens the file itself, unless Claude

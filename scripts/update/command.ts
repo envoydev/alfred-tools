@@ -8,6 +8,7 @@ import { makeCtx, checkUpdates, renderUpdates } from './check.ts';
 import { questions } from './asks.ts';
 import { applyUpdates, notDoneLine } from './apply.ts';
 import { applySteps } from './steps.ts';
+import { printedCheck } from './printed.ts';
 import { EXIT_CODE, INPUT_FLAG, SWITCHES, VALUED } from './constants.ts';
 import type { Env, MachineProbe } from '../core/types.ts';
 import type { RunCli } from '../apply/types.ts';
@@ -69,7 +70,7 @@ export async function runUpdateCommand(argv: string[], { env = process.env, out 
     }
     if (args.steps) out(JSON.stringify(applySteps(found, args.steps.split(',').filter(Boolean), context.catalog, args.input), null, 2));
     else if (args.questions) out(JSON.stringify(questions(found), null, 2));
-    else if (args.json) out(JSON.stringify(found, null, 2));
+    else if (args.json) out(JSON.stringify(printedCheck(found, context.catalog), null, 2));
     else out(renderUpdates(found));
     return EXIT_CODE.ok;
 }

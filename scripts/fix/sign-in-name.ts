@@ -26,7 +26,8 @@ import { fromHere } from '../inventory/inventory.ts';
 import { FILES } from '../core/constants.ts';
 import { useRoots, fileSteps } from '../plan/root-files.ts';
 import { inheritedOf } from './paths.ts';
-import { cursorOnlyServers, listEntryMoveSteps } from './list-entry-move.ts';
+import { cursorOnlyServers } from '../inventory/cursor-only.ts';
+import { listEntryMoveSteps } from './list-entry-move.ts';
 import { namePlaceOf } from './atlassian-name.ts';
 import * as ready from '../roots/name-ready.ts';
 import { FIX_ID, NAME_LINE_NEXT, NAME_MODE, NAME_MODE_ORDER } from './constants.ts';
@@ -70,7 +71,7 @@ function installedNameTargets(context: FixCtx, wanting: NameWanting[]): void
     };
     for (const registration of common.registrationsOf(context, FIX_ID.signInName))
         if (registration.rowId === CLIENT_NAME.row) add(registration, registration.route, registration.entry, registration.scope);
-    for (const { server } of cursorOnlyServers(context))
+    for (const { server } of cursorOnlyServers(context.inventory))
         if (server.row === CLIENT_NAME.row) add({ rowId: server.row, name: server.name, scope: server.scope }, server.route, server.entry, server.scope);
 }
 
@@ -153,7 +154,7 @@ function httpFindings(context: FixCtx, wanting: NameWanting[]): Finding[]
 // signInNameCursorSteps.
 function cursorOnlyFindings(context: FixCtx, wanting: NameWanting[]): Finding[]
 {
-    return cursorOnlyServers(context).flatMap(({ server, file }): Finding[] =>
+    return cursorOnlyServers(context.inventory).flatMap(({ server, file }): Finding[] =>
     {
         const found = server.entry ? olderText(context, server.row ?? null, server.route ?? null, server.entry, 'kept for Cursor alone, ') : null;
         const parts = signInParts(server.entry ?? null);
@@ -201,9 +202,8 @@ function rootSteps(context: FixCtx, scope: string, uses: { bridge: boolean; keyF
 // written before it. `move` gives the entry's new form, null where it needs none.
 export function bridgedMoveSteps(finding: Finding, context: FixCtx, move: (entry: ServerEntry) => ServerEntry | null, reason: string, notes: string[]): PlanStep[]
 {
-    let moved: ServerEntry | null = null;
-    const steps = listEntryMoveSteps(finding, context, (entry) => { moved = move(entry); return moved; }, reason);
-    const uses = moved === null ? null : bridgeUsesOf({ command: '' }, moved, context.platform);
+    const { steps, runs } = listEntryMoveSteps(finding, context, move, reason, notes);
+    const uses = bridgeUsesOf({ command: '' }, runs, context.platform);
     if (!uses) return steps;
     const files = rootSteps(context, common.fieldOf(finding, 'scope'), { bridge: true, keyFile: uses.keyFile }, notes);
     return [...files.before, ...steps, ...files.after];

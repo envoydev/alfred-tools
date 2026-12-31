@@ -18,6 +18,7 @@ export interface Picks
     done?: string[]; // stored - do not rename
     walk?: string; // stored - do not rename
     clients?: string[]; // stored - do not rename
+    apps?: Record<string, string[]>; // stored - do not rename
     skipped?: string[]; // stored - do not rename
     recorded?: Record<string, RecordedStep>; // stored - do not rename
 }
@@ -76,6 +77,7 @@ export interface RemoveAnswer
     name?: string; // stored - do not rename
     scope: string; // stored - do not rename
     id?: string; // stored - do not rename
+    clients?: string[]; // the apps to remove from; none: every app (stored - do not rename)
 }
 export interface Answers
 {

@@ -10,15 +10,20 @@ import { heldKey } from './asks-keys.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
 import * as existing from '../inventory/existing.ts';
+import { appsOf, managedServers } from '../inventory/cursor-only.ts';
+import * as lists from '../mcps-list/mcps-list.ts';
+import { APP_NAMES } from './constants.ts';
+import { BOTH_APPS } from './asks-other-constants.ts';
+import { refusedCursorFile } from './pick/cursor-only.ts';
 import { keyOf, targetOf } from '../inventory/inventory.ts';
 import { isManaged } from '../inventory/fingerprint.ts';
 import { planMcp } from './pick.ts';
 import { SCOPES } from './cursor-steps.ts';
 import { isRegistration } from './files/shapes.ts';
 import { required } from './required.ts';
-import { refuse } from './pick/stop.ts';
+import { leaveUnchanged, refuse } from './pick/stop.ts';
 import type { Catalog } from '../catalog/types.ts';
-import type { Inventory } from '../inventory/types.ts';
+import type { Inventory, InvRegistration } from '../inventory/types.ts';
 import type { OwnEntry } from '../mcps-list/types.ts';
 import type { Answers, PickAnswer, Plan, PlanCtx, RemoveAnswer, RootMove, Stop } from './types.ts';
 
@@ -35,6 +40,8 @@ export function planChange(key: string, pick: PickAnswer, inventory: Inventory, 
     if (registration.retiredRow && !registration.own) return refuse(out, `change: '${registration.name}' runs ${registration.retiredRow}, which the catalog retired - /alfred-tools:fix removes it; it is not changed here`);
     if (!registration.rowId) return refuse(out, `change: '${registration.name}' is your own (it matches no catalog row) - left alone`);
     if (registration.alfredRetired) return refuse(out, `change: '${registration.name}' is alfred-code's (retired) - left alone`);
+    // a list can outlive its row; a registration's row id comes from the catalog's own match, so a missing one there is a fault
+    if (registration.cursorOnly && !catalog.byId.has(registration.rowId)) return refuse(out, `change: '${registration.name}' is in Cursor's list under a tool the catalog no longer has - left alone`);
     const row = required(catalog.byId.get(registration.rowId), `change: '${registration.name}' names the catalog row '${registration.rowId}', which the catalog lacks`);
     const { row: _row, ...answers } = pick;
     return planMcp(row, { ...answers, target: { name: registration.name, scope: registration.scope } }, inventory, context, catalog, out);
@@ -46,6 +53,8 @@ export function planChange(key: string, pick: PickAnswer, inventory: Inventory, 
 export function planRootChange(answers: Answers, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): void
 {
     const pathApi = pathFor(context.platform);
+    // a Cursor-only server moves with its family's root as a registration does, with no claude call
+    const managed = managedServers(inventory);
     for (const answered of answers.rootChange || [])
     {
         const family = roots.FAMILIES.find((candidate) => candidate === answered);
@@ -63,11 +72,11 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         const scopes = family === 'global' ? SCOPES.global : SCOPES.project;
         // serena's context moves only for a serena that keeps it in the root (an alfred-code home); one on an editable home gets
         // a fresh copy in its new home, and the root's old copy is retired by the plan (plan/retire-context.ts)
-        const keepsRootContext = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
+        const keepsRootContext = managed.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
             && contextArgAt(registration.entry) >= 0 && !(registration.entry.env && registration.entry.env.SERENA_HOME && serenaConfig.editableHome(registration.entry.env.SERENA_HOME, { platform: context.platform }).ok));
         // macos-mcp's exclude file (D4) moves while a managed registration of the family names the old root's copy
         const excludeOld = pathApi.join(used.path, roots.FILES.macosExclude);
-        const namesExclude = inventory.registrations.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
+        const namesExclude = managed.some((registration) => registration.rowId && isManaged(registration) && scopes.includes(registration.scope)
             && (registration.entry.args || [])[excludeArgAt(registration.entry, catalog.byId.get(registration.rowId)?.routes[registration.route || '']?.excludeFile, context)] === excludeOld);
         for (const fileName of [roots.FILES.list, roots.FILES.serenaContext, roots.FILES.signIns, roots.FILES.signInHome, roots.FILES.namedSignInHome, roots.FILES.macosExclude])
         {
@@ -81,7 +90,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         const secretsNew = pathApi.join(next, roots.FILES.secrets);
         let keyed = false;
         context.uses.push({ family, root: next });
-        for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && scopes.includes(candidate.scope)))
+        for (const registration of managed.filter((candidate) => candidate.rowId && isManaged(candidate) && scopes.includes(candidate.scope)))
         {
             const row = registration.rowId ? catalog.byId.get(registration.rowId) : undefined;
             // a target changed in this run is planned there, into the new root as well
@@ -111,7 +120,7 @@ export function planRootChange(answers: Answers, inventory: Inventory, context: 
         if (family === 'global')
         {
             const standardOld = roots.standardRoots('global', context).some((standardRoot) => standardRoot.root === used.path);
-            for (const registration of inventory.registrations.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === 'local'))
+            for (const registration of managed.filter((candidate) => candidate.rowId && isManaged(candidate) && candidate.scope === 'local'))
             {
                 const launch = launcherParts(registration.entry);
                 const helperRoot = standardOld ? null : helperParts(registration.entry && registration.entry.headersHelper)?.root;
@@ -159,14 +168,58 @@ export function planExisting(answers: Answers, inventory: Inventory, context: Pl
     context.recordLive = existing.liveOf(inventory, catalog, connectors);
 }
 
-export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, out: Plan): Stop | undefined
+// A list that cannot be read says nothing about Cursor, so a removal leaves Cursor's file alone and says it.
+function noteUnreadList(target: InvRegistration, inventory: Inventory, out: Plan): void
 {
-    if (removeAnswer.kind === 'plugin') return refuse(out, `remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
-    const registration = inventory.registrations.find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
-    if (!registration) return refuse(out, `remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
-    if (registration.own) return refuse(out, `remove: '${removeAnswer.name}' is your own server (it matches no catalog row) - left alone`);
-    if (registration.alfredRetired) return refuse(out, `remove: '${removeAnswer.name}' is alfred-code's (retired) - left alone`);
-    out.steps.push({ op: 'mcp-remove', name: registration.name, scope: removeAnswer.scope, old: registration.entry, row: registration.rowId, why: `remove '${removeAnswer.name}' (${registration.rowId ?? registration.retiredRow}) at ${removeAnswer.scope} scope` });
-    return undefined;
+    const file = target.scope === 'inherited' ? undefined : inventory.lists?.[roots.familyOf(target.scope)]?.file;
+    const blocked = file ? lists.unwritable(lists.readList(file)) : null;
+    if (blocked) out.notes.push(`remove: '${target.name}' - ${blocked.why}, so Cursor's file is left as it is; ${blocked.remedy}`);
 }
 
+// One configure removal, from the apps answered (spec D6): every app it is in, or one of the two. Claude Code's copy alone
+// goes as a change to Cursor only; Cursor's copy alone goes as a change of the apps, with no claude call.
+export function planRemove(removeAnswer: RemoveAnswer, inventory: Inventory, context: PlanCtx, catalog: Catalog, out: Plan): Stop | undefined
+{
+    if (removeAnswer.kind === 'plugin') return refuse(out, `remove: ${removeAnswer.id} is a plugin - the catalog lists none since 0.5.0; claude plugin uninstall ${removeAnswer.id} --scope ${removeAnswer.scope} removes it`);
+    const registration = managedServers(inventory).find((candidate) => candidate.name === removeAnswer.name && candidate.scope === removeAnswer.scope);
+    if (!registration) return refuse(out, `remove: no registration '${removeAnswer.name}' at ${removeAnswer.scope} scope`);
+    const { name, scope } = registration;
+    if (registration.own) return refuse(out, `remove: '${name}' is your own server (it matches no catalog row) - left alone`);
+    if (registration.alfredRetired) return refuse(out, `remove: '${name}' is alfred-code's (retired) - left alone`);
+    const row = registration.rowId ? catalog.byId.get(registration.rowId) : undefined;
+    if (registration.cursorOnly && !row) return refuse(out, `remove: '${name}' is in Cursor's list under a tool the catalog no longer has - left alone`);
+
+    const wanted: string[] = removeAnswer.clients ?? BOTH_APPS.value;
+    const [first] = wanted;
+    if (first === undefined || wanted.some((app) => !Object.hasOwn(APP_NAMES, app))) return refuse(out, `remove: '${name}' names apps to remove from other than 'claude' and 'cursor' - nothing is removed`);
+    noteUnreadList(registration, inventory, out);
+    const apps = appsOf(inventory, registration);
+    const leaving = apps.filter((app) => wanted.includes(app));
+    const staying = apps.filter((app) => !wanted.includes(app));
+    if (!leaving.length) return leaveUnchanged(out, `remove: '${name}' at ${scope} scope is not in ${APP_NAMES[first]} - left as it is`);
+    const key = keyOf('mcp', name, scope);
+
+    if (staying.includes('cursor'))
+    {
+        if (!row) return refuse(out, `remove: '${name}' runs ${registration.retiredRow}, which the catalog retired - remove it from both apps`);
+        const signIns = out.oauth.length;
+        const planned = out.steps.length;
+        const stop = planMcp(row, { target: { name, scope }, clients: staying }, inventory, context, catalog, out);
+        // a removal signs in nothing and starts nothing
+        out.oauth.splice(signIns);
+        out.steps.splice(planned, out.steps.length, ...out.steps.slice(planned).filter((step) => step.op !== 'fetch'));
+        // the checks are a change's own, so their line says which removal it stopped
+        const at = stop ? out.errors.lastIndexOf(stop.stop) : -1;
+        if (stop && at >= 0) out.errors[at] = `remove: '${name}' from Claude Code, kept in Cursor - ${stop.stop}`;
+        return stop;
+    }
+    if (leaving.includes('cursor'))
+    {
+        const refused = refusedCursorFile(name, scope, context);
+        if (refused) return refuse(out, refused);
+    }
+    if (staying.includes('claude')) context.clientsOnly?.push({ key, clients: staying, form: null });
+    else if (registration.cursorOnly) context.cursorOnlyChanges?.push({ key, from: key, server: null, leavesClaude: null });
+    else out.steps.push({ op: 'mcp-remove', name, scope, old: registration.entry, row: registration.rowId, why: `remove '${name}' (${registration.rowId ?? registration.retiredRow}) at ${scope} scope` });
+    return undefined;
+}

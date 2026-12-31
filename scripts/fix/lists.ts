@@ -23,6 +23,8 @@ import { deepEqual } from '../core/json-file.ts';
 import * as serenaConfig from '../apply/serena-config.ts';
 import { inTreeFolders } from '../apply/serena-folder-move.ts';
 import { fieldOf, isManaged, rootsOf } from './common.ts';
+import { movedSerenaRuns } from './moved-project.ts';
+import { keepWouldCopy } from './keep-guard.ts';
 import { restoredLauncher, restoreLauncherSteps } from './key-to-launcher.ts';
 import { FIX_ID, READ_GUARD_RESIDUAL } from './constants.ts';
 import type { ServerEntry } from '../core/types.ts';
@@ -174,7 +176,7 @@ export function serenaProjectFolderDetect(context: FixCtx): Finding[]
 {
     const out: Finding[] = [];
     const seen = new Set<string>();
-    for (const registration of (context.inventory.registrations || []).filter((candidate) => candidate.rowId === 'serena' && isManaged(candidate) && candidate.scope !== 'inherited'))
+    for (const registration of [...(context.inventory.registrations || []).filter((candidate) => candidate.rowId === 'serena' && isManaged(candidate) && candidate.scope !== 'inherited'), ...movedSerenaRuns(context)])
     {
         const home = registration.entry && registration.entry.env && registration.entry.env.SERENA_HOME;
         if (!home) continue;
@@ -188,7 +190,7 @@ export function serenaProjectFolderDetect(context: FixCtx): Finding[]
         if (same && !movable.length) continue;
         const stays = inTree.flatMap((folder) => (folder.reason === null ? [] : [`${folder.from} stays - ${folder.reason}`]));
         const found = same ? `${file} sets ${serenaConfig.FOLDER_KEY}, and ${movable.length} listed project${movable.length === 1 ? ' still keeps' : 's still keep'} a .serena folder inside the project - it moves to ${home}/projects${stays.length ? `; ${stays.join('; ')}` : ''}` : `${file} does not set ${serenaConfig.FOLDER_KEY} - serena keeps each project's .serena folder inside the project`;
-        out.push({ id: FIX_ID.serenaProjectFolder, name: file, scope: null, file, path: home, shared: Boolean(editable.shared), found, ...(editable.shared ? { note: serenaConfig.planNote(registration.entry, { platform: context.platform }) } : {}) });
+        out.push({ id: FIX_ID.serenaProjectFolder, name: file, scope: null, file, path: home, shared: Boolean(editable.shared), found, ...(registration.cursorOnly ? { onCursorOnly: true, found: `${file} names another folder's ${serenaConfig.FOLDER_KEY} - serena would write there` } : {}), ...(editable.shared ? { note: serenaConfig.planNote(registration.entry, { platform: context.platform }) } : {}) });
     }
     return out;
 }
@@ -234,7 +236,8 @@ function driftOf(server: ListServer, app: string, change: string, { list, family
     const found = inherited
         ? (change === 'missing' ? `${server.name} from ${inherited} is no longer in Cursor's ${file}` : `Cursor's copy in ${file} differs from ${inherited}'s list`)
         : (change === 'missing' ? `on ${list} for ${APP_LABELS[app]}, which no longer has it` : `${APP_LABELS[app]}'s copy differs from ${list}`);
-    return { id: 'client-drift', name: server.name, scope: server.scope, row: server.row, route: server.route, app, change, inherited, keyGuard, keyEmpty, rowGone, family, list, file, driftKey: `drift:${app}:${server.name}~${server.scope}`, found };
+    const onCursorOnly = (server.clients || ['claude']).includes('claude') ? {} : { onCursorOnly: true };
+    return { id: 'client-drift', ...onCursorOnly, name: server.name, scope: server.scope, row: server.row, route: server.route, app, change, inherited, keyGuard, keyEmpty, rowGone, family, list, file, driftKey: `drift:${app}:${server.name}~${server.scope}`, found };
 }
 
 // Is the copy's key field empty where the list holds the key (kept.MARKER)? A copy written before its value was found -
@@ -264,7 +267,9 @@ export function clientDriftDetect(context: FixCtx): Finding[]
         const row = server.row ? catalog.byId.get(server.row) : undefined;
         if (copy === undefined) return out.push(driftOf(server, app, 'missing', where));
         if (same(kept.maskCredentials(copy, row), kept.maskCredentials(want, row))) return undefined;
-        return out.push(driftOf(server, app, 'differs', { ...where, keyGuard: keyGuardOf(copy, row, server.route), keyEmpty: keyEmptyOf(copy, want, row, server.route), rowGone: !cursorMcp.matchesRow(copy, row) }));
+        const rowGone = !cursorMcp.matchesRow(copy, row);
+        const keyGuard = keyGuardOf(copy, row, server.route) || keepWouldCopy({ server, app, copy, row, rowGone, inherited: where.inherited, registrations: regs, place: cctx });
+        return out.push(driftOf(server, app, 'differs', { ...where, keyGuard, keyEmpty: keyEmptyOf(copy, want, row, server.route), rowGone }));
     };
     for (const family of roots.FAMILIES)
     {
@@ -388,6 +393,8 @@ export function clientDriftSteps(finding: Finding, context: FixCtx, input: Recor
     }
     // a one-form entry: Claude Code takes Cursor's copy, its key fields from the registration as read
     if (!copy) throw new Error(`${finding.name} (${finding.scope}): Cursor's copy is not in ${finding.file} any more - run fix again`);
+    // a Cursor-only server: the list takes the copy, and Claude Code gets nothing
+    if (!(listServer.clients || ['claude']).includes('claude')) return [listStep({ ...listServer, entry: cursorMcp.withClaudeOnly(kept.maskCredentials(copy, row), listServer.entry) })];
     const back = registration ? kept.restore(kept.maskCredentials(copy, row), registration.entry, row) : { error: 'none' };
     const claudeOnly = (entry: ServerEntry) => cursorMcp.withClaudeOnly(entry, registration?.entry);
     return [claudeStep(claudeOnly(back.error === undefined ? back.entry : copy)), listStep({ ...listServer, entry: claudeOnly(kept.maskCredentials(copy, row)) })];

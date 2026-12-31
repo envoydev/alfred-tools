@@ -10,3 +10,6 @@ export const ROLLBACK_FILE = 'rollback.json';
 export const FETCH_LIMIT_MS = 1800000;
 // How long a server stopped with SIGTERM gets before SIGKILL.
 export const KILL_AFTER_MS = 5000;
+
+// What a fetch or first start that failed leaves for a server set up for Cursor only, which has no registration.
+export const CURSOR_STAYS = 'Cursor\'s entry stays; its next start in Cursor tries again';

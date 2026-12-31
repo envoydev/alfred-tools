@@ -25,12 +25,15 @@ import { apply } from '../apply/run.ts';
 import * as cli from '../core/claude-cli.ts';
 import { writeJob, fetchJob, nextLines } from '../apply/fetch.ts';
 import { DETECTORS, FILE_STEPS, MACHINE_FIXES, REGISTRATION_FIXES, gates, helperStaleFix, machineOf, movedRoots, passesGate, repointDataMap, repointEntry, rootMoveFix } from './fix-functions.ts';
+import { restartAfter } from './restart.ts';
 import { RestoreBlocked, driftAnswersOf, waitsForDrift } from './key-to-launcher.ts';
 import { clientDriftDetect } from './lists.ts';
 import { realMachine, clone, fieldOf, isManaged, blockedAtPlan, retiredLspFindings, rootsOf, sameFinding } from './common.ts';
 import { retiredServerSteps } from './retired-server.ts';
+import { heldAtOldFolder, projectMoves } from './moved-project.ts';
 import { bridgeUsesOf, writesNameLineOnly } from './sign-in-name.ts';
-import { FIX_ID } from './constants.ts';
+import { FIX_ID, DRIFT_WAITING } from './constants.ts';
+import { CURSOR_APP } from '../cursor/constants.ts';
 import { errorMessage } from '../core/guards.ts';
 import { deepEqual } from '../core/json-file.ts';
 import { makeTempDir } from '../core/tmpdir.ts';
@@ -101,6 +104,7 @@ export function detectAll(context: FixCtx, { only }: { only?: string | undefined
     const own = (context.inventory.registrations || []).filter((registration) => registration.choice === CHOICE.own && (!only || [registration.name, registration.rowId].includes(only)));
     const gate: Finding[] = [];
     const out: Detected = { found: [], held: [], own: own.map((registration) => ({ name: registration.name, scope: registration.scope })), notes: trustNotes(context, only) };
+    const { unclear } = projectMoves(context);
     for (const fix of context.catalog.fixes)
     {
         if (fix.hold) { out.held.push({ id: fix.id, why: fix.hold }); continue; }
@@ -113,7 +117,7 @@ export function detectAll(context: FixCtx, { only }: { only?: string | undefined
         const advice = (finding: Finding) => (fix.advice && !finding.blocked ? { blocked: 'advice only - nothing here is applied' } : {});
         for (const finding of detect(context))
         {
-            const decorated = { ...finding, ...advice(finding), kind: fix.kind, symptom: fix.symptom, documented: fix.documented !== false };
+            const decorated = heldAtOldFolder({ ...finding, ...advice(finding), kind: fix.kind, symptom: fix.symptom, documented: fix.documented !== false }, unclear, context);
             if (matches(finding, only)) out.found.push(decorated);
             // the move's own findings are read whatever `only` names: a narrowed run cannot pass the gate
             else if (passesGate(decorated) && fix.id !== 'retired-plugin') gate.push(decorated);
@@ -164,7 +168,7 @@ export function questions(detected: Detected): FixQuestions
     const drifted = detected.found.filter((finding) => finding.id === 'client-drift' && !finding.blocked);
     const driftQs = drifted.map((finding) =>
     {
-        const driftAsk = driftQuestion({ name: finding.name, scope: fieldOf(finding, 'scope'), app: fieldOf(finding, 'app'), change: fieldOf(finding, 'change'), keyGuard: finding.keyGuard, keyEmpty: finding.keyEmpty, rowGone: finding.rowGone, inherited: finding.inherited });
+        const driftAsk = driftQuestion({ name: finding.name, scope: fieldOf(finding, 'scope'), app: fieldOf(finding, 'app'), change: fieldOf(finding, 'change'), keyGuard: finding.keyGuard, keyEmpty: finding.keyEmpty, rowGone: finding.rowGone, inherited: finding.inherited, onCursorOnly: finding.onCursorOnly });
         const first = finding.app === 'cursor' && drifted.find((candidate) => candidate.app === 'claude' && candidate.name === finding.name && candidate.scope === finding.scope);
         return { ...driftAsk.question, answers: driftAsk.answers, ...(first ? { askAfter: { id: `drift-claude-${finding.name}~${finding.scope}`, answers: ['restore', 'leave'] } } : {}) };
     });
@@ -255,8 +259,9 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         log(`skipped client-drift on ${where(finding)}: ${why}`);
     }
     // the guard reads the open drift whatever `only` narrowed the findings to
-    const openDrift = picked.some((candidate) => candidate.id === FIX_ID.keyToLauncher) ? clientDriftDetect(context) : [];
-    for (const finding of picked.filter((candidate) => !result.skipped.includes(candidate) && waitsForDrift(candidate, openDrift)))
+    const openDrift = picked.some((candidate) => DRIFT_WAITING.has(candidate.id)) ? clientDriftDetect(context) : [];
+    // a name line alone changes no server, so it waits for nothing
+    for (const finding of picked.filter((candidate) => !result.skipped.includes(candidate) && !writesNameLineOnly(candidate) && waitsForDrift(candidate, openDrift)))
     {
         result.skipped.push(finding);
         log(`skipped ${finding.id} on ${where(finding)}: client-drift is open on it - answer that first (${driftAnswersOf(finding, openDrift)}), then run fix again`);
@@ -470,7 +475,7 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
     {
         // beside a fetch file a registration fix already wrote, or in a new one
         result.tmp = result.tmp || tmp || makeTempDir();
-        result.fetchFile = writeJob(result.fetchFile || path.join(result.tmp, 'fetch.json'), fetchJob(context.inventory.project, refetch, refetch.map((jobStep) => jobStep.name)), { append: true });
+        result.fetchFile = writeJob(result.fetchFile || path.join(result.tmp, 'fetch.json'), fetchJob(context.inventory.project, refetch, refetch.flatMap((jobStep) => (jobStep.app === CURSOR_APP.written ? [] : [jobStep.name]))), { append: true });
         log('', ...nextLines(result.fetchFile, JSON.parse(fs.readFileSync(result.fetchFile, 'utf8'))));
     }
 
@@ -484,8 +489,8 @@ export function applyFixes(context: FixCtx, ids: string[], { only, name, scope, 
         log(`${left ? 'STILL FOUND' : 'fixed      '} ${finding.id} on ${where(finding)}`);
         if (!left && finding.afterNote) for (const line of finding.afterNote.split('\n')) if (!told.has(line)) { told.add(line); log(`note: ${line}`); }
     }
-    if (!quietRecheck && (moves.length || result.applied.some((finding) => finding.id === 'root-repoint'))) log('', 'RECHECK - the folders moved; checking again');
-    if (restart && result.applied.some((finding) => !noRestart.has(finding))) log('', `Restart Claude Code so the repaired registrations and the language server start fresh${result.fetchFile ? ' - after the fetch reports, so a session start does not download the same package beside it' : ''}.`);
+    if (!quietRecheck && (moves.length || result.applied.some((finding) => finding.id === 'root-repoint' || finding.id === FIX_ID.projectMoved))) log('', 'RECHECK - the folders moved; checking again');
+    if (restart) restartAfter(context.inventory, [...result.applied, ...result.remaining.filter((finding) => finding.id === FIX_ID.projectMoved)].filter((finding) => !noRestart.has(finding)), result.fetchFile, log);
     return result;
 }
 

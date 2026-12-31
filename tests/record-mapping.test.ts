@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { recordStep } from '../scripts/plan/record.ts';
+import { isPicksFile } from '../scripts/plan/files/shapes.ts';
 import { advanceTo, attempt, inv, MAC, start, stepOf } from './record-helpers.ts';
 import type { State } from './record-helpers.ts';
 import type { Picks, Question, WalkStep } from '../scripts/plan/types.ts';
@@ -98,4 +99,10 @@ test('an Other answer on a question whose one typed option takes settings is ref
 test('a configure step for a target the questions did not build is refused before any answer is read', () => {
     const picks: Picks = { ...STATE.picks, targets: ['mcp:ghost~user'] };
     assert.deepStrictEqual(refusalOf('scope-gitlab', ['Global'], {}, { tool: 'mcp:ghost~user', picks }), { refused: 'mcp:ghost~user: no questions are built for this target' });
+});
+
+test('a picks file with a wrong apps field is refused', () =>
+{
+    assert.strictEqual(isPicksFile({ apps: 'cursor' }), false);
+    assert.strictEqual(isPicksFile({ apps: { 'mcp:c7~project': ['cursor'] } }), true);
 });

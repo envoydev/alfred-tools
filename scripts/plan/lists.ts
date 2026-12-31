@@ -13,6 +13,7 @@ import * as roots from '../roots/roots.ts';
 import * as keys from '../keys/keys.ts';
 import * as lists from '../mcps-list/mcps-list.ts';
 import { required } from './required.ts';
+import { cursorOnlyLists, familyOrder, gainingFamilies, keyParts } from './cursor-only-lists.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Inventory } from '../inventory/types.ts';
 import type { ListServer, OwnEntry } from '../mcps-list/types.ts';
@@ -38,13 +39,14 @@ export function foundList(inventory: Inventory, file: string, pathApi: PathApi):
     return null;
 }
 
-// The apps a server brought into a family's list takes (spec C2): the ones every server already listed has - Cursor too
-// when all of them have it, else Claude Code only. `mixed`: some listed servers have Cursor and some do not, so the
-// brought server's missing Cursor is worth a word. A family with no list yet, or none read, is Claude Code only.
+// The apps a server brought into a family's list takes (spec C2): the ones every listed server Claude Code has also has -
+// Cursor too when all of them have it, else Claude Code only; a server set up for Cursor only says nothing about them.
+// `mixed`: some have Cursor and some do not, so the brought server's missing Cursor is worth a word. A family with no list
+// yet, or none read, is Claude Code only.
 export function adoptedClients(inventory: Inventory, family: Family): { clients: string[]; mixed: boolean }
 {
     const familyList = inventory.lists && inventory.lists[family];
-    const listedServers = familyList && !familyList.old && !familyList.note ? familyList.servers || [] : [];
+    const listedServers = (familyList && !familyList.old && !familyList.note ? familyList.servers || [] : []).filter((server) => (server.clients || []).includes('claude'));
     const forCursor = listedServers.filter((server) => (server.clients || []).includes('cursor')).length;
     const all = listedServers.length > 0 && forCursor === listedServers.length;
     return { clients: all ? ['claude', 'cursor'] : ['claude'], mixed: forCursor > 0 && !all };
@@ -76,6 +78,29 @@ function withoutEntry(server: ListServer | null | undefined): Partial<Omit<ListS
     if (!server) return {};
     const { entry: _entry, ...rest } = server;
     return rest;
+}
+
+// `was` on each upsert and drop the list could get wrong after a stop (afterStop): a key listed for Cursor alone, and one
+// that Cursor is taken off - the server as listed. The Cursor-only changes' own upserts carry theirs already.
+function carryWas(plans: Map<string, ListPlan>, found: Map<string, { list: FoundList | null }>, regSteps: PlanStep[]): void
+{
+    const upserts = [...plans.values()].flatMap((plan) => plan.upserts);
+    const removed = new Set(regSteps.flatMap((step) => (step.op === 'mcp-remove' ? [lists.serverKey(step)] : [])));
+    for (const [file, plan] of plans)
+    {
+        const listed = (key: string): ListServer | null => (found.get(file)?.list?.servers ?? []).find((server) => lists.serverKey(server) === key && (server.clients ?? []).includes('cursor')) ?? null;
+        for (const upsert of plan.upserts)
+        {
+            const was = upsert.was === undefined ? listed(lists.serverKey(upsert.server)) : null;
+            if (was && (!was.clients.includes('claude') || !upsert.server.clients.includes('cursor'))) upsert.was = was;
+        }
+        for (const drop of plan.drops)
+        {
+            const was = listed(drop.key);
+            const successor = upserts.find((upsert) => drop.after !== null && lists.serverKey(upsert.server) === drop.after);
+            if (was && (removed.has(drop.key) || !was.clients.includes('claude') || !successor?.server.clients.includes('cursor'))) drop.was = was;
+        }
+    }
 }
 
 const ownChanged = (foundEntry: FoundList | null, next: OwnEntry[]): boolean => (!foundEntry || foundEntry.state ? next.length > 0 : JSON.stringify(next) !== JSON.stringify(foundEntry.own));
@@ -131,7 +156,9 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
             continue;
         }
         const to = step.op === 'mcp-move' ? step.to : { name: step.name, scope: step.scope };
-        const from = step.op === 'mcp-move' ? step.from : to;
+        // a Cursor-only server Claude Code gains under another key: its listed fields carry over, and the old key goes
+        const replaced = step.op === 'mcp-add' ? context.replaced?.get(after) : undefined;
+        const from = step.op === 'mcp-move' ? step.from : replaced ? keyParts(replaced) : to;
         const family = roots.familyOf(to.scope);
         const fromFam = roots.familyOf(from.scope);
         const fromKey = lists.serverKey(from);
@@ -140,10 +167,10 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         if (currentList && prior && (currentList.file !== (targets[family] || currentList.file) || fromKey !== after)) at(currentList.file, fromFam).drops.push({ key: fromKey, after });
         const file = targets[family] || current(family)?.file;
         if (!file) continue;
-        const was = withoutEntry(prior);
-        const clients = (context.clientsFor && context.clientsFor.get(after)) || was.clients || ['claude'];
+        const carried = withoutEntry(prior);
+        const clients = (context.clientsFor && context.clientsFor.get(after)) || carried.clients || ['claude'];
         const form = context.formFor ? context.formFor.get(after) : undefined;
-        const server: PlannedServer = { ...was, name: to.name, scope: to.scope, row: step.row || was.row || null, route: step.route || was.route || null, clients, entry: null, key: was.key === undefined ? null : was.key, ...(form !== undefined ? { form } : {}) };
+        const server: PlannedServer = { ...carried, name: to.name, scope: to.scope, row: step.row || carried.row || null, route: step.route || carried.route || null, clients, entry: null, key: carried.key === undefined ? null : carried.key, ...(form !== undefined ? { form } : {}) };
         const keyFiles = keys.stdioChain({ scope: to.scope, projectRoot: context.roots && context.roots.project, globalRoot: context.roots && context.roots.global, platform: context.platform });
         at(file, family).upserts.push({ server, after, cursorFile: null, ...(keyFiles.length ? { keyFiles } : {}) });
         if (!found.has(file)) found.set(file, { list: foundList(inventory, file, pathApi), family: family });
@@ -174,6 +201,17 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         at(file, family).upserts.push({ server, after: null, cursorFile: null });
         if (!found.has(file)) found.set(file, { list: foundList(inventory, file, pathApi), family: family });
     }
+
+    // the servers that end, or stay, set up for Cursor only
+    for (const { file, family, upserts, drops } of cursorOnlyLists(context.cursorOnlyChanges || [], inventory, context, context.catalog || catalogLib.load()))
+    {
+        const listPlan = at(file, family);
+        listPlan.upserts.push(...upserts);
+        listPlan.drops.push(...drops);
+        seen(file, family);
+    }
+
+    carryWas(plans, found, regSteps);
 
     // the servers left on their own (spec F4): each list's own entries, with this run's answers applied, go to their
     // family's list; a project entry in a list that is not this project's own stays where it is, named in a note
@@ -233,7 +271,7 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
             const key = roots.recordKey(ownEntry);
             if (key !== null) answers[key] = ownEntry.choice;
         }
-    const taken = new Set([...regSteps.filter((step): step is RegistrationStep => REG_OPS.includes(step.op)).flatMap((step) => [lists.regKey(step), step.op === 'mcp-move' && step.from ? lists.serverKey(step.from) : null]), ...(context.clientsOnly || []).map((clientsChange) => clientsChange.key)].filter(Boolean));
+    const taken = new Set([...regSteps.filter((step): step is RegistrationStep => REG_OPS.includes(step.op)).flatMap((step) => [lists.regKey(step), step.op === 'mcp-move' && step.from ? lists.serverKey(step.from) : null]), ...(context.clientsOnly || []).map((clientsChange) => clientsChange.key), ...(context.cursorOnlyChanges || []).flatMap((change) => [change.key, change.from])].filter(Boolean));
     for (const family of roots.FAMILIES)
     {
         const familyList = inventory.lists && inventory.lists[family];
@@ -241,7 +279,11 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         const listPlan = target ? plans.get(target) : undefined;
         if (!target || !listPlan || (familyList && (!familyList.old || familyList.note))) continue;
         for (const server of importUnlisted(inventory, family, context.catalog || catalogLib.load(), { answers, roots: context.roots || {}, platform: context.platform }))
-            if (!taken.has(lists.serverKey(server))) listPlan.upserts.push({ server, after: null, cursorFile: null });
+            if (!taken.has(lists.serverKey(server)))
+            {
+                listPlan.upserts.push({ server, after: null, cursorFile: null });
+                (context.imported ??= new Set()).add(lists.serverKey(server));
+            }
         if (familyList && familyList.old) retire.push({ op: 'retire-record', file: familyList.old, why: `${familyList.old}: the 0.4.x record - its entries are in ${targets[family]} now, so it is moved aside as ${roots.FILES.record}.0.4.bak` });
     }
 
@@ -259,6 +301,9 @@ export function listSteps(inventory: Inventory, context: ListCtx, out: Pick<Plan
         if (target && !empty && root) context.uses.push({ family: listPlan.family, root });
         steps.push({ op: 'list-write', file, family: listPlan.family, upserts: listPlan.upserts, drops: listPlan.drops, own: listPlan.own, ...(empty ? { empty: true } : {}), why: `${file}: the servers alfred-tools manages, and the ones you left on their own - configure, update and fix skip those. Remove an entry from its own list, or the file, to hand them back.` });
     }
+    // a moved Cursor-only server: the family that gains it is written first
+    const order = familyOrder(context);
+    if (gainingFamilies(context).length) steps.sort((first, second) => order.indexOf(first.family) - order.indexOf(second.family));
     return [...steps, ...retire];
 }
 

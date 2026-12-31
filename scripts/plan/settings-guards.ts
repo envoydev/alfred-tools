@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { pathFor } from '../entries/platform.ts';
 import { signInParts } from '../entries/sign-in.ts';
+import { isCursorOnly } from './asks-keys.ts';
 import * as roots from '../roots/roots.ts';
 import { stripBom } from '../core/json-file.ts';
 import { isRecord } from '../core/shapes.ts';
@@ -114,7 +115,9 @@ export function denyReadStep(file: string, rules: string[]): DenyReadStep
 // that is not a JSON object is a note: the rest of the plan is still written.
 export function denyReadStepsWith(read: TextReader, steps: PlanStep[], context: SettingsCtx, out: Pick<PlanOut, 'notes'>): DenyReadStep[]
 {
-    const writesSignIn = steps.some((step) => (step.op === 'mcp-add' || step.op === 'mcp-replace' || step.op === 'mcp-move') && signInParts(step.entry));
+    // a Cursor-only sign-in has no registration step: its list entry says so, and its tokens sit in the same folder
+    const writesSignIn = steps.some((step) => ((step.op === 'mcp-add' || step.op === 'mcp-replace' || step.op === 'mcp-move') && signInParts(step.entry))
+        || (step.op === 'list-write' && step.upserts.some(({ server }) => isCursorOnly(server.clients) && server.entry !== null && signInParts(server.entry))));
     const writesKeyName = steps.some((step) => step.op === 'ensure-key-name');
     const want = [...(writesSignIn ? [roots.READ_GUARD.signIns] : []), ...(writesKeyName ? [roots.READ_GUARD.secrets] : [])];
     if (!want.length) return [];

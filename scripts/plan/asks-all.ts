@@ -7,17 +7,16 @@ import { launcherParts } from '../entries/launcher.ts';
 import { installedOf, targetOf } from '../inventory/inventory.ts';
 import * as keys from '../keys/keys.ts';
 import * as roots from '../roots/roots.ts';
-import { liveReader, keyNameQuestion, urlNameQuestions, settingsQuestion, excludeQuestion, heldKey, keyStateOf } from './asks-keys.ts';
+import { liveReader, scopeLimits, runsKeyless, keyNameQuestion, urlNameQuestions, settingsQuestion, excludeQuestion, heldKey, keyStateOf } from './asks-keys.ts';
 import { pickQuestions, rootInUse } from './asks-picks.ts';
-import { changeQuestions, routeQuestion, scopeOrder } from './asks-tool.ts';
+import { changeQuestions, routeQuestion, scopeOf, pickScope } from './asks-tool.ts';
+import { appsOf } from '../inventory/cursor-only.ts';
 import { STATIC, removeQuestions, clientsQuestion, toolAsk, targetClientsQuestion } from './asks-other.ts';
 import { rootQuestion, rootsBlock } from './asks-roots.ts';
 import { homeDir } from '../core/account.ts';
 import { cursorFound } from '../cursor/cursor-mcp.ts';
 import { ownItems, ownQuestion } from '../inventory/existing.ts';
 import { isRegistration } from './files/shapes.ts';
-import { required } from './required.ts';
-import { listedOf } from './pick/target.ts';
 import type { Catalog } from '../catalog/types.ts';
 import type { Current } from '../entries/types.ts';
 import type { Inventory } from '../inventory/types.ts';
@@ -51,7 +50,7 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         const row = catalog.byId.get(id);
         if (!row) continue;
         // install only adds, so its questions never start from an installed registration
-        out.tools[id] = { route: row.kind === 'mcp' ? routeQuestion(row) : null, ...toolAsk(row, inventory, { route: routes[id], scope: scopes[id], name: names[id], context: context, catalog, copyOf: installedOf(inventory, id) }) };
+        out.tools[id] = { route: row.kind === 'mcp' ? routeQuestion(row) : null, ...toolAsk(row, inventory, { route: routes[id], scope: scopes[id], name: names[id], context: context, catalog, copyOf: installedOf(inventory, id), limits: scopeLimits(picks?.clients ?? ['claude']) }) };
     }
     const own = new Map(ownItems(inventory, catalog).map((ownItem) => [ownItem.key, ownItem]));
     for (const key of (picks && picks.targets) || [])
@@ -78,12 +77,12 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         // an `mcp:` key names a registration, a `plugin:` key a plugin row
         const registration = isRegistration(item) ? item : null;
         const current: Partial<Current> = registration ? currentOf(row, registration) : { scope: item.scope };
-        const listed = registration ? listedOf(inventory, registration) : null;
+        const has = registration ? appsOf(inventory, registration) : null;
         out.targets[key] = {
-            row: row.id, kind: target.kind, current: { name: isRegistration(item) ? item.name : item.id, scope: item.scope, route: current.route || null, ...(registration ? { clients: listed ? listed.clients : ['claude'] } : {}) },
+            row: row.id, kind: target.kind, current: { name: isRegistration(item) ? item.name : item.id, scope: item.scope, route: current.route || null, ...(has ? { clients: has } : {}) },
             route: registration ? routeQuestion(row, current.route) : null,
-            ...(registration ? { clients: targetClientsQuestion(key, registration.name, listed ? listed.clients : ['claude']) } : {}),
-            ...toolAsk(row, inventory, { route: routes[key], scope: scopes[key], name: names[key], current, context: context, catalog }),
+            ...(registration && has ? { clients: targetClientsQuestion(key, registration.name, has) } : {}),
+            ...toolAsk(row, inventory, { route: routes[key], scope: scopes[key], name: names[key], current, context: context, catalog, ...(has ? { limits: scopeLimits(picks?.apps?.[key] ?? has, current, has) } : {}) }),
         };
     }
     out.roots = rootsBlock(inventory, picks, catalog, context);
@@ -101,8 +100,8 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         if (!row || row.kind !== 'mcp') continue;
         const routeId = routes[id] || row.recommendedRoute;
         if (!row.routes[routeId]) continue;
-        const scope = scopes[id] || required(scopeOrder(row, { route: routeId, context: context, copyOf: installedOf(inventory, id) })[0], `${id}: its ${routeId} route offers no scope`);
-        const keyNameAsk = keyNameQuestion(row, routeId, scope, context);
+        const scope = pickScope(row, inventory, picks, routeId);
+        const keyNameAsk = runsKeyless(row.routes[routeId], routeId, scope, picks?.clients) ? null : keyNameQuestion(row, routeId, scope, context);
         if (keyNameAsk) out.keyNames[id] = keyNameAsk;
         const urlQuestions = urlNameQuestions(row, routeId, scope, context);
         if (urlQuestions.length) out.urlNames[id] = urlBlock(urlQuestions);
@@ -122,7 +121,9 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
         const routeId = routes[key] || current.route;
         const route = routeId ? row.routes[routeId] : undefined;
         if (!routeId || !route) continue;
-        const scope = scopes[key] || current.scope;
+        const has = appsOf(inventory, registration);
+        const clients = picks?.apps?.[key] ?? has;
+        const scope = scopeOf(row, scopes[key], { route: routeId, current, limits: scopeLimits(clients, current, has) });
         const same = routeId === current.route;
         // the name it uses: the launcher's or the helper's argument; for a stdio key, the name whose value equals the key it
         // holds in the chain's .mcps-secrets (the 0.1.x key files are read for names only)
@@ -134,7 +135,7 @@ export function allQuestions(inventory: Inventory, picks: Picks | null | undefin
             const keyState = keyStateOf(row, routeId, context, scope);
             name = held && keyState ? keys.nameOfValue(keyState.files, held) : null;
         }
-        const keyNameAsk = keyNameQuestion(row, routeId, scope, context, { current: name });
+        const keyNameAsk = runsKeyless(route, routeId, scope, clients) ? null : keyNameQuestion(row, routeId, scope, context, { current: name });
         if (keyNameAsk) out.keyNames[key] = keyNameAsk;
         const urlQuestions = urlNameQuestions(row, routeId, scope, context, { current: same ? current.urlNames : null, keyName: name });
         if (urlQuestions.length) out.urlNames[key] = urlBlock(urlQuestions);

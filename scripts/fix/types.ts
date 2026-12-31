@@ -1,13 +1,14 @@
 // The shapes of the fix engine: the context a detector reads, the machine it looks through, a finding and what each kind
 // of fix returns. A finding crosses the --json and --questions boundary (stored - do not rename).
 import type { Env, MachineProbe, ServerEntry } from '../core/types.ts';
-import type { Catalog, CatalogRules } from '../catalog/types.ts';
+import type { Catalog, CatalogRow, CatalogRules } from '../catalog/types.ts';
 import type { Roots } from '../entries/types.ts';
 import type { Inventory, InvRegistration } from '../inventory/types.ts';
 import type { Family, ShippedKind } from '../roots/types.ts';
 import type { ListServer } from '../mcps-list/types.ts';
 import type { FetchJob, JobStep } from '../apply/types.ts';
-import type { PlanStep, Question } from '../plan/types.ts';
+import type { ListCtx, PlanStep, Question } from '../plan/types.ts';
+import type { CursorPlace } from '../cursor/types.ts';
 import type { Log, RunCli } from '../apply/types.ts';
 
 // The machine probe lives in core/types.ts, beside the other shapes every command reads.
@@ -65,6 +66,8 @@ export interface Finding
     documented?: boolean; // stored - do not rename
     keyName?: string; // stored - do not rename
     cursorOnly?: boolean; // stored - do not rename
+    onCursorOnly?: boolean; // stored - do not rename
+    apps?: string[]; // stored - do not rename; the apps a repair of a shared file or download restarts, where a Cursor-only server uses it
     roots?: Roots; // stored - do not rename
     want?: string; // stored - do not rename
     app?: string; // stored - do not rename
@@ -129,6 +132,33 @@ export interface DriftWhere
     keyEmpty?: boolean;
     rowGone?: boolean;
 }
+// One arg as keep-guard.ts compares it: the name it goes by, and its value.
+export interface ArgField
+{
+    name: string;
+    value: unknown;
+}
+// A field the mask does not know (keep-guard.ts): `path` where it sits, `id` what both copies call it, `value` as it is
+// written and `secret` the part of it that would be the credential.
+export interface UnknownField
+{
+    path: string;
+    id: string;
+    value: unknown;
+    secret: unknown;
+}
+// What Keep of one drifted copy is judged on (keep-guard.ts): the list's server, the changed app and its copy.
+export interface KeepQuestion
+{
+    server: ListServer;
+    app: string;
+    copy: ServerEntry;
+    row: CatalogRow | null | undefined;
+    rowGone: boolean;
+    inherited: string | null | undefined;
+    registrations: InvRegistration[];
+    place: CursorPlace;
+}
 // A file this plugin copied that a managed registration names: the file, its root, which file it is, and the registration.
 export interface ShippedFile
 {
@@ -136,6 +166,7 @@ export interface ShippedFile
     root: string;
     kind: ShippedKind;
     registration: InvRegistration;
+    apps?: string[]; // whose servers start with the file, where a Cursor-only server uses it
 }
 
 // A registration fix: the entry as read, edited; a machine fix: what it did; a file fix: the plan steps that repair it.
@@ -232,4 +263,117 @@ export interface NameWanting
     route: string | null | undefined;
     place: NamePlace;
     mode: 'move' | 'bridge' | 'plain';
+}
+
+// A list entry's move to a new form: the entry's new form, null when it needs no move.
+export type EntryMove = (entry: ServerEntry) => ServerEntry | null;
+// A list server with its forms moved, and the form Cursor runs.
+export interface MovedServer
+{
+    server: ListServer;
+    runs: ServerEntry;
+    normalizeCopy?: ListCtx['normalizeCopy'];
+}
+// A member's bridge copy that is this plugin's own, on the list's URL, with the pin and cut-off it holds.
+export interface OwnBridgeCopy
+{
+    copy: ServerEntry;
+    version: string;
+    cutoff: string;
+}
+
+// project-moved: a project the user moved - the old folder, this project, and this project's root folder.
+export interface ProjectMove
+{
+    from: string;
+    to: string;
+    root: string;
+}
+export interface ProjectMoves
+{
+    moved: ProjectMove[];
+    unclear: ProjectMove[];
+}
+// What the folder an entry names is: the project's old one, perhaps another project, or a project of its own.
+export type Verdict = 'moved' | 'unclear' | 'its own';
+// One path of a value that may list several: where it is written and, where it is one, its absolute folder.
+export interface PathPart
+{
+    start: number;
+    end: number;
+    written: string;
+    folder: string | null;
+}
+// One place a path names a root folder: the project the root is in, the root's path inside it, and whether what follows
+// is a file the plugin copies there.
+export interface RootMention
+{
+    from: string;
+    rel: string;
+    // what follows the root, with `/`; whether it is a plugin file where a writer puts one; and whether the path is one of
+    // a list's
+    rest: string;
+    plugin: boolean;
+    split: boolean;
+}
+// An entry of a Cursor file and the old folder whose root it names. `above`: the workspace folder above this project
+// whose install may have written the entry, and which then follows it.
+export interface NamedFolder extends RootMention
+{
+    name: string;
+    above?: string | undefined;
+    catalog?: boolean;
+}
+// One of this project's Cursor files, or a workspace member's: the entries that count as the plugin's, every entry it
+// holds besides, and, where the reader refuses it, its text and why. Where the project lost its list, `taken` has the
+// entries counted by their launch, each with the folders it follows, and `left` the ones that stay the user's.
+export interface CursorPlaceRead
+{
+    file: string;
+    member: string;
+    entries: [string, ServerEntry][];
+    others: [string, ServerEntry][];
+    taken: ReadonlyMap<string, ReadonlySet<string>>;
+    left: NamedFolder[];
+    raw: string;
+    why: string | null;
+}
+// Everything that may name an old project folder, as read.
+export interface MovedPlaces
+{
+    registrations: InvRegistration[];
+    own: InvRegistration[];
+    list: { file: string; servers: ListServer[] } | null;
+    cursor: CursorPlaceRead[];
+}
+// An old folder that entries of the user's in Cursor's files still name, with the files and the entries.
+export interface LeftFolder
+{
+    move: ProjectMove;
+    entries: { file: string; name: string }[];
+    above: string | undefined;
+    unclear: boolean;
+}
+// A copied file a re-pointed entry runs, with the step that writes it.
+export interface MovedFile
+{
+    op: 'write-bridge' | 'write-helper' | 'write-serena-context';
+    file: string;
+}
+// What a moved project's steps change.
+export interface MovedChanges
+{
+    servers: { server: ListServer; next: ListServer }[];
+    replaces: { registration: InvRegistration; entry: ServerEntry }[];
+    adds: { server: ListServer; entry: ServerEntry }[];
+    cursor: { file: string; names: string[] }[];
+    refused: { file: string; why: string }[];
+    own: string[];
+}
+
+// A server whose npx download fix looks at, with the app that runs this entry of it.
+export interface NpxServer
+{
+    app: 'claude' | 'cursor';
+    registration: InvRegistration;
 }

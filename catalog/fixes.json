@@ -67,6 +67,35 @@
       "source": "docs/superpowers/specs/2026-11-14-alfred-tools-rename-design.md D3"
     },
     {
+      "id": "project-moved",
+      "upgrade": "0.13.10",
+      "tool": [
+        "atlassian",
+        "github",
+        "gitlab",
+        "context7",
+        "sentry",
+        "sonarqube",
+        "memory",
+        "serena",
+        "windows-control",
+        "macos-control",
+        "appium",
+        "playwright-chrome",
+        "playwright-msedge",
+        "playwright-firefox",
+        "playwright-webkit"
+      ],
+      "os": ["darwin", "linux", "win32"],
+      "kind": "file",
+      "symptom": "the project folder was renamed or moved, and the list, .mcp.json, Claude Code's account file or Cursor's files still name the old one: each path is re-pointed at this folder in the copy that holds it; another folder that is there and holds anything besides the root is taken for another project and nothing is changed, unless the project now sits inside it and its entries ran out of that folder's root",
+      "detect": "projectMovedDetect",
+      "fix": null,
+      "steps": "projectMovedSteps",
+      "verifiedOn": "this build: tests/fix-moved-project.test.ts (2026-12-29)",
+      "source": "the user's request, 2026-12-29"
+    },
+    {
       "id": "serena-windows-home",
       "tool": [
         "serena"
@@ -631,7 +660,7 @@
         "win32"
       ],
       "kind": "machine",
-      "symptom": "an npx server - or a bridge server, whose mcp-remote runs through npx - fails at every start with ENOENT reading <npm cache>/_npx/<hash>/package.json: two first installs of one package at once - a session started while the fetch runs - left npx's cache folder without it, and npx never repairs it",
+      "symptom": "an npx server - or a bridge server, whose mcp-remote runs through npx - fails at every start with ENOENT reading <npm cache>/_npx/<hash>/package.json: two first installs of one package at once - a session started while the fetch runs - left npx's cache folder without it, and npx never repairs it; Cursor's copy of a server set up for it, alone or with Claude Code, is read too",
       "detect": "npxCacheEntryDetect",
       "fix": "npxCacheEntryFix",
       "verifiedOn": "this build: npm 11.6.1 on macOS - an _npx folder without its package.json failed every later start with ENOENT (exit 254), and its name is libnpmexec's sha512 of the package spec; npm 10.9.2 and 11.6.1 refuse npm config get cache, and npm config ls -l names the cache in force; end to end on a throwaway cache: found, removed, fetched, then the start printed its answer (2026-11-10); tests/fix.test.ts npx-cache-entry",
@@ -898,6 +927,19 @@
       "steps": "atlassianV2CursorSteps",
       "verifiedOn": "this build: tests/atlassian-v2.test.ts (2026-12-09)",
       "source": "docs/sources.md 'Atlassian - Rovo MCP server' (the support page and README, read 2026-12-09); the user's request, 2026-12-09 ('add usage of atlassian mcp v2, because v1 will be deprecated soon')"
+    },
+    {
+      "id": "cursor-bridge",
+      "upgrade": "0.13.10",
+      "tool": ["atlassian"],
+      "os": ["darwin", "linux", "win32"],
+      "kind": "registration",
+      "symptom": "a keyed atlassian set up for Cursor only holds the headersHelper entry and no Cursor form, as 0.13.9's move to v2 left it: Cursor runs no headersHelper, so it connects without the key; the list, Cursor's file and each workspace member's get the mcp-bridge.js form back",
+      "detect": "cursorBridgeDetect",
+      "fix": null,
+      "steps": "cursorBridgeSteps",
+      "verifiedOn": "this build: tests/fix-cursor-bridge.test.ts (2026-12-29)",
+      "source": "the user's request, 2026-12-29; docs/sources.md F5 (Cursor runs no headersHelper)"
     },
     {
       "id": "serena-empty-language-servers",

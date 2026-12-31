@@ -152,7 +152,7 @@ test("configure: a registration target starts with its own question; 'Leave it o
     assert.strictEqual(left.id, 'mcp:context7~local:own');
     // 'alfred-tools': its own questions follow
     const managed = walk(i, { targets: ['mcp:gitlab~project'] });
-    assert.deepStrictEqual(managed.map((s) => s.id).slice(0, 2), ['mcp:gitlab~project:own', 'mcp:gitlab~project:questions']);
+    assert.deepStrictEqual(managed.map((s) => s.id).slice(0, 3), ['mcp:gitlab~project:own', 'mcp:gitlab~project:clients', 'mcp:gitlab~project:questions']);
     assert.ok(!managed.some((s) => s.id.startsWith('root:')), 'configure asks no root for a target');
 });
 
@@ -345,16 +345,20 @@ const C7_HTTP = { type: 'http', url: 'https://mcp.context7.com/mcp' };
 const c7reg = (scope = 'project'): InvRegistration => ({ name: 'c7', scope, entry: C7_HTTP, rowId: 'context7', route: 'remote', own: false, alfredRetired: false, choice: null });
 const c7listed = (scope: string, clients: string[]): ListServer => ({ name: 'c7', scope, row: 'context7', route: 'remote', clients, entry: C7_HTTP, key: null });
 
-test('the clients ask: two options, one recommended and first, following detection', () => {
+test('the clients ask: three options, one recommended and first, following detection', () => {
     const withCursorDir = () => appsHome({ cursorDir: true });
     const withCursorAgentOnPath = () => appsHome({ onPath: ['cursor-agent'] });
     const withCursorOnPath = () => appsHome({ onPath: ['cursor'] });
     const neither = () => appsHome();
-    for (const [setup, first] of [[withCursorDir, 'Claude Code and Cursor (Recommended)'], [withCursorAgentOnPath, 'Claude Code and Cursor (Recommended)'], [withCursorOnPath, 'Claude Code and Cursor (Recommended)'], [neither, 'Claude Code only (Recommended)']] as [() => ReturnType<typeof appsHome>, string][])
+    const found = ['Claude Code and Cursor (Recommended)', 'Claude Code only', 'Cursor only'];
+    const notFound = ['Claude Code only (Recommended)', 'Claude Code and Cursor', 'Cursor only'];
+    for (const [setup, labels] of [[withCursorDir, found], [withCursorAgentOnPath, found], [withCursorOnPath, found], [neither, notFound]] as [() => ReturnType<typeof appsHome>, string[]][])
     {
         const { question: q, answers } = clientsQuestion(cursorMcp.cursorFound(setup(), inv(MAC)));
-        assert.equal(q.options.length, 2);
-        assert.equal(q.options[0]!.label, first);
+        assert.deepStrictEqual(q.options.map((o) => o.label), labels);
+        const cursorOnly = q.options.find((o) => o.label === 'Cursor only')!;
+        assert.strictEqual(cursorOnly.description, "each server is written to Cursor's mcp.json; Claude Code gets no server, only the rule that keeps its sessions out of the key files");
+        assert.deepStrictEqual(answers[cursorOnly.label], ['cursor']);
         assert.strictEqual(q.id, 'clients');
         assert.strictEqual(q.question, 'Which apps should these servers be set up for?');
         assert.deepStrictEqual(answers[q.options.find((o) => o.label.startsWith('Claude Code and Cursor'))!.label], ['claude', 'cursor']);
@@ -363,7 +367,7 @@ test('the clients ask: two options, one recommended and first, following detecti
     // a list that already has a Cursor entry counts as found
     const listed = inv(MAC, { lists: { project: { file: PROJECT_LIST_FILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
     assert.strictEqual(cursorMcp.cursorFound(appsHome(), listed), true);
-    assert.deepStrictEqual(STATIC.clients.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only']);
+    assert.deepStrictEqual(STATIC.clients.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only', 'Cursor only']);
 });
 
 test('bare agent on PATH does not count as Cursor', () => {
@@ -413,7 +417,7 @@ test('configure: a clients change alone plans no mcp step', { skip: process.plat
     const q = b.targets['mcp:c7~project']!.clients!.question;
     assert.strictEqual(q.id, 'clients-mcp:c7~project');
     assert.strictEqual(q.question, 'Set up c7 for which apps?');
-    assert.deepStrictEqual(q.options.map((o) => o.label), ['Claude Code only (Recommended)', 'Claude Code and Cursor']);
+    assert.deepStrictEqual(q.options.map((o) => o.label), ['Claude Code only (Recommended)', 'Claude Code and Cursor', 'Cursor only']);
     const ids = walk(i, { targets: ['mcp:c7~project'] }).map((s) => s.id);
     assert.ok(ids.includes('mcp:c7~project:clients'), ids.join(', '));
     // the change: list-write and cursor-write only
@@ -425,7 +429,7 @@ test('configure: a clients change alone plans no mcp step', { skip: process.plat
     assert.deepStrictEqual((p.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => [s.file, s.before]), [['/work/shop/.cursor/mcp.json', []]]);
     // and back to Claude Code only: the Cursor entry goes
     const both = inv(MAC, { registrations: [c7reg()], lists: { project: { file: PROJECT_LIST_FILE, servers: [c7listed('project', ['claude', 'cursor'])], own: [] }, global: null } });
-    assert.deepStrictEqual(allQuestions(both, { targets: ['mcp:c7~project'] }, catalog, OPTS(MAC)).targets['mcp:c7~project']!.clients!.question.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only']);
+    assert.deepStrictEqual(allQuestions(both, { targets: ['mcp:c7~project'] }, catalog, OPTS(MAC)).targets['mcp:c7~project']!.clients!.question.options.map((o) => o.label), ['Claude Code and Cursor (Recommended)', 'Claude Code only', 'Cursor only']);
     const back = plan(both, { change: { 'mcp:c7~project': { row: 'context7', clients: ['claude'] } } }, { env: {}, home: HOME.darwin });
     assert.deepStrictEqual(back.steps.filter((s) => s.op.startsWith('mcp-')), []);
     assert.deepStrictEqual((back.steps.filter((s) => s.op === 'cursor-write') as CursorWritePlanStep[]).map((s) => s.before), [['c7']]);
@@ -438,6 +442,11 @@ test('configure remove takes the entry out of both apps and the list', { skip: p
     assert.deepStrictEqual(p.steps.map((s) => s.op), ['mcp-remove', 'list-write', 'cursor-write']);
     assert.deepStrictEqual((p.steps[1] as ListWriteStep).drops.map((d) => d.key), ['mcp:c7~local']);
     assert.deepStrictEqual((p.steps[2] as CursorWritePlanStep).before, ['c7']);
+    // the command reads the target from remove.keys, and asks the apps for a pick in both
+    const { remove, static: fixed } = allQuestions(i, {}, catalog, OPTS(MAC));
+    const [label] = Object.keys(remove.keys);
+    assert.deepStrictEqual([Object.values(remove.keys), remove.both], [[{ kind: 'mcp', name: 'c7', scope: 'local' }], [label]]);
+    assert.deepStrictEqual(fixed['removeApps'], STATIC.removeApps);
 });
 
 test('recommended walk sends read-only; the set-up walk asks the tools question with the key name', () => {

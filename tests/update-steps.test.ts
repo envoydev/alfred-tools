@@ -3,7 +3,7 @@
 // what it names, and a block on one removal leaves the other updates to run.
 import test from 'node:test';
 import assert from 'node:assert';
-import { applySteps } from '../scripts/update/steps.ts';
+import { applySteps, restartApps } from '../scripts/update/steps.ts';
 import { load } from '../scripts/catalog/catalog.ts';
 import { world } from './helpers.ts';
 import { run } from './update-helpers.ts';
@@ -79,4 +79,15 @@ test('update --steps prints the steps as JSON and never refreshes a marketplace'
         assert.ok(!w.calls().some((call) => call.join(' ').startsWith('plugin marketplace update')), 'no refresh');
     }
     finally { w.clean(); }
+});
+
+test('an update run restarts Cursor alone only for the pin of a server set up for Cursor only', () =>
+{
+    const cursorPin = (name: string, clients: string[]) => ({ kind: 'cursor-pin', id: `cursor-pin:${name}~project`, server: { name, clients } });
+    const offers = [cursorPin('only', ['cursor']), cursorPin('both', ['claude', 'cursor']), pin] as unknown as Offer[];
+    assert.deepStrictEqual(restartApps(['cursor-pin:only~project'], offers, false), ['cursor']);
+    assert.deepStrictEqual(restartApps(['cursor-pin:both~project'], offers, false), ['claude']);
+    assert.deepStrictEqual(restartApps(['cursor-pin:only~project', pin.id], offers, false), ['cursor', 'claude']);
+    assert.deepStrictEqual(restartApps(['cursor-pin:only~project'], offers, true), ['cursor', 'claude']);
+    assert.deepStrictEqual(restartApps([], offers, false), []);
 });
